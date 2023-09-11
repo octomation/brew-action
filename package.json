@@ -1,0 +1,17 @@
+{
+  "name": "octomation-brew-action",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Publishes the Homebrew Formula of a release to brew.octolab.org",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "brew-action": "bin/brew-action.mjs"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}
