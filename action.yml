@@ -1,0 +1,75 @@
+name: OctoLab brew
+description: >-
+  Publishes the Formula or Cask of a GoReleaser release to the octolab/homebrew-tap
+  tap behind brew.octolab.org, with the package's catalog record: Formula/<name>.rb
+  or Casks/<name>.rb and catalog/<name>/ in one GitHub-signed commit, tagged
+  <name>--vX.Y.Z. Run it in a job of its own after the release job, on the
+  Formula GoReleaser left in dist/homebrew with brews skip_upload: true.
+author: OctoLab
+
+branding:
+  icon: package
+  color: orange
+
+inputs:
+  token:
+    description: >-
+      Token of the tap, the OctoLab Releaser App's, minted without permission-*
+      inputs: it writes the commit and the tag (Contents: write) and reads the
+      organization variables shared with the tap, the gate that admits the
+      publisher (Variables: read). A token that can't read the gate fails.
+    required: true
+  formula:
+    description: >-
+      Path of the Formula to publish, relative to the workspace, e.g.
+      dist/homebrew/Formula/<name>.rb. One of formula or cask.
+    required: false
+  cask:
+    description: >-
+      Path of the Cask to publish, relative to the workspace, e.g.
+      dist/homebrew/Casks/<name>.rb. One of formula or cask.
+    required: false
+  name:
+    description: >-
+      The package's name in the tap: Formula/<name>.rb or Casks/<name>.rb and
+      catalog/<name>/. The file name without .rb by default.
+    required: false
+  source-tag:
+    description: Release tag, vX.Y.Z; the release must be published on GitHub.
+    required: false
+    default: ${{ github.ref_name }}
+  catalog-repository:
+    description: The tap to publish to.
+    required: false
+    default: octolab/homebrew-tap
+  github-token:
+    description: >-
+      Token that reads the source repository: the release, the commit of the
+      tag and .github/card.json with its icon and preview. The workflow's own
+      token by default.
+    required: false
+    default: ${{ github.token }}
+  dry-run:
+    description: Decide and log the commit without writing it or the tag.
+    required: false
+    default: 'false'
+
+outputs:
+  decision:
+    description: >-
+      What the run did: publish (wrote the package and its record), or
+      unchanged (the tap holds them already). A refusal fails the step.
+  changed:
+    description: Whether this run wrote a commit to the tap.
+  catalog-commit:
+    description: The tap's commit that holds the package; empty in a dry run that would publish.
+  catalog-tag:
+    description: The tap's tag of the release, <name>--vX.Y.Z.
+  name:
+    description: The package's name in the tap.
+  version:
+    description: The release tag, vX.Y.Z.
+
+runs:
+  using: node24
+  main: scripts/action.mjs
