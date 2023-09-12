@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "title": "Hello",
+  "emoji": "👋",
+  "tagline": "Prints its version.",
+  "summary": "The fixture project of brew-action: one tiny binary that GoReleaser releases with a Formula for the tap.",
+  "site": "https://hello.example.com/",
+  "changelog": "https://hello.example.com/changelog/v{version}/",
+  "kind": "tool",
+  "status": "active",
+  "icon": "docs/public/icon.svg",
+  "og": "docs/public/og.png",
+  "hubs": {
+    "tap": { "open": true, "local": "http://hello.localhost:8080/" },
+    "install": { "check": "hello" }
+  }
+}
