@@ -1,0 +1,111 @@
+---
+title: Ship the release. brew upgrade picks it up.
+description: brew-action publishes the Formula or Cask of a GoReleaser release to the OctoLab tap. After the release, one job of the project’s release workflow checks the file GoReleaser wrote and commits it to octolab/homebrew-tap with the package’s catalog record, in one commit signed by GitHub, then tags the release. Documentation for brew-action v0.1.0.
+---
+
+import Link from 'next/link'
+import { Command, DecisionDemo, GateFigure, JobFigure, RecordFigure, ReleaseStage } from '../components/brew'
+import { Reveal } from '../components/reveal'
+
+<div className="ba-home">
+  <section className="ba-hero">
+    <Link className="release-pill" href="/changelog/v0.1.0/">Upcoming release · v0.1.0 <span aria-hidden="true">↗</span></Link>
+    <h1>Ship the release. <em>brew upgrade picks it up.</em></h1>
+    <p className="ba-lead">brew-action is the GitHub Action that keeps the OctoLab tap up to date. GoReleaser writes the Formula and leaves it on the runner; one job after the release checks it, asks GitHub whether the project may publish to the tap, and commits the Formula with the package’s record to octolab/homebrew-tap. A rerun of that job never builds the release again.</p>
+    <div className="ba-hero-actions">
+      <Command label="the install command" prompt="$">{'brew install octolab/tap/maintainer'}</Command>
+      <Link className="button-text" href="/quick-start/">Get started <span aria-hidden="true">→</span></Link>
+    </div>
+    <p className="hero-note">A node24 action · no checkout, no Ruby · GoReleaser’s Formula or a Cask · open source, MIT</p>
+  </section>
+
+  <ReleaseStage />
+
+  <section className="ba-principles" aria-label="How brew-action works">
+    <Reveal className="ba-principles-head">
+      <h2>The project owns its release. <span>The tap only holds what brew reads. brew-action carries one into the other, with what a person reads about the package.</span></h2>
+    </Reveal>
+    <div className="ba-principles-grid">
+      <div><p className="eyebrow">FIG 0.1</p><h3>GoReleaser writes, the action publishes</h3><p><code>brews</code> with <code>skip_upload: true</code> leaves <code>dist/homebrew/Formula/&lt;name&gt;.rb</code>. The action checks it and writes it to the tap; GoReleaser never touches the tap.</p></div>
+      <div><p className="eyebrow">FIG 0.2</p><h3>One commit, one record</h3><p>The Formula, <code>catalog/&lt;name&gt;/index.json</code> and the icon and preview land together, from <code>.github/card.json</code> at the release tag.</p></div>
+      <div><p className="eyebrow">FIG 0.3</p><h3>Admitted in GitHub</h3><p>An organization variable says which repository may publish which name to the tap. A refusal names the variable and the command that opens it.</p></div>
+    </div>
+  </section>
+
+  <section className="ba-feature">
+    <Reveal className="ba-feature-copy">
+      <p className="eyebrow">01 / ONE JOB</p>
+      <h2>A job of its own, after the release.</h2>
+      <p>The release job runs GoReleaser and uploads <code>dist/homebrew</code> as an artifact. The brew job, on stable tags only, downloads it, mints a token of the Releaser App for the tap and calls the action. It needs no checkout and no Ruby.</p>
+      <p>When the job fails after the release is out, rerun the job alone: the release stays as it is.</p>
+      <Link className="ba-more" href="/quick-start/">The whole workflow, step by step <span aria-hidden="true">→</span></Link>
+    </Reveal>
+    <JobFigure />
+  </section>
+
+  <section className="ba-feature is-flipped">
+    <Reveal className="ba-feature-copy">
+      <p className="eyebrow">02 / THE GATE</p>
+      <h2>Who may publish is decided in GitHub.</h2>
+      <p>Before it reads anything else, the action reads the organization variables shared with the tap. <code>PUB_&lt;NAME&gt;</code> = <code>name=owner/repo</code> admits a repository; anything else is refused, with the two commands the owner runs.</p>
+      <p>A token that can’t read the gate fails the job; any other API failure is not a refusal: the action warns and goes on.</p>
+      <Link className="ba-more" href="/publish/#the-gate">The gate <span aria-hidden="true">→</span></Link>
+    </Reveal>
+    <div className="ba-tile"><GateFigure /></div>
+  </section>
+
+  <section className="ba-feature">
+    <Reveal className="ba-feature-copy">
+      <p className="eyebrow">03 / THE DECISION</p>
+      <h2>Run it twice. Nothing breaks.</h2>
+      <p>Before it writes, the action reads the tap’s <code>main</code> and decides. A newer release is published, the same files are left alone, a Formula GoReleaser pushed before gets its record, and a downgrade is refused.</p>
+      <p>Pick a state of the tap and see what a run of <code>v0.6.2</code> does with it.</p>
+      <Link className="ba-more" href="/publish/#the-decision">Every state and its decision <span aria-hidden="true">→</span></Link>
+    </Reveal>
+    <div className="ba-tile"><DecisionDemo /></div>
+  </section>
+
+  <section className="ba-feature is-flipped">
+    <Reveal className="ba-feature-copy">
+      <p className="eyebrow">04 / THE RECORD</p>
+      <h2>What the tap says about you, from your repository.</h2>
+      <p>The title, the tagline, the site, the local address of a service: the project keeps them in <code>.github/card.json</code>, and every publication brings them to the tap in the same commit as the Formula. A new tagline needs a release, not a pull request to the tap.</p>
+      <p>No manifest, no record: the Formula is published all the same, with a warning.</p>
+      <Link className="ba-more" href="/record/">The record and the manifest <span aria-hidden="true">→</span></Link>
+    </Reveal>
+    <RecordFigure />
+  </section>
+
+  <section className="ba-safe">
+    <Reveal className="ba-safe-head">
+      <p className="eyebrow">05 / ONE RELEASE WORKFLOW</p>
+      <h2>A job beside the jobs you have.</h2>
+      <p>A release of an OctoLab tool fans out from one tag. GoReleaser publishes the release; then each hub gets its job, each with its own action and its own token of the Releaser App. A failed job is rerun alone.</p>
+    </Reveal>
+    <div className="ba-safe-grid">
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg><b>release</b><span>goreleaser-action builds the archives, publishes the GitHub release and leaves the Formula in <code>dist/homebrew</code>.</span></div>
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h9v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" /><path d="M15 9h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2" /></svg><b>brew</b><span>brew-action writes the Formula and its record to octolab/homebrew-tap, for <code>brew install octolab/tap/…</code>.</span></div>
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></svg><b>skill</b><span>skills-action publishes the tool’s agent skill to octolab/skills.</span></div>
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h4l3-7 3 14 3-7h3" /></svg><b>vanity</b><span>vanity-action writes the module’s entry to octolab/vanity, for <code>go get go.octolab.org/…</code>.</span></div>
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></svg><b>install</b><span>install-action writes the installer to octolab/install; its job waits for brew and skill, so the site shows only what works.</span></div>
+    </div>
+  </section>
+
+  <section className="release-band"><div><p className="eyebrow">THE UPCOMING RELEASE</p><h2>v0.1.0 — One commit for the Formula and its record.</h2><p>The first release: the Formula or Cask GoReleaser wrote, checked, admitted by the gate and committed to the tap with its catalog record and its release tag; and the check command for maintainers.</p></div><Link className="button-primary" href="/changelog/v0.1.0/">Read the release <span aria-hidden="true">→</span></Link></section>
+
+  <section className="ba-install">
+    <div>
+      <p className="eyebrow">GET STARTED</p>
+      <h2>One setting, two steps, one job.</h2>
+      <p>Let GoReleaser keep the Formula, upload it from the release job, put the brew job after it, then release as usual. Maintainers can check a Formula before they tag.</p>
+    </div>
+    <div className="install">
+      <Command label="the action" prompt="">{'uses: octomation/brew-action@v0.1.0'}</Command>
+      <Command label="the GoReleaser setting" prompt="">{'brews: [ { name: <name>, skip_upload: true } ]'}</Command>
+      <Command label="check a Formula">{'npx --yes github:octomation/brew-action#v0.1.0 check --formula dist/homebrew/Formula/<name>.rb'}</Command>
+    </div>
+    <p className="ba-install-note">The <Link href="/quick-start/">quick start</Link> walks through the setting, the artifact, the job and the first release.</p>
+  </section>
+
+  <p className="scope-note">brew-action publishes stable releases from a repository on GitHub into <a href="https://github.com/octolab/homebrew-tap">octolab/homebrew-tap</a>: the Formula or Cask a project hands it, never one it renders, with <code>catalog/&lt;name&gt;/</code> and the tag <code>&lt;name&gt;--vX.Y.Z</code>. It writes nothing in your repository. <Link href="/formula/">The package</Link> and <Link href="/publish/">what the action decides</Link> say exactly what it accepts and refuses.</p>
+</div>

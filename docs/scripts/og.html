@@ -1,0 +1,81 @@
+<!doctype html>
+<!-- The source of public/og.png: render it with scripts/og.mjs. The panes on
+     the right are the ones of the landing page (components/brew.jsx,
+     ReleaseStage), with the styles of app/brand.css and app/landing.css, held
+     at the end of the run. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../app/brand.css">
+<link rel="stylesheet" href="../app/landing.css">
+<style>
+  html, body { margin: 0; width: 1733px; height: 908px; overflow: hidden; }
+  body {
+    position: relative; display: grid; grid-template-columns: 830px 1fr; align-items: center; padding: 0 0 0 96px; box-sizing: border-box;
+    background: radial-gradient(110% 90% at 8% 0%, #ffffff 0%, #fbf8f3 45%, #f4ede3 100%); color: #2a1d12;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  body::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none;
+    background-image: linear-gradient(rgba(42, 29, 18, 0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(42, 29, 18, 0.05) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(70% 80% at 30% 40%, #000 10%, transparent 75%);
+  }
+  .copy { position: relative; }
+  .mark { display: flex; align-items: center; gap: 18px; font: 750 58px/1 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -2.4px; }
+  .mark span { font-size: 56px; letter-spacing: 0; }
+  h1 { margin: 74px 0 0; font: 650 76px/1.04 -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -3.6px; }
+  h1 em { font-style: normal; color: #9a4f0e; }
+  .line { margin: 36px 0 0; font: 26px/1.4 ui-monospace, Menlo, monospace; color: #66574a; }
+  .version { position: absolute; left: 96px; bottom: 64px; font: 600 26px/1 ui-monospace, Menlo, monospace; color: #9a4f0e; }
+  .panes { position: relative; display: grid; gap: 22px; width: 640px; margin-left: 40px; }
+  .ba-home { padding: 0; max-width: none; overflow: visible; }
+  .ba-stage { margin: 0; }
+  .ba-pane { font-size: 17px; line-height: 1.7; }
+  .ba-pane header { font-size: 15px; padding: 15px 20px; }
+  .ba-checks { padding: 20px; gap: 9px; }
+  .ba-checks li { grid-template-columns: 22px auto 1fr; }
+  .ba-decision, .ba-tag { margin: 0 20px 20px; }
+  .ba-commit { margin: 20px 20px 0; padding: 14px 16px; }
+  .ba-commit small { font-size: 14px; }
+  .ba-verified { font-size: 13px; }
+  .ba-diff { margin: 14px 20px 18px; }
+  .ba-diff p { font-size: 15px; }
+  .ba-diff-file { font-size: 14px !important; }
+  .ba-home * { animation: none !important; }
+</style>
+</head>
+<body>
+  <div class="copy">
+    <div class="mark"><span>🍻</span>brew-action</div>
+    <h1>Ship the release.<br><em>brew upgrade picks it up.</em></h1>
+    <p class="line">One Formula in. One commit with its record out.</p>
+  </div>
+  <div class="ba-home"><div class="panes ba-stage">
+    <section class="ba-pane is-action">
+      <header><span class="ba-glyph">🍻</span><span>brew-action</span></header>
+      <ol class="ba-checks">
+        <li><span class="ba-tick">✓</span><code>PUB_MAINTAINER</code><span>the tap admits it</span></li>
+        <li><span class="ba-tick">✓</span><code>v0.6.2</code><span>a published release</span></li>
+        <li><span class="ba-tick">✓</span><code>4 downloads</code><span>assets, with their sums</span></li>
+        <li><span class="ba-tick">✓</span><code>.github/card.json</code><span>the record</span></li>
+      </ol>
+      <p class="ba-decision">decision: <b>publish</b></p>
+    </section>
+    <section class="ba-pane">
+      <header><span class="ba-dots"><i></i><i></i><i></i></span><span>octolab/homebrew-tap · main</span></header>
+      <div class="ba-commit">
+        <p><b>chore(maintainer): publish v0.6.2</b><span class="ba-verified">Verified</span></p>
+        <small>octolab-releaser[bot] committed</small>
+      </div>
+      <div class="ba-diff">
+        <p class="ba-diff-file">Formula/maintainer.rb · catalog/maintainer/</p>
+        <p class="is-del">-  version "0.6.1"</p>
+        <p class="is-add">+  version "0.6.2"</p>
+      </div>
+      <p class="ba-tag"><span>⌁</span> maintainer--v0.6.2</p>
+    </section>
+  </div></div>
+  <div class="version">v0.1.0</div>
+</body>
+</html>

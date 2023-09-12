@@ -1,0 +1,23 @@
+/*
+ * brew-action brand, loaded after globals.css, which is kept byte-identical
+ * to octopot/indexit. Only the tokens differ: the paper of its siblings
+ * install-action and vanity-action, a dark malt ink and an amber accent (the
+ * action's branding is orange, the repository's emoji a pair of beers), with
+ * a little gold for the foam.
+ *
+ * Both blocks restate every token they change: :root and .dark have the same
+ * specificity, so a :root rule here would also win over the dark theme.
+ * Contrast (WCAG): accent 5.7:1 on paper, 5.2:1 on wash; muted 6.5:1 on paper,
+ * 6.0:1 on wash; gold 5.1:1 on paper. In the dark: accent 10.2:1 on paper,
+ * 9.4:1 on wash; muted 8.3:1 and 7.7:1.
+ */
+:root {
+  --paper: #fbf8f3; --ink: #2a1d12; --muted: #66574a; --line: #e8dfd3;
+  --accent: #9a4f0e; --wash: #f4ede3; --card: #fffdf9; --gold: #8a6420;
+}
+.dark {
+  --paper: #16120e; --ink: #f2ebe2; --muted: #b9ab9b; --line: #3a3027;
+  --accent: #f2b46b; --wash: #211a13; --card: #1b1611; --gold: #e2c178;
+}
+::selection { background: #f6d9b5; color: #2a1d12; }
+.terminal-body pre > span { color: #e2c178; }
