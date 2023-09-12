@@ -1,0 +1,124 @@
+name: ci
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+  # cd runs it on the tag before it releases: every check, the real Formula
+  # installed by brew included, gates an immutable release
+  workflow_call:
+    inputs:
+      ref:
+        description: The ref to check, e.g. refs/tags/v0.1.0.
+        type: string
+        required: true
+  schedule:
+    - cron: 0 7 1 * * # at 07:00 on day-of-month 1, UTC
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: The reason for dispatching it manually.
+        type: string
+        default: manual healthcheck
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Linting
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v7.0.1
+        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+      - name: Run actionlint
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+
+  # the unit tests, the action against a fake GitHub, and the Formula and
+  # the Cask of a real GoReleaser run
+  test:
+    name: Testing
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v7.0.1
+        with: { ref: '${{ inputs.ref }}', persist-credentials: false }
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with: { node-version: 24.22.3 }
+      - name: Set up Go environment
+        uses: actions/setup-go@v7.0.0
+        with: { go-version: 1.27.4, cache: false }
+      # with CI=true the GoReleaser test fails, not skips, without it
+      - name: Set up GoReleaser
+        uses: goreleaser/goreleaser-action@v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          install-only: true
+
+      - name: Run tests
+        run: npm test
+
+  # what the action accepts, on packages of real releases: the Formula
+  # GoReleaser wrote for octomation/maintainer v0.6.2 and the Cask of
+  # octopot/sushi v0.3.1, checked against their releases; then brew
+  # installs the Formula from a throwaway tap
+  formula:
+    name: Installing a real Formula
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout the action
+        uses: actions/checkout@v7.0.1
+        with: { path: action, ref: '${{ inputs.ref }}', persist-credentials: false }
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with: { node-version: 24.22.3 }
+
+      - name: Check the packages against their releases
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node action/bin/brew-action.mjs check --release \
+            --formula action/tests/fixtures/tap/maintainer.rb --repository octomation/maintainer --tag v0.6.2
+          node action/bin/brew-action.mjs check --release \
+            --cask action/tests/fixtures/tap/sushi.rb --repository octopot/sushi --tag v0.3.1
+      - name: Install the Formula from a throwaway tap
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew tap-new --no-git brew-action/ci
+          cp action/tests/fixtures/tap/maintainer.rb "$(brew --repository brew-action/ci)/Formula/"
+          brew install --formula brew-action/ci/maintainer
+          maintainer version | grep -q 'version *: 0.6.2' \
+            || { echo '::error::maintainer v0.6.2 is not what got installed'; exit 1; }
+
+  notify:
+    name: Notifying
+    needs: [ lint, test, formula ]
+    runs-on: ubuntu-24.04
+    # cd reports for itself
+    if: github.event_name != 'pull_request' && !inputs.ref
+      && (failure() || success())
+
+    steps:
+      - name: Checkout the repository
+        uses: actions/checkout@v7.0.1
+        with: { persist-credentials: false }
+
+      - name: Send notification
+        uses: ./.github/actions/notify
+        with:
+          emoji: ⚙️
+          channel: ${{ secrets.SLACK_WEBHOOK }}
+          success: ${{ ! contains(needs.*.result, 'failure') }}
