@@ -1,0 +1,4 @@
+d0e07bac46902589c153aecf97cafc7be88c032274df91c0ebc059131d98cda9  hello_1.2.3_darwin-amd64.tar.gz
+4d018fb341086ddffbd16435d5ad75d5fc51af1c2e4c0bb74987052d31f460bf  hello_1.2.3_darwin-arm64.tar.gz
+f4885ea6689d6356a6c45f26acaa4a939c1632992b64a3f8a6b553d9a6d07351  hello_1.2.3_linux-amd64.tar.gz
+3020d415d3ccbdcd371cd81f135c55d59ff173a806256be5858a41543b1fda33  hello_1.2.3_linux-arm64.tar.gz

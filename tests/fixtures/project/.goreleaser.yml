@@ -1,0 +1,51 @@
+# The fixture release of the tests: one tiny binary, its archives, and the
+# Formula and the Cask GoReleaser writes for them without pushing anywhere,
+# as a project of the tap configures it for brew-action.
+version: 2
+
+project_name: hello
+
+builds:
+  - id: hello
+    binary: hello
+    env: [ CGO_ENABLED=0 ]
+    flags: [ -trimpath ]
+    ldflags: [ '-s -w -X main.version={{.Version}}' ]
+    goos: [ darwin, linux ]
+    goarch: [ amd64, arm64 ]
+
+archives:
+  - id: hello
+    ids: [ hello ]
+    formats: [ tar.gz ]
+    name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}-{{ .Arch }}'
+
+checksum:
+  name_template: checksums.txt
+
+# skip_upload: true leaves dist/homebrew/Formula/hello.rb for the brew job
+brews:
+  - name: hello
+    ids: [ hello ]
+    skip_upload: true
+    directory: Formula
+    description: Prints its version
+    homepage: https://hello.example.com/
+    license: MIT
+    repository: { owner: octolab, name: homebrew-tap }
+    install: |
+      bin.install "hello"
+    test: |
+      system "#{bin}/hello"
+
+# and dist/homebrew/Casks/hello-app.rb, for a project that ships a Cask
+homebrew_casks:
+  - name: hello-app
+    ids: [ hello ]
+    skip_upload: true
+    directory: Casks
+    description: Prints its version
+    homepage: https://hello.example.com/
+    license: MIT
+    repository: { owner: octolab, name: homebrew-tap }
+    binaries: [ hello ]
