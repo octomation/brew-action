@@ -1,7 +1,7 @@
 name: OctoLab brew
 description: >-
-  Publishes the Formula or Cask of a GoReleaser release to the octolab/homebrew-tap
-  tap behind brew.octolab.org, with the package's catalog record: Formula/<name>.rb
+  Publishes the Formula or Cask of a GoReleaser release to a tap, by default
+  octolab/homebrew-tap behind brew.octolab.org, with the package's catalog record: Formula/<name>.rb
   or Casks/<name>.rb and catalog/<name>/ in one GitHub-signed commit, tagged
   <name>--vX.Y.Z. Run it in a job of its own after the release job, on the
   Formula GoReleaser left in dist/homebrew with brews skip_upload: true.
