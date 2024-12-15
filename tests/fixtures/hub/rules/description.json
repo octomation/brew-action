@@ -1,0 +1,497 @@
+{
+  "rule": "core.md 2.2: description \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u044f \u2192 project.emoji, project.about",
+  "function": "core.describe(description)",
+  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class, \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u043d\u0435 \u0432\u0430\u0436\u0435\u043d; code \u0438 detail \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438, \u043d\u0435 \u0447\u0430\u0441\u0442\u044c \u0441\u043f\u0435\u0446\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438.",
+  "cases": [
+    {
+      "name": "emoji-and-text",
+      "input": {
+        "description": "\ud83d\udcc5 AI-native reminders."
+      },
+      "expected": {
+        "emoji": "\ud83d\udcc5",
+        "about": "AI-native reminders.",
+        "diagnostics": []
+      },
+      "note": "\u041e\u0431\u044b\u0447\u043d\u0430\u044f \u0444\u043e\u0440\u043c\u0430; \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u044e\u0449\u0430\u044f \u0442\u043e\u0447\u043a\u0430 \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u0435\u0442\u0441\u044f."
+    },
+    {
+      "name": "no-emoji",
+      "input": {
+        "description": "Contribution assistant for open-source projects."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "Contribution assistant for open-source projects.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u041f\u0435\u0440\u0432\u044b\u0439 \u0442\u043e\u043a\u0435\u043d \u2014 \u0441\u043b\u043e\u0432\u043e: emoji \u043d\u0435\u0442, about \u2014 \u0432\u0441\u044f \u0441\u0442\u0440\u043e\u043a\u0430."
+    },
+    {
+      "name": "emoji-zwj",
+      "input": {
+        "description": "\ud83d\udc68\u200d\ud83d\udd27 Contribution assistant for open-source projects."
+      },
+      "expected": {
+        "emoji": "\ud83d\udc68\u200d\ud83d\udd27",
+        "about": "Contribution assistant for open-source projects.",
+        "diagnostics": []
+      },
+      "note": "\u0422\u0440\u0438 \u043a\u043e\u0434\u043e\u0432\u044b\u0435 \u0442\u043e\u0447\u043a\u0438: U+1F468, ZWJ U+200D (Cf), U+1F527."
+    },
+    {
+      "name": "emoji-variation-selector",
+      "input": {
+        "description": "\ud83d\uddc3\ufe0f It's all indexed."
+      },
+      "expected": {
+        "emoji": "\ud83d\uddc3\ufe0f",
+        "about": "It's all indexed.",
+        "diagnostics": []
+      },
+      "note": "U+1F5C3 \u0438 \u0441\u0435\u043b\u0435\u043a\u0442\u043e\u0440 U+FE0F (Mn)."
+    },
+    {
+      "name": "emoji-zwj-and-selector",
+      "input": {
+        "description": "\ud83d\udc82\u200d\u2642\ufe0f Paywall as a Service."
+      },
+      "expected": {
+        "emoji": "\ud83d\udc82\u200d\u2642\ufe0f",
+        "about": "Paywall as a Service.",
+        "diagnostics": []
+      },
+      "note": "\u0427\u0435\u0442\u044b\u0440\u0435 \u043a\u043e\u0434\u043e\u0432\u044b\u0435 \u0442\u043e\u0447\u043a\u0438."
+    },
+    {
+      "name": "emoji-family-seven-code-points",
+      "input": {
+        "description": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66 Family planner."
+      },
+      "expected": {
+        "emoji": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66",
+        "about": "Family planner.",
+        "diagnostics": []
+      },
+      "note": "\u0421\u0435\u043c\u044c \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u0435\u043a \u2014 \u0432 \u043f\u0440\u0435\u0434\u0435\u043b\u0435 \u0432\u043e\u0441\u044c\u043c\u0438."
+    },
+    {
+      "name": "emoji-flag",
+      "input": {
+        "description": "\ud83c\uddeb\ud83c\uddee Finnish dictionary."
+      },
+      "expected": {
+        "emoji": "\ud83c\uddeb\ud83c\uddee",
+        "about": "Finnish dictionary.",
+        "diagnostics": []
+      },
+      "note": "\u0414\u0432\u0430 \u0440\u0435\u0433\u0438\u043e\u043d\u0430\u043b\u044c\u043d\u044b\u0445 \u0438\u043d\u0434\u0438\u043a\u0430\u0442\u043e\u0440\u0430 (So)."
+    },
+    {
+      "name": "letter-like-sign",
+      "input": {
+        "description": "\u2139\ufe0f Information for everyone."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\u2139\ufe0f Information for everyone.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "U+2139 \u043e\u0442\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u043a \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 Ll: \u0442\u043e\u043a\u0435\u043d \u043d\u0435 \u044d\u043c\u043e\u0434\u0437\u0438, about \u2014 \u0432\u0441\u044f \u0441\u0442\u0440\u043e\u043a\u0430."
+    },
+    {
+      "name": "keycap",
+      "input": {
+        "description": "1\ufe0f\u20e3 The first tool."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "1\ufe0f\u20e3 The first tool.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u0412 \u0442\u043e\u043a\u0435\u043d\u0435 \u0446\u0438\u0444\u0440\u0430 ASCII."
+    },
+    {
+      "name": "more-than-eight-code-points",
+      "input": {
+        "description": "\ud83e\uddd1\ud83c\udffb\u200d\u2764\ufe0f\u200d\ud83d\udc8b\u200d\ud83e\uddd1\ud83c\udffc Matchmaker."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\ud83e\uddd1\ud83c\udffb\u200d\u2764\ufe0f\u200d\ud83d\udc8b\u200d\ud83e\uddd1\ud83c\udffc Matchmaker.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u0414\u0435\u0441\u044f\u0442\u044c \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u0435\u043a: \u0442\u043e\u043a\u0435\u043d \u0434\u043b\u0438\u043d\u043d\u0435\u0435 \u0432\u043e\u0441\u044c\u043c\u0438."
+    },
+    {
+      "name": "emoji-eight-code-points",
+      "input": {
+        "description": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ufe0f Family planner."
+      },
+      "expected": {
+        "emoji": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ufe0f",
+        "about": "Family planner.",
+        "diagnostics": []
+      },
+      "note": "\u0420\u043e\u0432\u043d\u043e \u0432\u043e\u0441\u0435\u043c\u044c \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u0435\u043a, \u0447\u0435\u0442\u044b\u0440\u0435 \u0438\u0437 \u043d\u0438\u0445 \u0432\u043d\u0435 BMP: \u0432 \u0435\u0434\u0438\u043d\u0438\u0446\u0430\u0445 UTF-16 \u044d\u0442\u043e 12. \u0421\u0447\u0451\u0442 \u0438\u0434\u0451\u0442 \u0432 \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u043a\u0430\u0445."
+    },
+    {
+      "name": "nine-code-points",
+      "input": {
+        "description": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ufe0f\ufe0f Family planner."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66\ufe0f\ufe0f Family planner.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u0414\u0435\u0432\u044f\u0442\u044c \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u0435\u043a: \u0442\u043e\u043a\u0435\u043d \u0434\u043b\u0438\u043d\u043d\u0435\u0435 \u0432\u043e\u0441\u044c\u043c\u0438."
+    },
+    {
+      "name": "emoji-only",
+      "input": {
+        "description": "\ud83c\udfbb"
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\ud83c\udfbb",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u041f\u043e\u0441\u043b\u0435 \u0442\u043e\u043a\u0435\u043d\u0430 \u0442\u0435\u043a\u0441\u0442\u0430 \u043d\u0435\u0442: emoji \u2014 null, about \u2014 \u0432\u0441\u044f \u0441\u0442\u0440\u043e\u043a\u0430. \u041f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435 \u043e emoji \u0432\u044b\u0434\u0430\u0451\u0442\u0441\u044f \u043f\u0440\u0438 \u043b\u044e\u0431\u043e\u043c null (2.7), \u0445\u043e\u0442\u044f \u044d\u043c\u043e\u0434\u0437\u0438 \u0432 \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0438 \u0435\u0441\u0442\u044c."
+    },
+    {
+      "name": "emoji-only-with-spaces",
+      "input": {
+        "description": "  \ud83c\udfbb \t"
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\ud83c\udfbb",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u0422\u043e \u0436\u0435 \u043f\u043e\u0441\u043b\u0435 \u043e\u0431\u0440\u0435\u0437\u043a\u0438 \u043a\u0440\u0430\u0451\u0432."
+    },
+    {
+      "name": "emoji-glued-to-text",
+      "input": {
+        "description": "\ud83d\ude80Rocket launcher."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\ud83d\ude80Rocket launcher.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u0422\u043e\u043a\u0435\u043d \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 ASCII."
+    },
+    {
+      "name": "double-spaces",
+      "input": {
+        "description": "\ud83d\udcf0  The  one point   of view.  "
+      },
+      "expected": {
+        "emoji": "\ud83d\udcf0",
+        "about": "The one point of view.",
+        "diagnostics": []
+      },
+      "note": "\u041f\u043e\u0441\u043b\u0435\u0434\u043e\u0432\u0430\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u0438 \u043f\u0440\u043e\u0431\u0435\u043b\u043e\u0432 \u0441\u0432\u0451\u0440\u043d\u0443\u0442\u044b, \u043a\u0440\u0430\u044f \u043e\u0431\u0440\u0435\u0437\u0430\u043d\u044b."
+    },
+    {
+      "name": "tab-and-newline",
+      "input": {
+        "description": "\ud83e\uddf0\tGo\npackages."
+      },
+      "expected": {
+        "emoji": "\ud83e\uddf0",
+        "about": "Go packages.",
+        "diagnostics": []
+      },
+      "note": "\u0422\u0430\u0431\u0443\u043b\u044f\u0446\u0438\u044f \u0438 \u043f\u0435\u0440\u0435\u0432\u043e\u0434 \u0441\u0442\u0440\u043e\u043a\u0438 \u2014 \u043f\u0440\u043e\u0431\u0435\u043b\u044c\u043d\u044b\u0435 \u0437\u043d\u0430\u043a\u0438."
+    },
+    {
+      "name": "empty",
+      "input": {
+        "description": ""
+      },
+      "expected": {
+        "emoji": null,
+        "about": null,
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          },
+          {
+            "field": "project.about",
+            "class": "warning",
+            "code": "no-description"
+          }
+        ]
+      },
+      "note": "\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 \u043f\u0443\u0441\u0442\u043e: \u0434\u0432\u0430 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f."
+    },
+    {
+      "name": "spaces-only",
+      "input": {
+        "description": "   "
+      },
+      "expected": {
+        "emoji": null,
+        "about": null,
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          },
+          {
+            "field": "project.about",
+            "class": "warning",
+            "code": "no-description"
+          }
+        ]
+      }
+    },
+    {
+      "name": "null",
+      "input": {
+        "description": null
+      },
+      "expected": {
+        "emoji": null,
+        "about": null,
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          },
+          {
+            "field": "project.about",
+            "class": "warning",
+            "code": "no-description"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-break-spaces-only",
+      "input": {
+        "description": "\u00a0\u2003"
+      },
+      "expected": {
+        "emoji": null,
+        "about": null,
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          },
+          {
+            "field": "project.about",
+            "class": "warning",
+            "code": "no-description"
+          }
+        ]
+      },
+      "note": "U+00A0 \u0438 U+2003 \u2014 \u043f\u0440\u043e\u0431\u0435\u043b\u044c\u043d\u044b\u0435 \u0437\u043d\u0430\u043a\u0438: \u043f\u043e\u0441\u043b\u0435 \u043e\u0431\u0440\u0435\u0437\u043a\u0438 \u043f\u0443\u0441\u0442\u043e."
+    },
+    {
+      "name": "trailing-emoji-stays",
+      "input": {
+        "description": "\ud83d\udce1 Toolkit for service communication protocols. \ud83d\udef0"
+      },
+      "expected": {
+        "emoji": "\ud83d\udce1",
+        "about": "Toolkit for service communication protocols. \ud83d\udef0",
+        "diagnostics": []
+      },
+      "note": "\u041d\u0430\u0441\u0442\u043e\u044f\u0449\u0435\u0435 \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 octolab/protocol: \u0441\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0435\u0440\u0432\u044b\u0439 \u0442\u043e\u043a\u0435\u043d."
+    },
+    {
+      "name": "two-emoji-tokens",
+      "input": {
+        "description": "\ud83d\udd27 \ud83d\udd28 Tools."
+      },
+      "expected": {
+        "emoji": "\ud83d\udd27",
+        "about": "\ud83d\udd28 Tools.",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "cyrillic-first-word",
+      "input": {
+        "description": "\u041d\u0430\u043f\u043e\u043c\u0438\u043d\u0430\u043d\u0438\u044f \u0434\u043b\u044f \u043b\u044e\u0434\u0435\u0439."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\u041d\u0430\u043f\u043e\u043c\u0438\u043d\u0430\u043d\u0438\u044f \u0434\u043b\u044f \u043b\u044e\u0434\u0435\u0439.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "\u0411\u0443\u043a\u0432\u044b \u0432\u043d\u0435 ASCII \u2014 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u044f L."
+    },
+    {
+      "name": "dash-counts-as-emoji",
+      "input": {
+        "description": "\u2014 Dash first."
+      },
+      "expected": {
+        "emoji": "\u2014",
+        "about": "Dash first.",
+        "diagnostics": []
+      },
+      "note": "\u041f\u0440\u0430\u0432\u0438\u043b\u043e \u0441\u0445\u0435\u043c\u044b \u044d\u0442\u0430\u043b\u043e\u043d\u0430 \u0431\u0435\u0437 \u0434\u043e\u043f\u043e\u043b\u043d\u0435\u043d\u0438\u0439: U+2014 (Pd) \u043d\u0435 ASCII \u0438 \u043d\u0435 L, N, Z, Cc \u2014 \u0442\u043e\u043a\u0435\u043d \u0441\u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u044d\u043c\u043e\u0434\u0437\u0438."
+    },
+    {
+      "name": "no-break-space-separator",
+      "input": {
+        "description": "\ud83e\uddf0\u00a0Go packages."
+      },
+      "expected": {
+        "emoji": "\ud83e\uddf0",
+        "about": "Go packages.",
+        "diagnostics": []
+      },
+      "note": "U+00A0 \u2014 \u043f\u0440\u043e\u0431\u0435\u043b\u044c\u043d\u044b\u0439 \u0437\u043d\u0430\u043a: \u043e\u043d \u043a\u043e\u043d\u0447\u0430\u0435\u0442 \u0442\u043e\u043a\u0435\u043d \u0438 \u0441\u0432\u0451\u0440\u0442\u043a\u043e\u0439 \u0437\u0430\u043c\u0435\u043d\u044f\u0435\u0442\u0441\u044f \u043d\u0430 U+0020."
+    },
+    {
+      "name": "next-line-separator",
+      "input": {
+        "description": "\ud83e\uddf0\u0085Go packages."
+      },
+      "expected": {
+        "emoji": "\ud83e\uddf0",
+        "about": "Go packages.",
+        "diagnostics": []
+      },
+      "note": "U+0085 \u2014 \u043f\u0440\u043e\u0431\u0435\u043b\u044c\u043d\u044b\u0439 \u0437\u043d\u0430\u043a, \u0445\u043e\u0442\u044f \u0438 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 Cc: \u0441\u0432\u0451\u0440\u0442\u043a\u0430 \u0437\u0430\u043c\u0435\u043d\u044f\u0435\u0442 \u0435\u0433\u043e \u043d\u0430 U+0020."
+    },
+    {
+      "name": "ideographic-space-separator",
+      "input": {
+        "description": "\ud83e\uddf0\u3000Go\u3000packages."
+      },
+      "expected": {
+        "emoji": "\ud83e\uddf0",
+        "about": "Go packages.",
+        "diagnostics": []
+      },
+      "note": "U+3000 \u2014 \u043f\u0440\u043e\u0431\u0435\u043b\u044c\u043d\u044b\u0439 \u0437\u043d\u0430\u043a."
+    },
+    {
+      "name": "unit-separator-is-not-white-space",
+      "input": {
+        "description": "Tool\u001fkit for Go."
+      },
+      "expected": {
+        "emoji": null,
+        "about": null,
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          },
+          {
+            "field": "project.about",
+            "class": "warning",
+            "code": "not-a-line"
+          }
+        ]
+      },
+      "note": "U+001F \u043d\u0435 \u0432\u0445\u043e\u0434\u0438\u0442 \u0432 White_Space (\u0445\u043e\u0442\u044f \u043c\u043d\u043e\u0433\u0438\u0435 \u0431\u0438\u0431\u043b\u0438\u043e\u0442\u0435\u043a\u0438 \u0441\u0447\u0438\u0442\u0430\u044e\u0442 \u0435\u0433\u043e \u043f\u0440\u043e\u0431\u0435\u043b\u043e\u043c): \u043e\u043d \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f \u0432 \u0441\u0442\u0440\u043e\u043a\u0435, \u0430 \u0437\u043d\u0430\u043a \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 Cc \u043d\u0435 \u043f\u0440\u043e\u0445\u043e\u0434\u0438\u0442 \u0442\u0438\u043f \u0441\u0442\u0440\u043e\u043a\u0438-\u043b\u0438\u043d\u0438\u0438 \u2014 about \u0440\u0430\u0432\u0435\u043d null \u0441 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435\u043c."
+    },
+    {
+      "name": "control-character",
+      "input": {
+        "description": "\ud83e\uddf0 Go\u0007packages."
+      },
+      "expected": {
+        "emoji": "\ud83e\uddf0",
+        "about": null,
+        "diagnostics": [
+          {
+            "field": "project.about",
+            "class": "warning",
+            "code": "not-a-line"
+          }
+        ]
+      },
+      "note": "\u041e\u0431\u0449\u0435\u0435 \u043f\u0440\u0430\u0432\u0438\u043b\u043e \u0442\u0438\u043f\u0430: \u0432 \u043e\u0441\u0442\u0430\u0442\u043a\u0435 \u0437\u043d\u0430\u043a U+0007 (Cc) \u2014 about \u0440\u0430\u0432\u0435\u043d null \u0441 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435\u043c; emoji \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f."
+    },
+    {
+      "name": "zero-width-space-is-not-white-space",
+      "input": {
+        "description": "\ud83e\uddf0\u200bGo packages."
+      },
+      "expected": {
+        "emoji": null,
+        "about": "\ud83e\uddf0\u200bGo packages.",
+        "diagnostics": [
+          {
+            "field": "project.emoji",
+            "class": "warning",
+            "code": "no-emoji"
+          }
+        ]
+      },
+      "note": "U+200B (Cf) \u043d\u0435 \u043f\u0440\u043e\u0431\u0435\u043b\u044c\u043d\u044b\u0439 \u0437\u043d\u0430\u043a: \u0442\u043e\u043a\u0435\u043d \u0442\u044f\u043d\u0435\u0442\u0441\u044f \u0434\u043e \u043d\u0430\u0441\u0442\u043e\u044f\u0449\u0435\u0433\u043e \u043f\u0440\u043e\u0431\u0435\u043b\u0430 \u0438 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 ASCII; \u0441\u0442\u0440\u043e\u043a\u0430-\u043b\u0438\u043d\u0438\u044f \u0437\u043d\u0430\u043a \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 Cf \u0434\u043e\u043f\u0443\u0441\u043a\u0430\u0435\u0442."
+    }
+  ]
+}

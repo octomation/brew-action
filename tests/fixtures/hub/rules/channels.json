@@ -1,0 +1,245 @@
+{
+  "rule": "core.md 1 \u0438 2.7: thumb \u043d\u0435\u0441\u0443\u0442 vanity, skills \u0438 homebrew-tap, icon \u2014 homebrew-tap \u0438 install. \u041f\u0430\u0440\u044b \u043e thumb \u0438 icon \u2014 \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f, \u0438 \u043e\u0448\u0438\u0431\u043a\u0438 \u0444\u043e\u0440\u043c\u044b \u2014 \u0432\u044b\u0434\u0430\u044e\u0442 \u0442\u043e\u043b\u044c\u043a\u043e \u043a\u0430\u043d\u0430\u043b\u044b, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043f\u043e\u043b\u0435 \u043d\u0435\u0441\u0443\u0442.",
+  "function": "core.for_channel({core, diagnostics}, channel)",
+  "input": "core \u2014 \u0431\u043b\u043e\u043a \u044f\u0434\u0440\u0430 (\u0437\u0434\u0435\u0441\u044c \u043e\u0442 \u043d\u0435\u0433\u043e \u043e\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u044b \u043e\u0434\u043d\u043e \u043f\u043e\u043b\u0435 \u0438 \u043c\u0435\u0434\u0438\u0430), diagnostics \u2014 \u0435\u0433\u043e \u043f\u0435\u0440\u0435\u0447\u0435\u043d\u044c 2.7 \u0446\u0435\u043b\u0438\u043a\u043e\u043c, \u043a\u0430\u043a \u0432 expected.json \u0441\u043d\u0438\u043c\u043a\u0430.",
+  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class, \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u043d\u0435 \u0432\u0430\u0436\u0435\u043d; code \u0438 detail \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438, \u043d\u0435 \u0447\u0430\u0441\u0442\u044c \u0441\u043f\u0435\u0446\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438.",
+  "cases": [
+    {
+      "name": "vanity-no-files",
+      "input": {
+        "channel": "vanity",
+        "core": {
+          "repository_id": 1,
+          "thumb": null,
+          "icon": null
+        },
+        "diagnostics": [
+          {
+            "field": "project.theme",
+            "class": "warning",
+            "code": "no-declaration"
+          },
+          {
+            "field": "thumb",
+            "class": "warning",
+            "code": "no-file"
+          },
+          {
+            "field": "icon",
+            "class": "warning",
+            "code": "no-file"
+          }
+        ]
+      },
+      "expected": {
+        "core": {
+          "repository_id": 1,
+          "thumb": null
+        },
+        "diagnostics": [
+          {
+            "field": "project.theme",
+            "class": "warning",
+            "code": "no-declaration"
+          },
+          {
+            "field": "thumb",
+            "class": "warning",
+            "code": "no-file"
+          }
+        ]
+      },
+      "note": "vanity \u043d\u0435\u0441\u0451\u0442 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0443 \u0438 \u043d\u0435 \u043d\u0435\u0441\u0451\u0442 \u0438\u043a\u043e\u043d\u043a\u0443: \u043f\u043e\u043b\u044f icon \u0432 \u0437\u0430\u043f\u0438\u0441\u0438 \u043d\u0435\u0442, \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f \u043e \u043d\u0451\u043c \u043d\u0435\u0442."
+    },
+    {
+      "name": "vanity-bad-icon",
+      "input": {
+        "channel": "vanity",
+        "core": {
+          "repository_id": 1,
+          "thumb": "thumb.png",
+          "icon": null
+        },
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "forbidden-element",
+            "detail": "script"
+          }
+        ]
+      },
+      "expected": {
+        "core": {
+          "repository_id": 1,
+          "thumb": "thumb.png"
+        },
+        "diagnostics": []
+      },
+      "note": "\u041e\u0448\u0438\u0431\u043a\u0443 \u0444\u043e\u0440\u043c\u044b \u043e\u0431 \u0438\u043a\u043e\u043d\u043a\u0435 \u043a\u0430\u043d\u0430\u043b \u0431\u0435\u0437 \u0438\u043a\u043e\u043d\u043a\u0438 \u0442\u043e\u0436\u0435 \u043d\u0435 \u0432\u044b\u0434\u0430\u0451\u0442: check \u0438\u0437-\u0437\u0430 \u043d\u0435\u0451 \u043d\u0435 \u043e\u0442\u043a\u0430\u0436\u0435\u0442."
+    },
+    {
+      "name": "skills-bad-thumb",
+      "input": {
+        "channel": "skills",
+        "core": {
+          "repository_id": 1,
+          "thumb": null,
+          "icon": "icon.svg"
+        },
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "wrong-size",
+            "detail": "1733x908"
+          }
+        ]
+      },
+      "expected": {
+        "core": {
+          "repository_id": 1,
+          "thumb": null
+        },
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "wrong-size",
+            "detail": "1733x908"
+          }
+        ]
+      },
+      "note": "skills \u043d\u0435\u0441\u0451\u0442 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0443: \u043e\u0448\u0438\u0431\u043a\u0430 \u0444\u043e\u0440\u043c\u044b \u043e \u043d\u0435\u0439 \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f; \u0433\u043e\u0434\u043d\u0430\u044f \u0438\u043a\u043e\u043d\u043a\u0430 \u0432 \u0437\u0430\u043f\u0438\u0441\u044c \u043d\u0435 \u043f\u043e\u043f\u0430\u0434\u0430\u0435\u0442."
+    },
+    {
+      "name": "homebrew-tap-both",
+      "input": {
+        "channel": "homebrew-tap",
+        "core": {
+          "repository_id": 1,
+          "thumb": null,
+          "icon": null
+        },
+        "diagnostics": [
+          {
+            "field": "project.kind",
+            "class": "warning",
+            "code": "no-declaration"
+          },
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "wrong-size",
+            "detail": "1733x908"
+          },
+          {
+            "field": "icon",
+            "class": "warning",
+            "code": "no-file"
+          }
+        ]
+      },
+      "expected": {
+        "core": {
+          "repository_id": 1,
+          "thumb": null,
+          "icon": null
+        },
+        "diagnostics": [
+          {
+            "field": "project.kind",
+            "class": "warning",
+            "code": "no-declaration"
+          },
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "wrong-size",
+            "detail": "1733x908"
+          },
+          {
+            "field": "icon",
+            "class": "warning",
+            "code": "no-file"
+          }
+        ]
+      },
+      "note": "homebrew-tap \u043d\u0435\u0441\u0451\u0442 \u043e\u0431\u0430 \u043f\u043e\u043b\u044f: \u043f\u0435\u0440\u0435\u0447\u0435\u043d\u044c \u043d\u0435 \u043c\u0435\u043d\u044f\u0435\u0442\u0441\u044f."
+    },
+    {
+      "name": "install-no-files",
+      "input": {
+        "channel": "install",
+        "core": {
+          "repository_id": 1,
+          "thumb": null,
+          "icon": null
+        },
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "warning",
+            "code": "no-file"
+          },
+          {
+            "field": "icon",
+            "class": "warning",
+            "code": "no-file"
+          },
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "expected": {
+        "core": {
+          "repository_id": 1,
+          "icon": null
+        },
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "warning",
+            "code": "no-file"
+          },
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "install \u043d\u0435\u0441\u0451\u0442 \u0438\u043a\u043e\u043d\u043a\u0443 \u0438 \u043d\u0435 \u043d\u0435\u0441\u0451\u0442 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0443; \u043f\u0430\u0440\u044b \u043e \u0434\u0440\u0443\u0433\u0438\u0445 \u043f\u043e\u043b\u044f\u0445 \u043d\u0435 \u0437\u0430\u0442\u0440\u043e\u043d\u0443\u0442\u044b."
+    },
+    {
+      "name": "install-bad-thumb",
+      "input": {
+        "channel": "install",
+        "core": {
+          "repository_id": 1,
+          "thumb": null,
+          "icon": "icon.svg"
+        },
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "wrong-size",
+            "detail": "1733x908"
+          }
+        ]
+      },
+      "expected": {
+        "core": {
+          "repository_id": 1,
+          "icon": "icon.svg"
+        },
+        "diagnostics": []
+      },
+      "note": "\u041d\u0435\u0433\u043e\u0434\u043d\u0430\u044f \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0430 \u043a\u0430\u043d\u0430\u043b \u0431\u0435\u0437 \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438 \u043d\u0435 \u043a\u0430\u0441\u0430\u0435\u0442\u0441\u044f."
+    }
+  ]
+}

@@ -1,0 +1,158 @@
+# Publishes this project's Formula (or Cask) to the Homebrew tap
+# octolab/homebrew-tap with octomation/brew-action: check before a tag,
+# publish after a stable release, describe on demand. Added by the skill
+# brew-action; edit freely.
+#
+# publish needs the package file GoReleaser left in dist/homebrew in the run
+# of the release, so the release workflow calls this one after its release
+# job, in the same run (the artifact is the run's):
+#
+#   brew:
+#     needs: [ release ]
+#     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+#     permissions:
+#       contents: read
+#     uses: ./.github/workflows/brew.yml
+#     secrets: inherit
+#
+# and its release job keeps the file, right after GoReleaser:
+#
+#   - name: Keep the Formula for the brew job
+#     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+#     uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+#     with:
+#       name: homebrew
+#       path: dist/homebrew/
+#       if-no-files-found: error
+#       retention-days: 30
+name: Brew
+
+on:
+  # publish: called by the release workflow after its release job; the
+  # input tells the call apart from a run of this file by hand, whatever
+  # the caller's own event and inputs are
+  workflow_call:
+    inputs:
+      command:
+        description: Left as it is; the call publishes.
+        type: string
+        default: publish
+  # check: on every pull request, before the tag
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: check (what the tap would get) or describe (re-read the repository now, without a release).
+        type: choice
+        options: [ check, describe ]
+        default: check
+
+permissions:
+  contents: read
+
+env:
+  # the package's name in the tap and its file in dist/homebrew
+  NAME: maintainer
+  PACKAGE: dist/homebrew/Formula/maintainer.rb
+
+jobs:
+  check:
+    name: Checking the card before a tag
+    if: github.event_name == 'pull_request' || inputs.command == 'check'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # the card the tap would get, before the release, what refuses it and
+      # the warnings; the declared kind is checked against the tap's file of
+      # the name, or against a snapshot build's file given as formula or cask
+      - name: Check what the tap would get
+        uses: octomation/brew-action@v0.2.0
+        with:
+          command: check
+          catalog-repository: octolab/homebrew-tap
+          name: ${{ env.NAME }}
+
+  publish:
+    name: Publishing the Formula
+    # called by the release workflow, whose event is its own (a push of the
+    # tag, or workflow_dispatch when the release is rerun by hand): the call's
+    # command defaults to publish, a run by hand offers check and describe only
+    if: inputs.command == 'publish'
+    runs-on: ubuntu-24.04
+    steps:
+      # without the Releaser credentials (a project generated from a template,
+      # a private repository on the Free plan) warn and end successfully
+      - name: Check the Releaser credentials
+        id: preflight
+        env:
+          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+        run: |
+          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
+            echo 'ready=true' >> "${GITHUB_OUTPUT}"
+          else
+            echo '::warning title=Brew::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; nothing was published to octolab/homebrew-tap.'
+            echo 'ready=false' >> "${GITHUB_OUTPUT}"
+          fi
+      # no permission-* inputs: the token inherits the App's permissions on
+      # the tap, Contents: write for the commit and the tag and Variables:
+      # read for PUB_BREW
+      - name: Mint the tap token
+        if: steps.preflight.outputs.ready == 'true'
+        id: tap
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+          owner: octolab
+          repositories: homebrew-tap
+      - name: Download the Formula
+        if: steps.preflight.outputs.ready == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: homebrew
+          path: dist/homebrew
+      - name: Publish the Formula to octolab/homebrew-tap
+        if: steps.preflight.outputs.ready == 'true'
+        uses: octomation/brew-action@v0.2.0
+        with:
+          token: ${{ steps.tap.outputs.token }}
+          catalog-repository: octolab/homebrew-tap
+          # the same name as check and describe, whatever the file is called
+          name: ${{ env.NAME }}
+          formula: ${{ env.PACKAGE }}
+          # the address alone shows nothing: caveats open the hub with this after every start
+          service-open: maintainer service open
+
+  describe:
+    name: Re-reading the repository
+    if: inputs.command == 'describe'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the Releaser credentials
+        env:
+          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+        run: |
+          if [ -z "${OCTOLAB_RELEASER_CLIENT_ID}" ] || [ -z "${OCTOLAB_RELEASER_KEY}" ]; then
+            echo '::error title=Brew::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; describe writes to octolab/homebrew-tap with them.'
+            exit 1
+          fi
+      - name: Mint the tap token
+        id: tap
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
+          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
+          owner: octolab
+          repositories: homebrew-tap
+      # rewrites this project's record from GitHub in one commit, without a
+      # release; the tap does the same for every package daily
+      - name: Describe the package in octolab/homebrew-tap
+        uses: octomation/brew-action@v0.2.0
+        with:
+          command: describe
+          token: ${{ steps.tap.outputs.token }}
+          catalog-repository: octolab/homebrew-tap
+          name: ${{ env.NAME }}

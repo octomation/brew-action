@@ -1,0 +1,18 @@
+{
+  "install": {
+    "url": "https://install.octolab.org/catalog/maintainer",
+    "install": [
+      {
+        "id": "curl",
+        "command": "curl -fsSL https://install.octolab.org/maintainer | sh"
+      }
+    ],
+    "since": "v0.6.2"
+  },
+  "skills": {
+    "url": "https://skills.octolab.org/maintainer/",
+    "skills": [
+      "maintainer"
+    ]
+  }
+}

@@ -1,0 +1,337 @@
+{
+  "note": "Наложение гипотез цели поверх снимков: что изменится в ядре, когда паблишеры объявят оси topics с префиксом (Р12) и заведут docs/public/thumb.png (Р16). Значения осей — черновик crosscut.md §3 с поправками Р21, их подтверждает владелец. Текстов (title, about, description) наложение не меняет. Целевое ядро строит tools/build.py прогоном tools/core.py по снимку: add_topics добавляются к настоящим topics, а thumb ставит на место docs/public/thumb.png файл, подготовленный из og.png снимка. Наложение проекта действует на все его блоки: основной, --head и --<тег>.",
+  "sources": {
+    "3.1": "shared/stage-1/crosscut.md §3.1 (вид, тема, семейство; столбца статуса нет)",
+    "3.2": "shared/stage-1/crosscut.md §3.2 (вид · тема · семейство · статус)",
+    "Р21": "shared/stage-2/data-register.md, решение Р21 (спорные темы)"
+  },
+  "thumb_note": "thumb стоит там, где на ссылке снимка есть docs/public/og.png: как если бы паблишер завёл из него thumb.png. from — исходный файл, actual — его настоящий размер, resampled — размер, до которого копия пересэмплирована командой `sips -z 630 1200 <og.png> --out <thumb.png>` (null — копия как есть, размер уже годный). Готовый файл лежит в stubs/core/media/<блок>/thumb.png и проходит правило 2.6; его готовит `tools/build.py --media`. Пересэмплирование меняет соотношение сторон с 1,9086 до 1,9048 — на глаз незаметно; это заглушка для макетов, а не картинка, которую паблишер обязан взять.",
+  "projects": {
+    "octomation/maintainer": {
+      "add_topics": [
+        "kind--service",
+        "theme--dev-workflow",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид Х: cli; З: service; V: tool — взят service по правилу §3.1 (в Formula есть блок сервиса); dev-workflow; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      },
+      "thumb": {
+        "from": "docs/public/og.png",
+        "actual": "1733x908",
+        "resampled": "1200x630"
+      }
+    },
+    "octopot/indexit": {
+      "add_topics": [
+        "kind--service",
+        "theme--knowledge",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид Х: cli; З: service; V: tool — взят service по правилу §3.1; knowledge; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      },
+      "thumb": {
+        "from": "docs/public/og.png",
+        "actual": "1733x908",
+        "resampled": "1200x630"
+      }
+    },
+    "tact-app/reminders": {
+      "add_topics": [
+        "kind--service",
+        "theme--productivity",
+        "family--tact"
+      ],
+      "draft": "3.1: вид Х: service; З: service; V: tool; productivity; tact",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      },
+      "thumb": {
+        "from": "docs/public/og.png",
+        "actual": "1200x630",
+        "resampled": null
+      }
+    },
+    "octomation/pulse": {
+      "add_topics": [
+        "kind--service",
+        "theme--dev-workflow",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид Х: service; V: tool; тема «dev-workflow или productivity» — Р21: dev-workflow; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      },
+      "thumb": {
+        "from": "docs/public/og.png",
+        "actual": "1733x908",
+        "resampled": "1200x630"
+      }
+    },
+    "lifeosm/harness": {
+      "add_topics": [
+        "kind--cli",
+        "theme--agents",
+        "family--lifeos"
+      ],
+      "draft": "3.1: вид Х: cli; З: tool — взят cli; agents; lifeos",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      }
+    },
+    "octopot/sushi": {
+      "add_topics": [
+        "kind--app",
+        "theme--agents",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид Х: app; agents; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      },
+      "thumb": {
+        "from": "docs/public/og.png",
+        "actual": "1733x908",
+        "resampled": "1200x630"
+      }
+    },
+    "octolab/pkg": {
+      "add_topics": [
+        "kind--library",
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид V: library; go-toolkit; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      }
+    },
+    "octolab/cli": {
+      "add_topics": [
+        "kind--library",
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид V: library; go-toolkit; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      }
+    },
+    "octolab/config": {
+      "add_topics": [
+        "kind--library",
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид V: library; go-toolkit; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      }
+    },
+    "octomation/go-module": {
+      "add_topics": [
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.1: вид template — приходит от флага is_template, topic kind-template не добавляется; go-toolkit; octolab",
+      "undeclared": {
+        "status": "в §3.1 черновика статуса нет"
+      }
+    },
+    "withsparkle/service": {
+      "add_topics": [
+        "kind--service",
+        "theme--knowledge",
+        "family--sparkle"
+      ],
+      "draft": "3.2: service · knowledge? · sparkle · legacy или active?",
+      "undeclared": {
+        "status": "черновик называет два значения: «legacy или active?»"
+      }
+    },
+    "octomation/go-service": {
+      "add_topics": [
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.2: template · go-toolkit · octolab · active? — вид приходит от флага is_template; статус active равен умолчанию, topic не добавляется",
+      "undeclared": {}
+    },
+    "octomation/go-tool": {
+      "add_topics": [
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.2: template · go-toolkit · octolab · active? — вид приходит от флага is_template; статус active равен умолчанию, topic не добавляется",
+      "undeclared": {}
+    },
+    "octomation/tuna": {
+      "add_topics": [
+        "kind--cli",
+        "theme--agents",
+        "family--octolab",
+        "status--experimental"
+      ],
+      "draft": "3.2: cli · «dev-workflow или agents?» — Р21: agents · octolab · experimental?",
+      "undeclared": {}
+    },
+    "octopot/telemost": {
+      "add_topics": [
+        "kind--service",
+        "theme--agents",
+        "family--octolab",
+        "status--legacy"
+      ],
+      "draft": "3.2: service · productivity? — Р21: agents · octolab · legacy",
+      "undeclared": {}
+    },
+    "octopot/tablo": {
+      "add_topics": [
+        "kind--service",
+        "theme--productivity",
+        "family--octolab",
+        "status--legacy"
+      ],
+      "draft": "3.2: service · productivity? · octolab · legacy",
+      "undeclared": {}
+    },
+    "octopot/fiddle": {
+      "add_topics": [
+        "kind--cli",
+        "theme--knowledge",
+        "family--sparkle",
+        "status--legacy"
+      ],
+      "draft": "3.2: cli · knowledge? — Р21: knowledge · sparkle · legacy?",
+      "undeclared": {}
+    },
+    "octopot/forma": {
+      "add_topics": [
+        "kind--service",
+        "theme--platform",
+        "family--hugs",
+        "status--legacy"
+      ],
+      "draft": "3.2: service · platform · hugs · legacy",
+      "undeclared": {}
+    },
+    "octopot/guard": {
+      "add_topics": [
+        "kind--service",
+        "theme--platform",
+        "family--hugs",
+        "status--legacy"
+      ],
+      "draft": "3.2: service · platform · hugs · legacy",
+      "undeclared": {}
+    },
+    "octopot/passport": {
+      "add_topics": [
+        "kind--service",
+        "theme--platform",
+        "family--hugs",
+        "status--legacy"
+      ],
+      "draft": "3.2: service · platform · hugs · legacy",
+      "undeclared": {}
+    },
+    "octolab/try": {
+      "add_topics": [
+        "kind--cli",
+        "theme--dev-workflow",
+        "family--octolab",
+        "status--legacy"
+      ],
+      "draft": "3.2: cli · тема открыта — Р21: dev-workflow · octolab · legacy?",
+      "undeclared": {}
+    },
+    "octolab/parallel": {
+      "add_topics": [
+        "kind--cli",
+        "theme--dev-workflow",
+        "family--octolab",
+        "status--legacy"
+      ],
+      "draft": "3.2: cli · тема открыта — Р21: dev-workflow · octolab · legacy?",
+      "undeclared": {}
+    },
+    "octolab/breakit": {
+      "add_topics": [
+        "kind--cli",
+        "theme--dev-workflow",
+        "family--octolab",
+        "status--legacy"
+      ],
+      "draft": "3.2: cli · тема открыта — Р21: dev-workflow · octolab · legacy?",
+      "undeclared": {}
+    },
+    "octolab/testit": {
+      "add_topics": [
+        "kind--cli",
+        "theme--go-toolkit",
+        "family--octolab",
+        "status--legacy"
+      ],
+      "draft": "3.2: cli · тема открыта — Р21: go-toolkit · octolab · legacy?",
+      "undeclared": {}
+    },
+    "octolab/protocol": {
+      "add_topics": [
+        "kind--library",
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.2: library · go-toolkit · octolab · legacy или active?",
+      "undeclared": {
+        "status": "черновик называет два значения: «legacy или active?»"
+      }
+    },
+    "octolab/propaganda": {
+      "add_topics": [
+        "kind--library",
+        "theme--go-toolkit",
+        "family--octolab"
+      ],
+      "draft": "3.2: library · go-toolkit · octolab · legacy или active?",
+      "undeclared": {
+        "status": "черновик называет два значения: «legacy или active?»"
+      }
+    },
+    "kamilsk/godownloader": {
+      "add_topics": [
+        "kind--cli",
+        "theme--go-toolkit"
+      ],
+      "draft": "3.2 (форки): cli · go-toolkit · происхождение fork выводится из GitHub · legacy или archived?",
+      "undeclared": {
+        "family": "у форков черновика семейства нет",
+        "status": "черновик называет «legacy или archived?»; archived — флаг GitHub, а не значение оси"
+      }
+    },
+    "kamilsk/go-tools": {
+      "add_topics": [
+        "kind--cli",
+        "theme--go-toolkit"
+      ],
+      "draft": "3.2 (форки): cli · go-toolkit · происхождение fork выводится из GitHub · legacy или archived?",
+      "undeclared": {
+        "family": "у форков черновика семейства нет",
+        "status": "черновик называет «legacy или archived?»; archived — флаг GitHub, а не значение оси"
+      }
+    },
+    "kamilsk/golangci-lint": {
+      "add_topics": [
+        "kind--cli",
+        "theme--go-toolkit"
+      ],
+      "draft": "3.2 (форки): cli · go-toolkit · происхождение fork выводится из GitHub · legacy или archived?",
+      "undeclared": {
+        "family": "у форков черновика семейства нет",
+        "status": "черновик называет «legacy или archived?»; archived — флаг GitHub, а не значение оси"
+      }
+    }
+  }
+}

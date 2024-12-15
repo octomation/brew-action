@@ -1,0 +1,1 @@
+61daace1d40405ff84d7232be930c50b155e57d538ad9b547ed576d9b5f042f4  sushi_0.3.1_darwin-arm64.zip

@@ -1,0 +1,147 @@
+{
+  "rule": "core.md 3: `check` \u0434\u043e \u0440\u0435\u043b\u0438\u0437\u0430 \u2014 \u043f\u0440\u0435\u0434\u0432\u0430\u0440\u0438\u0442\u0435\u043b\u044c\u043d\u044b\u0439 \u0432\u0438\u0434 \u0432\u043c\u0435\u0441\u0442\u043e \u0437\u0430\u043f\u0438\u0441\u0438",
+  "function": "core.check_preview(snapshot, channel, name)",
+  "input": "channel \u2014 \u043a\u0430\u043d\u0430\u043b; name \u2014 \u0438\u043c\u044f \u0432 \u0445\u0430\u0431\u0435, \u0432\u0445\u043e\u0434 action; snapshot \u2014 \u0438\u043c\u044f \u0441\u043d\u0438\u043c\u043a\u0430 \u0432 fixtures/snapshots/: \u0444\u0430\u0439\u043b\u044b \u0440\u0430\u0431\u043e\u0447\u0435\u0439 \u043a\u043e\u043f\u0438\u0438 (README.md, docs/public/thumb.png, docs/public/icon.svg) \u0438 \u043e\u0442\u0432\u0435\u0442 API \u043e \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u0438. \u041e\u0442\u0432\u0435\u0442 \u043e \u0440\u0435\u043b\u0438\u0437\u0435 \u0432 \u0432\u0438\u0434 \u043d\u0435 \u043f\u043e\u043f\u0430\u0434\u0430\u0435\u0442, \u0434\u0430\u0436\u0435 \u043a\u043e\u0433\u0434\u0430 \u043e\u043d \u0432 \u0441\u043d\u0438\u043c\u043a\u0435 \u0435\u0441\u0442\u044c.",
+  "expected": "preview \u2014 repository_id, repository, \u043f\u043e\u043b\u044f project.* \u0438 \u0442\u0435 \u0438\u0437 thumb \u0438 icon, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043d\u0435\u0441\u0451\u0442 \u043a\u0430\u043d\u0430\u043b. \u041a\u043b\u044e\u0447\u0435\u0439 profile, publisher, tag, sha, published_at, slogan \u0438 links \u0432 \u043d\u0451\u043c \u043d\u0435\u0442; \u043f\u043e\u043b\u044f \u043a\u0430\u043d\u0430\u043b\u0430, \u0438\u0437\u0432\u0435\u0441\u0442\u043d\u044b\u0435 \u0434\u043e \u0440\u0435\u043b\u0438\u0437\u0430, \u0434\u043e\u0431\u0430\u0432\u043b\u044f\u0435\u0442 \u043a\u0430\u043d\u0430\u043b. \u0421\u0445\u0435\u043c\u0430 \u0437\u0430\u043f\u0438\u0441\u0438 \u043a \u0432\u0438\u0434\u0443 \u043d\u0435 \u043f\u0440\u0438\u043c\u0435\u043d\u044f\u0435\u0442\u0441\u044f.",
+  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7, \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u043e \u043f\u043e\u043b\u044f\u043c \u0432\u0438\u0434\u0430. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class, \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u043d\u0435 \u0432\u0430\u0436\u0435\u043d; code \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u043e\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438.",
+  "cases": [
+    {
+      "name": "tap-thumb-and-icon",
+      "input": {
+        "channel": "homebrew-tap",
+        "name": "harness",
+        "snapshot": "lifeosm__harness/head"
+      },
+      "expected": {
+        "preview": {
+          "repository_id": 1475521890,
+          "repository": "lifeosm/harness",
+          "project": {
+            "name": "harness",
+            "title": "harness",
+            "about": "Dead simple harness for Claude Code and Codex.",
+            "description": "A thin harness for Claude Code and Codex that lets them improve on real practice: every session gets your verdict and a note, and next, a cause and the lessons turned into better rules, skills and prompts.",
+            "emoji": "\ud83e\udea2",
+            "url": "https://harness.octolab.org/",
+            "kind": null,
+            "theme": null,
+            "family": null,
+            "status": "active",
+            "archived": false,
+            "fork": false,
+            "upstream": null,
+            "license": "MIT"
+          },
+          "thumb": "thumb.png",
+          "icon": "icon.svg"
+        },
+        "diagnostics": [
+          {
+            "field": "project.kind",
+            "class": "warning",
+            "code": "no-declaration"
+          },
+          {
+            "field": "project.theme",
+            "class": "warning",
+            "code": "no-declaration"
+          }
+        ]
+      },
+      "note": "\u0420\u0430\u0431\u043e\u0447\u0430\u044f \u043a\u043e\u043f\u0438\u044f \u0434\u043e \u0442\u0435\u0433\u0430 \u0432 \u043a\u0430\u043d\u0430\u043b\u0435, \u043a\u043e\u0442\u043e\u0440\u044b\u0439 \u043d\u0435\u0441\u0451\u0442 \u043e\u0431\u0430 \u043f\u043e\u043b\u044f \u043c\u0435\u0434\u0438\u0430: \u043e\u0431\u0430 \u0444\u0430\u0439\u043b\u0430 \u0432 `docs/public/` \u0433\u043e\u0434\u043d\u044b. Topics \u043e\u0441\u0435\u0439 \u043d\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u044b: `kind` \u0438 `theme` \u2014 `null` \u0441 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435\u043c 2.7, \u043e\u0442\u043a\u0430\u0437\u0430 `check` \u0438\u0437-\u0437\u0430 \u044d\u0442\u043e\u0433\u043e \u043d\u0435\u0442. \u0412 \u0432\u0438\u0434\u0435 \u043d\u0435\u0442 `profile`, `publisher`, `tag`, `sha`, `published_at`, `slogan` \u0438 `links`."
+    },
+    {
+      "name": "install-icon-only",
+      "input": {
+        "channel": "install",
+        "name": "pulse",
+        "snapshot": "octomation__pulse/head"
+      },
+      "expected": {
+        "preview": {
+          "repository_id": 653571204,
+          "repository": "octomation/pulse",
+          "project": {
+            "name": "pulse",
+            "title": "pulse",
+            "about": "The one point of view to all external activities.",
+            "description": "pulse folds the daily, weekly and monthly GitHub trends of trendshift.io and github.com/trending into one page on your computer that shows only the repositories you have not seen yet. Read a repository without leaving the page, keep what matters with a comment, and export your bookmarks with pulsectl.",
+            "emoji": "\ud83d\udcf0",
+            "url": "https://pulse.octolab.org/",
+            "kind": null,
+            "theme": null,
+            "family": null,
+            "status": "active",
+            "archived": false,
+            "fork": false,
+            "upstream": null,
+            "license": "MIT"
+          },
+          "icon": "icon.svg"
+        },
+        "diagnostics": [
+          {
+            "field": "project.kind",
+            "class": "warning",
+            "code": "no-declaration"
+          },
+          {
+            "field": "project.theme",
+            "class": "warning",
+            "code": "no-declaration"
+          }
+        ]
+      },
+      "note": "\u041a\u0430\u043d\u0430\u043b \u0431\u0435\u0437 `thumb`: install \u043d\u0435\u0441\u0451\u0442 \u0442\u043e\u043b\u044c\u043a\u043e \u0438\u043a\u043e\u043d\u043a\u0443. \u041a\u043b\u044e\u0447\u0430 `thumb` \u0432 \u0432\u0438\u0434\u0435 \u043d\u0435\u0442, \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f \u00ab\u0444\u0430\u0439\u043b\u0430 \u043d\u0435\u0442\u00bb \u043e \u043d\u0451\u043c \u0442\u043e\u0436\u0435 \u043d\u0435\u0442, \u0445\u043e\u0442\u044f `docs/public/thumb.png` \u0432 \u0440\u0430\u0431\u043e\u0447\u0435\u0439 \u043a\u043e\u043f\u0438\u0438 \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u0435\u0442: \u043f\u0430\u0440\u044b \u043e `thumb` \u0432\u044b\u0434\u0430\u044e\u0442 \u0442\u043e\u043b\u044c\u043a\u043e \u043a\u0430\u043d\u0430\u043b\u044b, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u0435\u0433\u043e \u043d\u0435\u0441\u0443\u0442."
+    },
+    {
+      "name": "vanity-release-not-seen",
+      "input": {
+        "channel": "vanity",
+        "name": "go-module",
+        "snapshot": "octomation__go-module"
+      },
+      "expected": {
+        "preview": {
+          "repository_id": 190747443,
+          "repository": "octomation/go-module",
+          "project": {
+            "name": "go-module",
+            "title": null,
+            "about": "Template for a typical module written on Go.",
+            "description": "Template for a typical module written on Go.",
+            "emoji": "\ud83d\udcd0",
+            "url": "https://go-module.octolab.org/",
+            "kind": "template",
+            "theme": null,
+            "family": null,
+            "status": "active",
+            "archived": false,
+            "fork": false,
+            "upstream": null,
+            "license": "MIT"
+          },
+          "thumb": null
+        },
+        "diagnostics": [
+          {
+            "field": "project.theme",
+            "class": "warning",
+            "code": "no-declaration"
+          },
+          {
+            "field": "project.title",
+            "class": "warning",
+            "code": "generic-title"
+          },
+          {
+            "field": "thumb",
+            "class": "warning",
+            "code": "no-file"
+          }
+        ]
+      },
+      "note": "\u041a\u0430\u043d\u0430\u043b \u0431\u0435\u0437 `icon` \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f \u043f\u043e \u043f\u043e\u043b\u044f\u043c \u0432\u0438\u0434\u0430: \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043e\u043a README \u2014 \u0440\u043e\u0434\u043e\u0432\u043e\u0435 \u0441\u043b\u043e\u0432\u043e \u00abModule\u00bb (`title` \u2014 `null`), \u0442\u0435\u043c\u044b \u043d\u0435\u0442, \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0438 \u043d\u0435\u0442. \u0423 \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u044f \u0443\u0436\u0435 \u0435\u0441\u0442\u044c \u0440\u0435\u043b\u0438\u0437 v1.0.0 \u0441 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435\u043c \u0431\u0435\u0437 \u0441\u043b\u043e\u0433\u0430\u043d\u0430, \u0440\u0430\u0431\u043e\u0447\u0430\u044f \u043a\u043e\u043f\u0438\u044f \u043f\u0440\u043e\u0432\u0435\u0440\u044f\u0435\u0442\u0441\u044f \u043f\u0435\u0440\u0435\u0434 \u0441\u043b\u0435\u0434\u0443\u044e\u0449\u0438\u043c \u0442\u0435\u0433\u043e\u043c: \u0440\u0435\u043b\u0438\u0437\u0430 `check` \u043d\u0435 \u0432\u0438\u0434\u0438\u0442, \u043f\u043e\u043b\u0435\u0439 \u0440\u0435\u043b\u0438\u0437\u0430 \u0432 \u0432\u0438\u0434\u0435 \u043d\u0435\u0442, \u0438 \u043f\u0430\u0440\u044b \u043e `slogan` \u0441\u0440\u0435\u0434\u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0439 \u043d\u0435\u0442. `kind` \u2014 `template` \u043f\u043e \u0444\u043b\u0430\u0433\u0443 \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u044f."
+    }
+  ]
+}

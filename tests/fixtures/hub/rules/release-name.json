@@ -1,0 +1,562 @@
+{
+  "rule": "core.md 2.1: \u0442\u0435\u0433 \u0438 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0440\u0435\u043b\u0438\u0437\u0430 \u2192 slogan. \u0420\u0435\u043b\u0438\u0437 \u0435\u0441\u0442\u044c \u0432\u043e \u0432\u0441\u0435\u0445 \u0441\u043b\u0443\u0447\u0430\u044f\u0445: null \u0432\u0441\u0435\u0433\u0434\u0430 \u0438\u0434\u0451\u0442 \u0441 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435\u043c.",
+  "function": "core.slogan(tag, name)",
+  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class, \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u043d\u0435 \u0432\u0430\u0436\u0435\u043d; code \u0438 detail \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438, \u043d\u0435 \u0447\u0430\u0441\u0442\u044c \u0441\u043f\u0435\u0446\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438.",
+  "cases": [
+    {
+      "name": "canonical",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 Room to breathe."
+      },
+      "expected": {
+        "slogan": "Room to breathe",
+        "diagnostics": []
+      },
+      "note": "\u041d\u0430\u0441\u0442\u043e\u044f\u0449\u0435\u0435 \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0440\u0435\u043b\u0438\u0437\u0430 octomation/maintainer."
+    },
+    {
+      "name": "no-closing-period",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 Room to breathe"
+      },
+      "expected": {
+        "slogan": "Room to breathe",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "hyphen-instead-of-dash",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 - Room to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u0414\u0435\u0444\u0438\u0441-\u043c\u0438\u043d\u0443\u0441 \u0432\u043c\u0435\u0441\u0442\u043e U+2014."
+    },
+    {
+      "name": "en-dash",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2013 Room to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "U+2013 \u0432\u043c\u0435\u0441\u0442\u043e U+2014."
+    },
+    {
+      "name": "no-spaces-around-dash",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2\u2014Room to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tag-only",
+      "input": {
+        "tag": "v0.2.0",
+        "name": "v0.2.0"
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u0422\u0430\u043a \u043d\u0430\u0437\u0432\u0430\u043d\u044b \u0440\u0435\u043b\u0438\u0437\u044b 12 \u0438\u0437 18 \u043f\u0440\u043e\u0435\u043a\u0442\u043e\u0432 \u0441 \u0440\u0435\u043b\u0438\u0437\u043e\u043c."
+    },
+    {
+      "name": "null-name",
+      "input": {
+        "tag": "v0.2.0",
+        "name": null
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty-name",
+      "input": {
+        "tag": "v0.2.0",
+        "name": ""
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      }
+    },
+    {
+      "name": "another-tag",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.1 \u2014 Room to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u043d\u0430\u0447\u0438\u043d\u0430\u0435\u0442\u0441\u044f \u0441 \u0447\u0443\u0436\u043e\u0433\u043e \u0442\u0435\u0433\u0430."
+    },
+    {
+      "name": "tag-is-a-prefix-of-another",
+      "input": {
+        "tag": "v0.1",
+        "name": "v0.1.2 \u2014 Room to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u041f\u043e\u0441\u043b\u0435 \u0442\u043e\u0447\u043d\u043e\u0433\u043e \u0442\u0435\u0433\u0430 \u043e\u0431\u044f\u0437\u0430\u043d \u0441\u0442\u043e\u044f\u0442\u044c \u043f\u0440\u043e\u0431\u0435\u043b \u0438 \u0442\u0438\u0440\u0435."
+    },
+    {
+      "name": "tag-is-not-a-pattern",
+      "input": {
+        "tag": "v1.0",
+        "name": "v1x0 \u2014 Fast."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u0422\u0435\u0433 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a \u0441\u0442\u0440\u043e\u043a\u0430: \u0442\u043e\u0447\u043a\u0430 \u2014 \u043d\u0435 \u00ab\u043b\u044e\u0431\u043e\u0439 \u0437\u043d\u0430\u043a\u00bb."
+    },
+    {
+      "name": "tag-case-differs",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "V0.6.2 \u2014 Room to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      }
+    },
+    {
+      "name": "tag-without-v",
+      "input": {
+        "tag": "4.0.2",
+        "name": "4.0.2 \u2014 Retries with a budget."
+      },
+      "expected": {
+        "slogan": "Retries with a budget",
+        "diagnostics": []
+      },
+      "note": "\u0424\u043e\u0440\u043c\u0443 \u0442\u0435\u0433\u0430 \u0437\u0430\u0434\u0430\u0451\u0442 \u043a\u0430\u043d\u0430\u043b; \u043f\u0440\u0430\u0432\u0438\u043b\u0443 \u0441\u043b\u043e\u0433\u0430\u043d\u0430 \u043e\u043d\u0430 \u0431\u0435\u0437\u0440\u0430\u0437\u043b\u0438\u0447\u043d\u0430."
+    },
+    {
+      "name": "exactly-48",
+      "input": {
+        "tag": "v1.0.0",
+        "name": "v1.0.0 \u2014 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA."
+      },
+      "expected": {
+        "slogan": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "diagnostics": []
+      },
+      "note": "48 \u0437\u043d\u0430\u043a\u043e\u0432 \u043f\u043e\u0441\u043b\u0435 \u0441\u043d\u044f\u0442\u0438\u044f \u0442\u043e\u0447\u043a\u0438."
+    },
+    {
+      "name": "longer-than-48",
+      "input": {
+        "tag": "v1.0.0",
+        "name": "v1.0.0 \u2014 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      }
+    },
+    {
+      "name": "48-cyrillic",
+      "input": {
+        "tag": "v1.0.0",
+        "name": "v1.0.0 \u2014 \u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416"
+      },
+      "expected": {
+        "slogan": "\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416\u0416",
+        "diagnostics": []
+      },
+      "note": "\u0421\u0447\u0451\u0442 \u0438\u0434\u0451\u0442 \u0432 \u0437\u043d\u0430\u043a\u0430\u0445 Unicode, \u043d\u0435 \u0432 \u0431\u0430\u0439\u0442\u0430\u0445."
+    },
+    {
+      "name": "48-code-points-outside-bmp",
+      "input": {
+        "tag": "v1.0.0",
+        "name": "v1.0.0 \u2014 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \ud83d\ude80\ud83d\ude80."
+      },
+      "expected": {
+        "slogan": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \ud83d\ude80\ud83d\ude80",
+        "diagnostics": []
+      },
+      "note": "48 \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u0435\u043a, \u0434\u0432\u0435 \u0438\u0437 \u043d\u0438\u0445 \u0432\u043d\u0435 BMP: \u0432 \u0435\u0434\u0438\u043d\u0438\u0446\u0430\u0445 UTF-16 \u044d\u0442\u043e 50. \u0414\u043b\u0438\u043d\u0430 \u0441\u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u0432 \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u043a\u0430\u0445, \u0441\u043b\u043e\u0433\u0430\u043d \u0432 \u043f\u0440\u0435\u0434\u0435\u043b\u0435."
+    },
+    {
+      "name": "49-code-points-outside-bmp",
+      "input": {
+        "tag": "v1.0.0",
+        "name": "v1.0.0 \u2014 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \ud83d\ude80\ud83d\ude80."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "49 \u043a\u043e\u0434\u043e\u0432\u044b\u0445 \u0442\u043e\u0447\u0435\u043a: \u043d\u0430 \u043e\u0434\u043d\u0443 \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u0440\u0435\u0434\u0435\u043b\u0430."
+    },
+    {
+      "name": "surrounding-spaces",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "  v0.6.2 \u2014 Room to breathe.  "
+      },
+      "expected": {
+        "slogan": "Room to breathe",
+        "diagnostics": []
+      },
+      "note": "\u041a\u0440\u0430\u044f \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u044f \u043e\u0431\u0440\u0435\u0437\u0430\u044e\u0442\u0441\u044f \u0434\u043e \u0441\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u044f."
+    },
+    {
+      "name": "surrounding-no-break-spaces",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "\u00a0v0.6.2 \u2014 Room to breathe.\u00a0"
+      },
+      "expected": {
+        "slogan": "Room to breathe",
+        "diagnostics": []
+      },
+      "note": "\u041e\u0431\u0440\u0435\u0437\u043a\u0430 \u0438\u0434\u0451\u0442 \u043f\u043e \u043c\u043d\u043e\u0436\u0435\u0441\u0442\u0432\u0443 White_Space."
+    },
+    {
+      "name": "double-space-inside",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 Room  to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u0441\u0442\u0440\u043e\u043a\u0430-\u043b\u0438\u043d\u0438\u044f."
+    },
+    {
+      "name": "two-spaces-after-dash",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014  Room to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u0422\u0435\u043a\u0441\u0442 \u0431\u0435\u0440\u0451\u0442\u0441\u044f \u0431\u0435\u0437 \u043e\u0431\u0440\u0435\u0437\u043a\u0438 \u0438 \u043d\u0430\u0447\u0438\u043d\u0430\u0435\u0442\u0441\u044f \u0441 \u043f\u0440\u043e\u0431\u0435\u043b\u0430: \u043d\u0435 \u0441\u0442\u0440\u043e\u043a\u0430-\u043b\u0438\u043d\u0438\u044f."
+    },
+    {
+      "name": "line-break-inside",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 Room\nto breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-break-space-inside",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 Room\u00a0to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u041f\u0440\u043e\u0431\u0435\u043b\u044c\u043d\u044b\u0439 \u0437\u043d\u0430\u043a, \u043a\u0440\u043e\u043c\u0435 U+0020, \u0432 \u0441\u0442\u0440\u043e\u043a\u0435-\u043b\u0438\u043d\u0438\u0438 \u043d\u0435\u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c."
+    },
+    {
+      "name": "control-character-inside",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 Room\u0007 to breathe."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u0417\u043d\u0430\u043a \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 Cc."
+    },
+    {
+      "name": "period-inside",
+      "input": {
+        "tag": "v2.0.0",
+        "name": "v2.0.0 \u2014 Node.js support"
+      },
+      "expected": {
+        "slogan": "Node.js support",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "emoji-in-text",
+      "input": {
+        "tag": "v1.0.0",
+        "name": "v1.0.0 \u2014 \ud83d\ude80 Launch."
+      },
+      "expected": {
+        "slogan": "\ud83d\ude80 Launch",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "nothing-after-dash",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 "
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u041f\u043e\u0441\u043b\u0435 \u043e\u0431\u0440\u0435\u0437\u043a\u0438 \u043a\u0440\u0430\u0451\u0432 \u0437\u0430 \u0442\u0435\u0433\u043e\u043c \u043d\u0435\u0442 \u00ab\u043f\u0440\u043e\u0431\u0435\u043b, \u0442\u0438\u0440\u0435, \u043f\u0440\u043e\u0431\u0435\u043b\u00bb."
+    },
+    {
+      "name": "two-periods",
+      "input": {
+        "tag": "v1.2.0",
+        "name": "v1.2.0 \u2014 Wait.."
+      },
+      "expected": {
+        "slogan": "Wait..",
+        "diagnostics": []
+      },
+      "note": "\u041f\u0435\u0440\u0435\u0434 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u044e\u0449\u0435\u0439 \u0442\u043e\u0447\u043a\u043e\u0439 \u0441\u0442\u043e\u0438\u0442 \u0442\u043e\u0447\u043a\u0430: \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0441\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f."
+    },
+    {
+      "name": "ellipsis-three-periods",
+      "input": {
+        "tag": "v1.2.0",
+        "name": "v1.2.0 \u2014 To be continued..."
+      },
+      "expected": {
+        "slogan": "To be continued...",
+        "diagnostics": []
+      },
+      "note": "\u041c\u043d\u043e\u0433\u043e\u0442\u043e\u0447\u0438\u0435 \u0438\u0437 \u0442\u043e\u0447\u0435\u043a \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f \u0446\u0435\u043b\u044b\u043c."
+    },
+    {
+      "name": "ellipsis-in-the-limit",
+      "input": {
+        "tag": "v1.2.0",
+        "name": "v1.2.0 \u2014 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA..."
+      },
+      "expected": {
+        "slogan": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA...",
+        "diagnostics": []
+      },
+      "note": "\u0422\u043e\u0447\u043a\u0438 \u043c\u043d\u043e\u0433\u043e\u0442\u043e\u0447\u0438\u044f \u0432\u0445\u043e\u0434\u044f\u0442 \u0432 \u0441\u0447\u0451\u0442: 45 \u0438 3 \u2014 \u0440\u043e\u0432\u043d\u043e 48."
+    },
+    {
+      "name": "ellipsis-over-the-limit",
+      "input": {
+        "tag": "v1.2.0",
+        "name": "v1.2.0 \u2014 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA..."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "46 \u0438 3 \u2014 49 \u0437\u043d\u0430\u043a\u043e\u0432."
+    },
+    {
+      "name": "ellipsis-character",
+      "input": {
+        "tag": "v1.2.0",
+        "name": "v1.2.0 \u2014 To be continued\u2026"
+      },
+      "expected": {
+        "slogan": "To be continued\u2026",
+        "diagnostics": []
+      },
+      "note": "U+2026 \u2014 \u043d\u0435 \u0442\u043e\u0447\u043a\u0430."
+    },
+    {
+      "name": "ellipsis-character-and-period",
+      "input": {
+        "tag": "v1.2.0",
+        "name": "v1.2.0 \u2014 To be continued\u2026."
+      },
+      "expected": {
+        "slogan": "To be continued\u2026",
+        "diagnostics": []
+      },
+      "note": "\u041f\u0435\u0440\u0435\u0434 \u0442\u043e\u0447\u043a\u043e\u0439 \u0441\u0442\u043e\u0438\u0442 \u043d\u0435 \u0442\u043e\u0447\u043a\u0430, \u0430 U+2026: \u0442\u043e\u0447\u043a\u0430 \u0441\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f."
+    },
+    {
+      "name": "only-ellipsis",
+      "input": {
+        "tag": "v1.2.0",
+        "name": "v1.2.0 \u2014 ..."
+      },
+      "expected": {
+        "slogan": "...",
+        "diagnostics": []
+      },
+      "note": "\u0411\u0443\u043a\u0432\u0430\u043b\u044c\u043d\u043e \u043f\u043e \u043f\u0440\u0430\u0432\u0438\u043b\u0443: \u0441\u0442\u0440\u043e\u043a\u0430-\u043b\u0438\u043d\u0438\u044f \u0438\u0437 \u0442\u0440\u0451\u0445 \u0437\u043d\u0430\u043a\u043e\u0432."
+    },
+    {
+      "name": "only-period",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 ."
+      },
+      "expected": {
+        "slogan": null,
+        "diagnostics": [
+          {
+            "field": "slogan",
+            "class": "warning",
+            "code": "no-slogan"
+          }
+        ]
+      },
+      "note": "\u0422\u0435\u043a\u0441\u0442 \u2014 \u043e\u0434\u043d\u0430 \u0442\u043e\u0447\u043a\u0430: \u043f\u0435\u0440\u0435\u0434 \u043d\u0435\u0439 \u043d\u0435\u0442 \u0434\u0440\u0443\u0433\u043e\u0439 \u0442\u043e\u0447\u043a\u0438, \u043e\u043d\u0430 \u0441\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f, \u0440\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442 \u043f\u0443\u0441\u0442 \u0438 \u0441\u0442\u0440\u043e\u043a\u043e\u0439-\u043b\u0438\u043d\u0438\u0435\u0439 \u043d\u0435 \u044f\u0432\u043b\u044f\u0435\u0442\u0441\u044f."
+    },
+    {
+      "name": "only-two-periods",
+      "input": {
+        "tag": "v0.6.2",
+        "name": "v0.6.2 \u2014 .."
+      },
+      "expected": {
+        "slogan": "..",
+        "diagnostics": []
+      },
+      "note": "\u041f\u0435\u0440\u0435\u0434 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u044e\u0449\u0435\u0439 \u0442\u043e\u0447\u043a\u043e\u0439 \u0441\u0442\u043e\u0438\u0442 \u0434\u0440\u0443\u0433\u0430\u044f \u0442\u043e\u0447\u043a\u0430: \u043d\u0438\u0447\u0435\u0433\u043e \u043d\u0435 \u0441\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f, \u0441\u0442\u0440\u043e\u043a\u0430-\u043b\u0438\u043d\u0438\u044f \u0438\u0437 \u0434\u0432\u0443\u0445 \u0437\u043d\u0430\u043a\u043e\u0432 \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f."
+    }
+  ]
+}

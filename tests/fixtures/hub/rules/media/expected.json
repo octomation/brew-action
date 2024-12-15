@@ -1,0 +1,968 @@
+{
+  "rule": "core.md 2.6: docs/public/thumb.png \u0438 docs/public/icon.svg \u2192 thumb, icon",
+  "function": "core.thumb(bytes), core.icon(bytes)",
+  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class; code \u0438 detail \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438, \u043d\u0435 \u0447\u0430\u0441\u0442\u044c \u0441\u043f\u0435\u0446\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438. \u041f\u0430\u0440\u044b \u043e thumb \u0438 icon \u2014 \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f, \u0438 \u043e\u0448\u0438\u0431\u043a\u0438 \u0444\u043e\u0440\u043c\u044b \u2014 \u0432\u044b\u0434\u0430\u044e\u0442 \u0442\u043e\u043b\u044c\u043a\u043e \u043a\u0430\u043d\u0430\u043b\u044b, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043f\u043e\u043b\u0435 \u043d\u0435\u0441\u0443\u0442 (channels.json).",
+  "padding": "pad_to \u2014 \u0434\u043e\u0432\u0435\u0441\u0442\u0438 \u0444\u0430\u0439\u043b \u0434\u043e \u044d\u0442\u043e\u0433\u043e \u0447\u0438\u0441\u043b\u0430 \u0431\u0430\u0439\u0442 \u043f\u0435\u0440\u0435\u0434 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u043e\u0439: PNG \u2014 \u043d\u0443\u043b\u0435\u0432\u044b\u043c\u0438 \u0431\u0430\u0439\u0442\u0430\u043c\u0438 \u043f\u043e\u0441\u043b\u0435 IEND, SVG \u2014 \u043f\u0440\u043e\u0431\u0435\u043b\u0430\u043c\u0438 \u043f\u043e\u0441\u043b\u0435 \u043a\u043e\u0440\u043d\u0435\u0432\u043e\u0433\u043e \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430. \u0422\u0430\u043a \u0441\u043b\u0443\u0447\u0430\u0438 \u043f\u0440\u0435\u0434\u0435\u043b\u0430 \u043f\u043e \u0432\u0435\u0441\u0443 \u043d\u0435 \u0442\u0440\u0435\u0431\u0443\u044e\u0442 \u0444\u0430\u0439\u043b\u043e\u0432 \u043f\u043e 2 \u041c\u0438\u0411 \u0432 \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u0438.",
+  "thumb": [
+    {
+      "name": "2400x1260",
+      "file": "thumb-2400x1260.png",
+      "expected": {
+        "thumb": "thumb.png",
+        "diagnostics": []
+      },
+      "note": "\u041e\u0441\u043d\u043e\u0432\u043d\u043e\u0439 \u0440\u0430\u0437\u043c\u0435\u0440."
+    },
+    {
+      "name": "1200x630",
+      "file": "thumb-1200x630.png",
+      "expected": {
+        "thumb": "thumb.png",
+        "diagnostics": []
+      },
+      "note": "\u0414\u043e\u043f\u0443\u0441\u0442\u0438\u043c\u044b\u0439 \u043f\u043e\u043b\u043e\u0432\u0438\u043d\u043d\u044b\u0439 \u0440\u0430\u0437\u043c\u0435\u0440."
+    },
+    {
+      "name": "missing",
+      "file": null,
+      "expected": {
+        "thumb": null,
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "warning",
+            "code": "no-file"
+          }
+        ]
+      },
+      "note": "\u0424\u0430\u0439\u043b\u0430 \u043d\u0435\u0442: null \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435."
+    },
+    {
+      "name": "og-size",
+      "file": "thumb-1733x908.png",
+      "expected": {
+        "thumb": null,
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "wrong-size",
+            "detail": "1733x908"
+          }
+        ]
+      },
+      "note": "\u0420\u0430\u0437\u043c\u0435\u0440 \u0441\u0435\u0433\u043e\u0434\u043d\u044f\u0448\u043d\u0438\u0445 og.png \u0443 maintainer, indexit, pulse \u0438 sushi: \u0444\u0430\u0439\u043b \u0435\u0441\u0442\u044c \u0438 \u043d\u0435\u0433\u043e\u0434\u0435\u043d \u2014 \u043e\u0448\u0438\u0431\u043a\u0430 \u0444\u043e\u0440\u043c\u044b."
+    },
+    {
+      "name": "portrait",
+      "file": "thumb-630x1200.png",
+      "expected": {
+        "thumb": null,
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "wrong-size",
+            "detail": "630x1200"
+          }
+        ]
+      },
+      "note": "\u0421\u0442\u043e\u0440\u043e\u043d\u044b \u043f\u0435\u0440\u0435\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u044b."
+    },
+    {
+      "name": "not-png",
+      "file": "thumb-not-png.png",
+      "expected": {
+        "thumb": null,
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "not-png"
+          }
+        ]
+      },
+      "note": "JPEG \u043f\u043e\u0434 \u0438\u043c\u0435\u043d\u0435\u043c thumb.png."
+    },
+    {
+      "name": "first-chunk-not-ihdr",
+      "file": "thumb-first-chunk-not-ihdr.png",
+      "expected": {
+        "thumb": null,
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "not-png"
+          }
+        ]
+      },
+      "note": "\u0421\u0438\u0433\u043d\u0430\u0442\u0443\u0440\u0430 PNG \u0435\u0441\u0442\u044c, \u043d\u043e \u043f\u0435\u0440\u0432\u044b\u0439 \u0431\u043b\u043e\u043a \u2014 \u043d\u0435 IHDR."
+    },
+    {
+      "name": "exactly-2-mib",
+      "file": "thumb-1200x630.png",
+      "expected": {
+        "thumb": "thumb.png",
+        "diagnostics": []
+      },
+      "note": "\u0420\u043e\u0432\u043d\u043e 2 097 152 \u0431\u0430\u0439\u0442\u0430 \u2014 \u0432 \u043f\u0440\u0435\u0434\u0435\u043b\u0435. \u0424\u0430\u0439\u043b \u0434\u043e\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f \u043d\u0443\u043b\u044f\u043c\u0438 \u0434\u043e pad_to \u043f\u0440\u0438 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0435.",
+      "pad_to": 2097152
+    },
+    {
+      "name": "over-2-mib",
+      "file": "thumb-1200x630.png",
+      "expected": {
+        "thumb": null,
+        "diagnostics": [
+          {
+            "field": "thumb",
+            "class": "form-error",
+            "code": "too-large",
+            "detail": "2097153 bytes"
+          }
+        ]
+      },
+      "note": "\u041d\u0430 \u0431\u0430\u0439\u0442 \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u0440\u0435\u0434\u0435\u043b\u0430.",
+      "pad_to": 2097153
+    }
+  ],
+  "icon": [
+    {
+      "name": "ok",
+      "file": "icon-ok.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0413\u0440\u0430\u0434\u0438\u0435\u043d\u0442, \u0441\u0442\u0438\u043b\u044c \u0438 use \u0441\u0441\u044b\u043b\u0430\u044e\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0432\u043d\u0443\u0442\u0440\u044c \u0444\u0430\u0439\u043b\u0430; \u043f\u043e\u0441\u043b\u0435 `url(` \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c\u044b \u043f\u0440\u043e\u0431\u0435\u043b\u044b \u0438 \u043e\u0434\u043d\u0430 \u043a\u0430\u0432\u044b\u0447\u043a\u0430; \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u0431\u0435\u0437\u043e\u0431\u0438\u0434\u043d\u043e\u0433\u043e \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0430."
+    },
+    {
+      "name": "missing",
+      "file": null,
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "warning",
+            "code": "no-file"
+          }
+        ]
+      },
+      "note": "\u0424\u0430\u0439\u043b\u0430 \u043d\u0435\u0442: null \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435."
+    },
+    {
+      "name": "xml-declaration",
+      "file": "icon-xml-declaration.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 `<?xml \u2026?>` \u2014 \u043d\u0435 \u0438\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438."
+    },
+    {
+      "name": "script",
+      "file": "icon-script.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "forbidden-element",
+            "detail": "script"
+          }
+        ]
+      },
+      "note": "\u042d\u043b\u0435\u043c\u0435\u043d\u0442 script."
+    },
+    {
+      "name": "script-uppercase",
+      "file": "icon-script-uppercase.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "forbidden-element",
+            "detail": "script"
+          }
+        ]
+      },
+      "note": "\u0418\u043c\u044f \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430."
+    },
+    {
+      "name": "script-prefixed",
+      "file": "icon-script-prefixed.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "forbidden-element",
+            "detail": "script"
+          }
+        ]
+      },
+      "note": "\u0418\u043c\u0435\u043d\u0430 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u043f\u043e \u043b\u043e\u043a\u0430\u043b\u044c\u043d\u043e\u043c\u0443 \u0438\u043c\u0435\u043d\u0438: \u043f\u0440\u0435\u0444\u0438\u043a\u0441 \u043d\u0435 \u0441\u043f\u0430\u0441\u0430\u0435\u0442 \u043d\u0438 \u043a\u043e\u0440\u0435\u043d\u044c, \u043d\u0438 script."
+    },
+    {
+      "name": "foreign-object",
+      "file": "icon-foreign-object.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "forbidden-element",
+            "detail": "foreignobject"
+          }
+        ]
+      },
+      "note": "\u042d\u043b\u0435\u043c\u0435\u043d\u0442 foreignObject."
+    },
+    {
+      "name": "onload-on-root",
+      "file": "icon-onload.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "event-attribute",
+            "detail": "onload"
+          }
+        ]
+      },
+      "note": "\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u0447\u0438\u043a \u043d\u0430 \u043a\u043e\u0440\u043d\u0435\u0432\u043e\u043c \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0435."
+    },
+    {
+      "name": "onclick-on-child",
+      "file": "icon-onclick-child.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "event-attribute",
+            "detail": "onclick"
+          }
+        ]
+      },
+      "note": "\u0418\u043c\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430."
+    },
+    {
+      "name": "external-href",
+      "file": "icon-external-href.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "href"
+          }
+        ]
+      },
+      "note": "href \u043d\u0430\u0440\u0443\u0436\u0443."
+    },
+    {
+      "name": "external-xlink-href",
+      "file": "icon-external-xlink.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "href"
+          }
+        ]
+      },
+      "note": "xlink:href \u043d\u0430 \u0434\u0440\u0443\u0433\u043e\u0439 \u0444\u0430\u0439\u043b."
+    },
+    {
+      "name": "external-src",
+      "file": "icon-external-src.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "src"
+          }
+        ]
+      },
+      "note": "src \u043d\u0430\u0440\u0443\u0436\u0443."
+    },
+    {
+      "name": "data-uri",
+      "file": "icon-data-uri.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "href"
+          }
+        ]
+      },
+      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 href \u0432\u043f\u0440\u0430\u0432\u0435 \u043d\u0430\u0447\u0438\u043d\u0430\u0442\u044c\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0441 `#`: \u0432\u0441\u0442\u0440\u043e\u0435\u043d\u043d\u0430\u044f \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0430 data: \u0442\u043e\u0436\u0435 \u043d\u0435\u0433\u043e\u0434\u043d\u0430."
+    },
+    {
+      "name": "style-url",
+      "file": "icon-style-url.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "style element"
+          }
+        ]
+      },
+      "note": "url() \u043d\u0430\u0440\u0443\u0436\u0443 \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style."
+    },
+    {
+      "name": "style-url-cdata",
+      "file": "icon-style-url-cdata.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "style element"
+          }
+        ]
+      },
+      "note": "\u0422\u0435\u043a\u0441\u0442 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style \u0432 \u0441\u0435\u043a\u0446\u0438\u0438 CDATA \u2014 \u0442\u043e\u0442 \u0436\u0435 \u0442\u0435\u043a\u0441\u0442; \u043f\u043e\u0441\u043b\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0438\u0434\u0451\u0442 \u043d\u0435 `#`."
+    },
+    {
+      "name": "attribute-url",
+      "file": "icon-attribute-url.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "attribute fill"
+          }
+        ]
+      },
+      "note": "url() \u043d\u0430\u0440\u0443\u0436\u0443 \u0432 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0435 \u043f\u0440\u0435\u0434\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u0438\u044f."
+    },
+    {
+      "name": "style-attribute-url",
+      "file": "icon-style-attribute-url.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "attribute style"
+          }
+        ]
+      },
+      "note": "url() \u043d\u0430\u0440\u0443\u0436\u0443 \u0432 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0435 style."
+    },
+    {
+      "name": "url-character-reference",
+      "file": "icon-url-character-reference.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "attribute fill"
+          }
+        ]
+      },
+      "note": "\u0421\u0443\u0434\u0438\u0442 \u0440\u0430\u0437\u0431\u043e\u0440: \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0431\u0435\u0440\u0451\u0442\u0441\u044f \u043f\u043e\u0441\u043b\u0435 \u0440\u0430\u0441\u043a\u0440\u044b\u0442\u0438\u044f \u0441\u0441\u044b\u043b\u043e\u043a \u043d\u0430 \u0437\u043d\u0430\u043a\u0438, `&#117;rl(` \u2014 \u044d\u0442\u043e `url(`."
+    },
+    {
+      "name": "url-spaces-and-quote",
+      "file": "icon-url-spaces-and-quote.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u041f\u043e\u0441\u043b\u0435 `url(` \u0438\u0434\u0443\u0442 \u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0440\u043e\u0431\u0435\u043b\u044b U+0020, \u043d\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043e\u0434\u043d\u043e\u0439 \u043a\u0430\u0432\u044b\u0447\u043a\u0438, \u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0440\u043e\u0431\u0435\u043b\u044b \u0438 \u0437\u043d\u0430\u043a `#`: `url( ' #g')` \u0433\u043e\u0434\u0435\u043d."
+    },
+    {
+      "name": "url-two-quotes",
+      "file": "icon-url-two-quotes.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "attribute fill"
+          }
+        ]
+      },
+      "note": "\u041f\u0435\u0440\u0435\u0434 `#` \u0441\u0442\u043e\u044f\u0442 \u0434\u0432\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0438: \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c\u043e \u043d\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043e\u0434\u043d\u043e\u0439."
+    },
+    {
+      "name": "text-mentions-url",
+      "file": "icon-text-mentions-url.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "`url(` \u0438 `@import` \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 text: \u043f\u0440\u043e\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u043e\u0432 \u0438 \u0442\u0435\u043a\u0441\u0442 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u043e\u0432 style."
+    },
+    {
+      "name": "css-import",
+      "file": "icon-import.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "css-import",
+            "detail": "style element"
+          }
+        ]
+      },
+      "note": "@import \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style."
+    },
+    {
+      "name": "css-import-in-attribute",
+      "file": "icon-import-attribute.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "css-import",
+            "detail": "attribute style"
+          }
+        ]
+      },
+      "note": "@import \u0432 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0435 style."
+    },
+    {
+      "name": "css-import-uppercase",
+      "file": "icon-uppercase-import.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "css-import",
+            "detail": "style element"
+          }
+        ]
+      },
+      "note": "\u041f\u043e\u0438\u0441\u043a \u0438\u0434\u0451\u0442 \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430: `@Import`."
+    },
+    {
+      "name": "image-set",
+      "file": "icon-image-set.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "image-set",
+            "detail": "style element"
+          }
+        ]
+      },
+      "note": "`image-set(` \u043d\u0435\u0441\u0451\u0442 \u0430\u0434\u0440\u0435\u0441 \u0431\u0435\u0437 `url(`."
+    },
+    {
+      "name": "image-set-long-s",
+      "file": "icon-image-set-long-s.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u00ab\u0411\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u00bb \u2014 \u043f\u0440\u0438\u0432\u0435\u0434\u0435\u043d\u0438\u0435 \u0442\u043e\u043b\u044c\u043a\u043e \u0431\u0443\u043a\u0432 ASCII (\u0440\u0430\u0437\u0434\u0435\u043b 1): `image-\u017fet(` \u0441\u043e \u0437\u043d\u0430\u043a\u043e\u043c U+017F \u2014 \u043d\u0435 `image-set(`, \u0444\u0430\u0439\u043b \u0433\u043e\u0434\u0435\u043d."
+    },
+    {
+      "name": "image-set-in-attribute",
+      "file": "icon-image-set-attribute.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "image-set",
+            "detail": "attribute style"
+          }
+        ]
+      },
+      "note": "`image-set(` \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430, \u043f\u0440\u043e\u043f\u0438\u0441\u043d\u044b\u043c\u0438 \u0438 \u0441 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u043e\u043c \u043f\u0440\u043e\u0438\u0437\u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044f: \u0438\u0449\u0435\u0442\u0441\u044f \u043f\u043e\u0434\u0441\u0442\u0440\u043e\u043a\u0430."
+    },
+    {
+      "name": "css-escape",
+      "file": "icon-css-escape.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "backslash",
+            "detail": "attribute fill"
+          }
+        ]
+      },
+      "note": "\u0417\u043d\u0430\u043a `\\` \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430: escape-\u043f\u043e\u0441\u043b\u0435\u0434\u043e\u0432\u0430\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u044c CSS `u\\72l(` \u043f\u0440\u044f\u0447\u0435\u0442 `url(`."
+    },
+    {
+      "name": "backslash-in-style",
+      "file": "icon-style-backslash.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "backslash",
+            "detail": "style element"
+          }
+        ]
+      },
+      "note": "\u0417\u043d\u0430\u043a `\\` \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style."
+    },
+    {
+      "name": "backslash-in-plain-attribute",
+      "file": "icon-plain-attribute-backslash.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "backslash",
+            "detail": "attribute data-path"
+          }
+        ]
+      },
+      "note": "\u0417\u043d\u0430\u043a `\\` \u043d\u0435\u0433\u043e\u0434\u0435\u043d \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u043b\u044e\u0431\u043e\u0433\u043e \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0431\u0435\u0437 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u0430 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0430 \u0438\u043c\u0451\u043d, \u0430 \u043d\u0435 \u0442\u043e\u043b\u044c\u043a\u043e \u0442\u0430\u043c, \u0433\u0434\u0435 \u0436\u0434\u0443\u0442 CSS."
+    },
+    {
+      "name": "backslash-in-prefixed-attribute",
+      "file": "icon-inkscape-filename.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0423 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0441 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u043e\u043c \u0437\u043d\u0430\u043a `\\` \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c: \u043f\u0443\u0442\u044c Windows \u0432 `inkscape:export-filename`, \u043a\u0430\u043a\u0438\u043c \u0435\u0433\u043e \u043e\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440, \u0444\u0430\u0439\u043b \u043d\u0435 \u043f\u043e\u0440\u0442\u0438\u0442."
+    },
+    {
+      "name": "url-in-prefixed-attribute",
+      "file": "icon-prefixed-attribute-url.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "attribute label"
+          }
+        ]
+      },
+      "note": "\u041f\u043e\u0441\u043b\u0430\u0431\u043b\u0435\u043d\u0438\u0435 \u0434\u043b\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u043e\u0432 \u0441 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u043e\u043c \u043a\u0430\u0441\u0430\u0435\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0437\u043d\u0430\u043a\u0430 `\\`: `url(` \u043d\u0430\u0440\u0443\u0436\u0443 \u043d\u0435\u0433\u043e\u0434\u0435\u043d \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u043b\u044e\u0431\u043e\u0433\u043e \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430."
+    },
+    {
+      "name": "doctype",
+      "file": "icon-doctype.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "doctype"
+          }
+        ]
+      },
+      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 DOCTYPE, \u043a\u0430\u043a\u0438\u043c \u0435\u0433\u043e \u043f\u0438\u0448\u0443\u0442 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440\u044b \u0433\u0440\u0430\u0444\u0438\u043a\u0438."
+    },
+    {
+      "name": "doctype-in-comment",
+      "file": "icon-doctype-in-comment.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0417\u043d\u0430\u043a\u0438 `<!DOCTYPE` \u0441\u0442\u043e\u044f\u0442 \u0432\u043d\u0443\u0442\u0440\u0438 \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u044f: \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u044f \u0442\u0438\u043f\u0430 \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u0430 \u0432 \u0444\u0430\u0439\u043b\u0435 \u043d\u0435\u0442. \u0421\u0443\u0434\u0438\u0442 \u0440\u0430\u0437\u0431\u043e\u0440, \u0430 \u043d\u0435 \u043f\u043e\u0438\u0441\u043a \u043f\u043e\u0434\u0441\u0442\u0440\u043e\u043a\u0438."
+    },
+    {
+      "name": "processing-instruction",
+      "file": "icon-processing-instruction.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "processing-instruction",
+            "detail": "xml-stylesheet"
+          }
+        ]
+      },
+      "note": "\u0418\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438 xml-stylesheet \u043f\u043e\u0441\u043b\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u044f XML."
+    },
+    {
+      "name": "processing-instruction-inside",
+      "file": "icon-processing-instruction-inside.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "processing-instruction",
+            "detail": "render"
+          }
+        ]
+      },
+      "note": "\u0418\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438 \u0432\u043d\u0443\u0442\u0440\u0438 \u043a\u043e\u0440\u043d\u0435\u0432\u043e\u0433\u043e \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430."
+    },
+    {
+      "name": "animate-href",
+      "file": "icon-animate-href.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "animated-href",
+            "detail": "href"
+          }
+        ]
+      },
+      "note": "\u0410\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u043f\u043e\u0434\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442 \u0430\u0434\u0440\u0435\u0441: attributeName \u0441\u043e \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435\u043c href."
+    },
+    {
+      "name": "animate-xlink-href",
+      "file": "icon-animate-xlink-href.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "animated-href",
+            "detail": "xlink:href"
+          }
+        ]
+      },
+      "note": "attributeName \u0441\u043e \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435\u043c xlink:href."
+    },
+    {
+      "name": "animate-href-other-prefix",
+      "file": "icon-animate-other-prefix.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "animated-href",
+            "detail": "x:href"
+          }
+        ]
+      },
+      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0430 XLink \u043c\u043e\u0436\u0435\u0442 \u0431\u044b\u0442\u044c \u043b\u044e\u0431\u044b\u043c: attributeName, \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u043a\u043e\u0442\u043e\u0440\u043e\u0433\u043e \u043a\u043e\u043d\u0447\u0430\u0435\u0442\u0441\u044f \u043d\u0430 `:href`."
+    },
+    {
+      "name": "animate-data-href",
+      "file": "icon-animate-data-href.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 `data-href` \u043d\u0435 \u0440\u0430\u0432\u043d\u043e `href` \u0438 \u043d\u0435 \u043a\u043e\u043d\u0447\u0430\u0435\u0442\u0441\u044f \u043d\u0430 `:href`: \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u0430\u0434\u0440\u0435\u0441\u0430 \u043d\u0435 \u043f\u043e\u0434\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442."
+    },
+    {
+      "name": "attribute-name-uppercase-value",
+      "file": "icon-attribute-name-uppercase-value.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 `attributeName` \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0441 `href` \u0438 \u0441 \u043e\u043a\u043e\u043d\u0447\u0430\u043d\u0438\u0435\u043c `:href` \u0441 \u0443\u0447\u0451\u0442\u043e\u043c \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430: `HREF` \u2014 \u0434\u0440\u0443\u0433\u043e\u0435 \u0438\u043c\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430, \u0430\u0434\u0440\u0435\u0441\u0430 \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u043d\u0435 \u043f\u043e\u0434\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442. \u00ab\u0411\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u00bb \u0432 2.6 \u043e\u0442\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u043a \u0438\u043c\u0435\u043d\u0430\u043c \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u043e\u0432 \u0438 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u043e\u0432, \u043d\u0435 \u043a \u044d\u0442\u043e\u043c\u0443 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044e."
+    },
+    {
+      "name": "xml-version-2",
+      "file": "icon-xml-version-2.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "xml-version",
+            "detail": "2.0"
+          }
+        ]
+      },
+      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0441\u0438\u044e 2.0: \u0444\u0430\u0439\u043b \u2014 \u043d\u0435 XML 1.0."
+    },
+    {
+      "name": "xml-version-1-1",
+      "file": "icon-xml-version-1-1.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "xml-version",
+            "detail": "1.1"
+          }
+        ]
+      },
+      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0441\u0438\u044e 1.1."
+    },
+    {
+      "name": "several-reasons-one-pair",
+      "file": "icon-several-reasons.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "event-attribute",
+            "detail": "onload"
+          }
+        ]
+      },
+      "note": "\u041f\u0440\u0438\u0447\u0438\u043d \u0442\u0440\u0438: \u0430\u0442\u0440\u0438\u0431\u0443\u0442 \u0441\u043e\u0431\u044b\u0442\u0438\u044f, \u044d\u043b\u0435\u043c\u0435\u043d\u0442 script, \u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430\u0440\u0443\u0436\u0443. \u041f\u0430\u0440\u0430 \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u043e\u0434\u043d\u0430 (2.7); \u043a\u043e\u0434 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u043f\u0435\u0440\u0432\u0443\u044e \u043d\u0430\u0439\u0434\u0435\u043d\u043d\u0443\u044e."
+    },
+    {
+      "name": "undeclared-prefix",
+      "file": "icon-unbound-prefix.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "undeclared-prefix",
+            "detail": "xlink"
+          }
+        ]
+      },
+      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 xlink \u043d\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d: \u0444\u0430\u0439\u043b \u043f\u0440\u0430\u0432\u0438\u043b\u0435\u043d \u043f\u043e XML 1.0, \u043d\u043e \u043a\u0430\u0436\u0434\u044b\u0439 \u043f\u0440\u0435\u0444\u0438\u043a\u0441 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0430 \u0438\u043c\u0451\u043d \u043e\u0431\u044f\u0437\u0430\u043d \u0431\u044b\u0442\u044c \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d."
+    },
+    {
+      "name": "prefix-out-of-scope",
+      "file": "icon-prefix-out-of-scope.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "undeclared-prefix",
+            "detail": "xlink"
+          }
+        ]
+      },
+      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d \u043d\u0430 \u0441\u043e\u0441\u0435\u0434\u043d\u0435\u043c \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0435: \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u043d\u0430 \u044d\u043b\u0435\u043c\u0435\u043d\u0442 \u0438 \u0435\u0433\u043e \u043f\u043e\u0442\u043e\u043c\u043a\u043e\u0432."
+    },
+    {
+      "name": "undeclared-element-prefix",
+      "file": "icon-undeclared-element-prefix.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "undeclared-prefix",
+            "detail": "x"
+          }
+        ]
+      },
+      "note": "\u041d\u0435\u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u043d\u044b\u0439 \u043f\u0440\u0435\u0444\u0438\u043a\u0441 \u0432 \u0438\u043c\u0435\u043d\u0438 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430."
+    },
+    {
+      "name": "xml-prefix",
+      "file": "icon-xml-prefix.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 xml \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d \u043f\u043e \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u0438\u044e, \u0432 \u0444\u0430\u0439\u043b\u0435 \u0435\u0433\u043e \u043d\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u044f\u044e\u0442: `xml:space` \u0438 `xml:lang`, \u043a\u0430\u043a\u0438\u0435 \u043e\u0441\u0442\u0430\u0432\u043b\u044f\u044e\u0442 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440\u044b \u0433\u0440\u0430\u0444\u0438\u043a\u0438, \u0444\u0430\u0439\u043b \u043d\u0435 \u043f\u043e\u0440\u0442\u044f\u0442."
+    },
+    {
+      "name": "uppercase-url",
+      "file": "icon-uppercase-url.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "external-reference",
+            "detail": "attribute fill"
+          }
+        ]
+      },
+      "note": "\u041f\u043e\u0438\u0441\u043a `url(` \u0438\u0434\u0451\u0442 \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430: `URL(` \u0441 \u0432\u043d\u0435\u0448\u043d\u0438\u043c \u0430\u0434\u0440\u0435\u0441\u043e\u043c \u043d\u0435\u0433\u043e\u0434\u0435\u043d."
+    },
+    {
+      "name": "utf-8-bom",
+      "file": "icon-bom.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0424\u0430\u0439\u043b \u0432 UTF-8 \u0441 \u043c\u0435\u0442\u043a\u043e\u0439 \u043f\u043e\u0440\u044f\u0434\u043a\u0430 \u0431\u0430\u0439\u0442\u043e\u0432 \u0432 \u043d\u0430\u0447\u0430\u043b\u0435 \u2014 \u043f\u0440\u0430\u0432\u0438\u043b\u044c\u043d\u044b\u0439 XML."
+    },
+    {
+      "name": "encoding-lowercase",
+      "file": "icon-encoding-lowercase.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0418\u043c\u044f \u043a\u043e\u0434\u0438\u0440\u043e\u0432\u043a\u0438 \u0432 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0438 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430 \u043d\u0435 \u0440\u0430\u0437\u043b\u0438\u0447\u0430\u0435\u0442."
+    },
+    {
+      "name": "latin-1",
+      "file": "icon-latin1.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "not-utf-8",
+            "detail": "bytes"
+          }
+        ]
+      },
+      "note": "\u0424\u0430\u0439\u043b \u0432 ISO-8859-1: \u0431\u0430\u0439\u0442 E9 \u2014 \u043d\u0435 UTF-8."
+    },
+    {
+      "name": "latin-1-declared",
+      "file": "icon-latin1-declared.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "not-utf-8",
+            "detail": "encoding ISO-8859-1"
+          }
+        ]
+      },
+      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 ISO-8859-1, \u0430 \u0432\u0441\u0435 \u0431\u0430\u0439\u0442\u044b \u0444\u0430\u0439\u043b\u0430 \u2014 ASCII, \u0442\u043e \u0435\u0441\u0442\u044c \u0433\u043e\u0434\u043d\u044b\u0439 UTF-8. \u041d\u0443\u0436\u043d\u044b \u043e\u0431\u0430 \u043f\u0440\u0438\u0437\u043d\u0430\u043a\u0430: \u0431\u0430\u0439\u0442\u044b \u2014 \u0433\u043e\u0434\u043d\u044b\u0439 UTF-8, \u0438 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0434\u0440\u0443\u0433\u043e\u0439 \u043a\u043e\u0434\u0438\u0440\u043e\u0432\u043a\u0438 \u043d\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442."
+    },
+    {
+      "name": "utf-16",
+      "file": "icon-utf16.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "not-utf-8",
+            "detail": "bytes"
+          }
+        ]
+      },
+      "note": "\u0424\u0430\u0439\u043b \u0432 UTF-16 \u0441 \u043c\u0435\u0442\u043a\u043e\u0439 \u043f\u043e\u0440\u044f\u0434\u043a\u0430 \u0431\u0430\u0439\u0442\u043e\u0432."
+    },
+    {
+      "name": "root-not-svg",
+      "file": "icon-root-html.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "root-not-svg",
+            "detail": "html"
+          }
+        ]
+      },
+      "note": "\u041a\u043e\u0440\u043d\u0435\u0432\u043e\u0439 \u044d\u043b\u0435\u043c\u0435\u043d\u0442 \u2014 html."
+    },
+    {
+      "name": "not-xml",
+      "file": "icon-not-xml.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "not-xml"
+          }
+        ]
+      },
+      "note": "\u0424\u0430\u0439\u043b \u043d\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a XML."
+    },
+    {
+      "name": "exactly-64-kib",
+      "file": "icon-ok.svg",
+      "expected": {
+        "icon": "icon.svg",
+        "diagnostics": []
+      },
+      "note": "\u0420\u043e\u0432\u043d\u043e 65 536 \u0431\u0430\u0439\u0442 \u2014 \u0432 \u043f\u0440\u0435\u0434\u0435\u043b\u0435. \u0424\u0430\u0439\u043b \u0434\u043e\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f \u043f\u0440\u043e\u0431\u0435\u043b\u0430\u043c\u0438 \u0434\u043e pad_to \u043f\u0440\u0438 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0435.",
+      "pad_to": 65536
+    },
+    {
+      "name": "over-64-kib",
+      "file": "icon-ok.svg",
+      "expected": {
+        "icon": null,
+        "diagnostics": [
+          {
+            "field": "icon",
+            "class": "form-error",
+            "code": "too-large",
+            "detail": "65537 bytes"
+          }
+        ]
+      },
+      "note": "\u041d\u0430 \u0431\u0430\u0439\u0442 \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u0440\u0435\u0434\u0435\u043b\u0430.",
+      "pad_to": 65537
+    }
+  ]
+}

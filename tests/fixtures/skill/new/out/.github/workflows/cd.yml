@@ -1,0 +1,12 @@
+name: CD
+on:
+  push:
+    tags: [ 'v*' ]
+permissions:
+  contents: read
+jobs:
+  hub:
+    uses: ./.github/workflows/cd.hub.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

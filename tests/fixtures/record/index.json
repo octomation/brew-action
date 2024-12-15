@@ -1,0 +1,34 @@
+{
+  "schema": 2,
+  "profile": "published",
+  "publisher": "octomation/brew-action@v0.2.0",
+  "repository_id": 4242,
+  "repository": "octomation/hello",
+  "tag": "v1.2.3",
+  "sha": "c0ffee0000000000000000000000000000000001",
+  "published_at": "2026-01-02T03:04:05Z",
+  "slogan": "Says hello",
+  "links": {
+    "release": "https://github.com/octomation/hello/releases/tag/v1.2.3"
+  },
+  "project": {
+    "name": "hello",
+    "title": "Hello",
+    "about": "Prints its version.",
+    "description": "Prints its version, and nothing else.",
+    "emoji": "\ud83d\udc4b",
+    "url": "https://hello.example.com/",
+    "kind": "cli",
+    "theme": "dev-workflow",
+    "family": "octolab",
+    "status": "active",
+    "archived": false,
+    "fork": false,
+    "upstream": null,
+    "license": "MIT"
+  },
+  "thumb": "thumb.png",
+  "icon": "icon.svg",
+  "package": "formula",
+  "service": null
+}

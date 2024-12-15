@@ -1,0 +1,1 @@
+The channel blocks of the other hub actions, copied as data for the test that four skills in any order give one AGENTS.md: `<channel>.md` is `<hub>/contract/agents-block.md` of the hub redesign as of 2026-12-05 20:15 UTC (install, skills, vanity). Refresh them when a neighbour changes its block.

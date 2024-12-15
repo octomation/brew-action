@@ -1,0 +1,334 @@
+{
+  "rule": "core.md 2.3: homepage \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u044f \u2192 project.url",
+  "function": "core.homepage(value)",
+  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class, \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u043d\u0435 \u0432\u0430\u0436\u0435\u043d; code \u0438 detail \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438, \u043d\u0435 \u0447\u0430\u0441\u0442\u044c \u0441\u043f\u0435\u0446\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438.",
+  "cases": [
+    {
+      "name": "https-with-slash",
+      "input": {
+        "homepage": "https://maintainer.octolab.org/"
+      },
+      "expected": {
+        "url": "https://maintainer.octolab.org/",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "https-without-path",
+      "input": {
+        "homepage": "https://go.octolab.org"
+      },
+      "expected": {
+        "url": "https://go.octolab.org",
+        "diagnostics": []
+      },
+      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u043d\u0435 \u0434\u043e\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f \u043a\u043e\u0441\u043e\u0439 \u0447\u0435\u0440\u0442\u043e\u0439."
+    },
+    {
+      "name": "https-with-path",
+      "input": {
+        "homepage": "https://go.octolab.org/toolkit/cli"
+      },
+      "expected": {
+        "url": "https://go.octolab.org/toolkit/cli",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "port-query-fragment",
+      "input": {
+        "homepage": "https://localhost:8080/path?x=1&y=2#top"
+      },
+      "expected": {
+        "url": "https://localhost:8080/path?x=1&y=2#top",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "plain-punctuation",
+      "input": {
+        "homepage": "https://example.com/a(1);b=c,d&e=$f"
+      },
+      "expected": {
+        "url": "https://example.com/a(1);b=c,d&e=$f",
+        "diagnostics": []
+      },
+      "note": "\u041f\u0440\u043e\u0441\u0442\u044b\u0435 \u0437\u043d\u0430\u043a\u0438 \u043f\u0443\u0442\u0438 \u043f\u043e #URL \u044d\u0442\u0430\u043b\u043e\u043d\u0430."
+    },
+    {
+      "name": "punycode-host",
+      "input": {
+        "homepage": "https://xn--e1afmkfd.xn--p1ai/"
+      },
+      "expected": {
+        "url": "https://xn--e1afmkfd.xn--p1ai/",
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "surrounding-spaces",
+      "input": {
+        "homepage": "  https://reminders.octolab.org/ "
+      },
+      "expected": {
+        "url": "https://reminders.octolab.org/",
+        "diagnostics": []
+      },
+      "note": "\u041a\u0440\u0430\u044f \u043e\u0431\u0440\u0435\u0437\u0430\u044e\u0442\u0441\u044f \u0434\u043e \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0438."
+    },
+    {
+      "name": "surrounding-no-break-spaces",
+      "input": {
+        "homepage": "\u00a0https://reminders.octolab.org/\u00a0"
+      },
+      "expected": {
+        "url": "https://reminders.octolab.org/",
+        "diagnostics": []
+      },
+      "note": "\u041e\u0431\u0440\u0435\u0437\u043a\u0430 \u0438\u0434\u0451\u0442 \u043f\u043e \u043c\u043d\u043e\u0436\u0435\u0441\u0442\u0432\u0443 White_Space."
+    },
+    {
+      "name": "empty",
+      "input": {
+        "homepage": ""
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": []
+      },
+      "note": "\u041f\u0443\u0441\u0442\u043e \u2014 null \u0431\u0435\u0437 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f."
+    },
+    {
+      "name": "null",
+      "input": {
+        "homepage": null
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": []
+      }
+    },
+    {
+      "name": "spaces-only",
+      "input": {
+        "homepage": "   "
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": []
+      },
+      "note": "\u041f\u043e\u0441\u043b\u0435 \u043e\u0431\u0440\u0435\u0437\u043a\u0438 \u043f\u0443\u0441\u0442\u043e: \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f \u043d\u0435\u0442."
+    },
+    {
+      "name": "http",
+      "input": {
+        "homepage": "http://hugs.octolab.net"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "no-scheme",
+      "input": {
+        "homepage": "example.com"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "uppercase-scheme",
+      "input": {
+        "homepage": "HTTPS://example.com/"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      },
+      "note": "\u0412\u044b\u0440\u0430\u0436\u0435\u043d\u0438\u0435 \u044d\u0442\u0430\u043b\u043e\u043d\u0430 \u0447\u0443\u0432\u0441\u0442\u0432\u0438\u0442\u0435\u043b\u044c\u043d\u043e \u043a \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0443 \u0441\u0445\u0435\u043c\u044b."
+    },
+    {
+      "name": "user-info",
+      "input": {
+        "homepage": "https://user@example.com/"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "space-inside",
+      "input": {
+        "homepage": "https://example.com/a b"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "quotes",
+      "input": {
+        "homepage": "https://example.com/\"a\""
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "angle-brackets",
+      "input": {
+        "homepage": "https://example.com/<a>"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "backslash",
+      "input": {
+        "homepage": "https://example.com\\a"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "unicode-host",
+      "input": {
+        "homepage": "https://\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444/"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      },
+      "note": "\u0418\u043c\u044f \u0445\u043e\u0441\u0442\u0430 \u0432\u043d\u0435 ASCII \u043d\u0435 \u043f\u0440\u043e\u0445\u043e\u0434\u0438\u0442; \u0433\u043e\u0434\u0438\u0442\u0441\u044f \u0437\u0430\u043f\u0438\u0441\u044c Punycode."
+    },
+    {
+      "name": "host-ends-with-period",
+      "input": {
+        "homepage": "https://example.com./"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "host-starts-with-hyphen",
+      "input": {
+        "homepage": "https://-example.com/"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "scheme-only",
+      "input": {
+        "homepage": "https://"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      }
+    },
+    {
+      "name": "line-break-inside",
+      "input": {
+        "homepage": "https://example.com/\nx"
+      },
+      "expected": {
+        "url": null,
+        "diagnostics": [
+          {
+            "field": "project.url",
+            "class": "warning",
+            "code": "invalid-homepage"
+          }
+        ]
+      },
+      "note": "\u041f\u0435\u0440\u0435\u0432\u043e\u0434 \u0441\u0442\u0440\u043e\u043a\u0438 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f: \u0432\u044b\u0440\u0430\u0436\u0435\u043d\u0438\u0435 \u043e\u0431\u044f\u0437\u0430\u043d\u043e \u043f\u043e\u043a\u0440\u044b\u0442\u044c \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0446\u0435\u043b\u0438\u043a\u043e\u043c."
+    }
+  ]
+}
