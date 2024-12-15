@@ -33,32 +33,33 @@ jobs:
 
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ inputs.ref }}', persist-credentials: false }
       - name: Run actionlint
-        uses: docker://rhysd/actionlint:1.7.12
+        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
         with:
           args: -color
 
   # the unit tests, the action against a fake GitHub, and the Formula and
-  # the Cask of a real GoReleaser run
+  # the Cask of a real GoReleaser run; the tests download cue v0.18.0 and
+  # check its sha256, as the action does
   test:
     name: Testing
     runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: '${{ inputs.ref }}', persist-credentials: false }
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24.22.3 }
       - name: Set up Go environment
-        uses: actions/setup-go@v7.0.0
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with: { go-version: 1.27.4, cache: false }
       # with CI=true the GoReleaser test fails, not skips, without it
       - name: Set up GoReleaser
-        uses: goreleaser/goreleaser-action@v7.3.0
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
           version: v2.20.3
@@ -77,10 +78,10 @@ jobs:
 
     steps:
       - name: Checkout the action
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: action, ref: '${{ inputs.ref }}', persist-credentials: false }
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 24.22.3 }
 
       - name: Check the packages against their releases
@@ -100,7 +101,7 @@ jobs:
           brew tap-new --no-git brew-action/ci
           cp action/tests/fixtures/tap/maintainer.rb "$(brew --repository brew-action/ci)/Formula/"
           brew install --formula brew-action/ci/maintainer
-          maintainer version | grep -q 'version *: 0.6.2' \
+          grep -q 'version *: 0.6.2' <<<"$(maintainer version)" \
             || { echo '::error::maintainer v0.6.2 is not what got installed'; exit 1; }
 
   notify:
@@ -113,7 +114,7 @@ jobs:
 
     steps:
       - name: Checkout the repository
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
 
       - name: Send notification
@@ -122,3 +123,22 @@ jobs:
           emoji: ⚙️
           channel: ${{ secrets.SLACK_WEBHOOK }}
           success: ${{ ! contains(needs.*.result, 'failure') }}
+
+  hub-check:
+    name: Hubs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # hub:check begin
+      # hub:check:skills v1
+      - name: Check skills
+        if: ${{ !cancelled() }}
+        uses: octomation/skills-action@09b1285e27b2aac3d6eaf9b47014b037e4521929 # v0.3.1
+        with:
+          command: check
+          tool: brew-action
+          platforms: macos linux
+      # /hub:check:skills
+      # hub:check end
