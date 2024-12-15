@@ -1,10 +1,14 @@
 name: OctoLab brew
 description: >-
-  Publishes the Formula or Cask of a GoReleaser release to a tap, by default
-  octolab/homebrew-tap behind brew.octolab.org, with the package's catalog record: Formula/<name>.rb
-  or Casks/<name>.rb and catalog/<name>/ in one GitHub-signed commit, tagged
-  <name>--vX.Y.Z. Run it in a job of its own after the release job, on the
-  Formula GoReleaser left in dist/homebrew with brews skip_upload: true.
+  Checks and publishes the Formula or Cask of a release for a Homebrew tap,
+  with the package's record and its version file: Formula/<name>.rb or
+  Casks/<name>.rb, catalog/<name>/index.json and history/<name>/<tag>.json,
+  checked against the action's schema. command: check runs before the tag on
+  the working copy; link gives the tap's link for the other hubs; publish runs
+  in cd.hub.yml after the release, on the file GoReleaser left in
+  dist/homebrew (or, run by hand, the tap's file of that version), with the
+  other hubs' links as the record's neighbours, and writes one GitHub-signed
+  commit tagged <name>--vX.Y.Z once the tap's PUB_BREW admits the package.
 author: OctoLab
 
 branding:
@@ -12,63 +16,105 @@ branding:
   color: orange
 
 inputs:
+  command:
+    description: >-
+      check (before the tag: the record the catalog would get, refusals and
+      warnings), publish (after the release: the package and its record),
+      or link (the thin link the other hubs keep about the package). describe
+      is no command of the action: it fills a tap once, locally, with the
+      command line (brew-action describe --hub <tap>).
+    required: false
+    default: publish
   token:
     description: >-
-      Token of the tap, the OctoLab Releaser App's, minted without permission-*
-      inputs: it writes the commit and the tag (Contents: write) and reads the
-      organization variables shared with the tap, the gate that admits the
-      publisher (Variables: read). A token that can't read the gate fails.
+      publish: token of the tap, minted without permission-* inputs; it
+      writes the commit and the tag (Contents: write) and reads the
+      organization variable PUB_BREW shared with the tap (Variables: read).
+      check reads the tap's package file with it when it is given.
+    required: false
+  catalog-repository:
+    description: The tap, owner/name, e.g. octolab/homebrew-tap.
     required: true
   formula:
     description: >-
-      Path of the Formula to publish, relative to the workspace, e.g.
-      dist/homebrew/Formula/<name>.rb. One of formula or cask.
+      Path of the Formula, relative to the workspace, e.g.
+      dist/homebrew/Formula/<name>.rb. publish: one of formula or cask. check:
+      optional, a snapshot build's file to check the declared kind against;
+      without it check takes the tap's file of the name.
     required: false
   cask:
     description: >-
-      Path of the Cask to publish, relative to the workspace, e.g.
-      dist/homebrew/Casks/<name>.rb. One of formula or cask.
+      Path of the Cask, relative to the workspace, e.g.
+      dist/homebrew/Casks/<name>.rb. Like formula.
     required: false
   name:
     description: >-
       The package's name in the tap: Formula/<name>.rb or Casks/<name>.rb and
-      catalog/<name>/. The file name without .rb by default.
+      catalog/<name>/; the key of PUB_BREW. The file name without .rb by
+      default.
     required: false
-  source-tag:
-    description: Release tag, vX.Y.Z; the release must be published on GitHub.
+  tag:
+    description: >-
+      publish and link: the released tag, vX.Y.Z; checked out by the job.
+      publish with it empty publishes the latest stable vX.Y.Z of the
+      repository again (a run by hand); link needs it.
     required: false
-    default: ${{ github.ref_name }}
-  catalog-repository:
-    description: The tap to publish to.
+  links:
+    description: >-
+      publish: the output links of the job links of cd.hub.yml,
+      { "<channel>": <link> }; the record keeps the neighbours the tap's
+      catalog shows as neighbors. Empty: no neighbors, a warning.
     required: false
-    default: octolab/homebrew-tap
+  link-file:
+    description: >-
+      link: the file to write the link to, e.g. .hub-links/brew.json; no
+      file when there is no link.
+    required: false
+  service-url:
+    description: >-
+      The address of the local service the Formula runs with brew services,
+      http://<name>.localhost:<port>/, when the caveats of the Formula do not
+      name it; it overrides the address in the caveats.
+    required: false
+  service-open:
+    description: >-
+      The command that opens the service, when its plain address shows
+      nothing, e.g. maintainer service open. Formula with a service block only.
+    required: false
   github-token:
     description: >-
-      Token that reads the source repository: the release, the commit of the
-      tag and .github/card.json with its icon and preview. The workflow's own
-      token by default.
+      Token that reads the source repository: its metadata, topics, the
+      release, the commit of the tag, README.md and docs/public at the tag.
+      The workflow's own token by default.
     required: false
     default: ${{ github.token }}
   dry-run:
-    description: Decide and log the commit without writing it or the tag.
+    description: publish decides and logs the commit without writing it or the tag.
     required: false
     default: 'false'
 
 outputs:
   decision:
     description: >-
-      What the run did: publish (wrote the package and its record), or
-      unchanged (the tap holds them already). A refusal fails the step.
+      publish: publish (wrote the package, its record and the file of its
+      version), unchanged (the tap holds them already), history (a tag older
+      than the tap's: only the file of its version) or skip (a prerelease
+      tag: nothing to do). check: passed. link: link or none. A refusal fails
+      the step.
   changed:
     description: Whether this run wrote a commit to the tap.
   catalog-commit:
-    description: The tap's commit that holds the package; empty in a dry run that would publish.
+    description: publish, the tap's commit that holds the package and its record, or the file of the version; main when nothing changed; empty in a dry run that would write or on a skip.
   catalog-tag:
-    description: The tap's tag of the release, <name>--vX.Y.Z.
+    description: publish only, the tap's tag of the release, <name>--vX.Y.Z; empty on history and skip.
   name:
-    description: The package's name in the tap.
+    description: publish and check, the package's name in the tap.
   version:
-    description: The release tag, vX.Y.Z.
+    description: publish, the release tag, vX.Y.Z.
+  warnings:
+    description: The number of warnings the run printed.
+  link:
+    description: link, the link as one line of JSON; empty when there is none.
 
 runs:
   using: node24

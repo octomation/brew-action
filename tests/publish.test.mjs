@@ -1,19 +1,21 @@
 // The publication against a fake GitHub over HTTP: the gate, the source
-// release with its manifest, the tap's main branch and tags, and every
-// decision.
+// repository and release, the record (schema 2, profile published) and its
+// schema, the tap's main branch and tags, and every decision.
 
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
 
-import { parseRecord, parseTrailers } from '../scripts/hub-kit.mjs'
 import { RefusedError, UsageError } from '../scripts/package.mjs'
-import { diff, publish } from '../scripts/publish.mjs'
-import { ADMITTED, CATALOG, FakeGitHub, read, SHA, SOURCE, TAG, text } from './fake.mjs'
+import { publish } from '../scripts/publish.mjs'
+import { diff } from '../scripts/tap.mjs'
+import { parseTrailers } from '../scripts/record.mjs'
+import { ADMITTED, CATALOG, FakeGitHub, gate, ICON, read, REPO, REPOSITORY_ID, SHA, SOURCE, TAG, text } from './fake.mjs'
 
 const FORMULA = text('dist/homebrew/Formula/hello.rb')
 const CASK = text('dist/homebrew/Casks/hello-app.rb')
-const RECORD = text('card/record.json')
-const PUBLISHER = 'octomation/brew-action@v0.1.0'
+const RECORD = text('record/index.json')
+const THUMB = read('record/thumb.png')
+const PUBLISHER = 'octomation/brew-action@v0.2.0'
 
 const gh = new FakeGitHub()
 await gh.listen()
@@ -28,22 +30,33 @@ const opts = (o = {}) => ({
   name: 'hello',
   sourceTag: TAG,
   callerRepository: SOURCE,
+  repositoryId: String(REPOSITORY_ID),
   catalog: CATALOG,
   publisher: PUBLISHER,
+  // what the link jobs of a release workflow give; empty, it is a warning
+  links: '{}',
   ...o,
 })
-const deps = () => ({
-  ...gh.clients(),
+const clients = () => {
+  const c = gh.clients()
+  return { catalogClient: c.catalogClient, sourceClient: c.sourceClient }
+}
+const deps = (d = {}) => ({
+  ...clients(),
   log: (m) => logs.push(m),
   notice: (m) => logs.push(`notice: ${m}`),
   warning: (m) => warnings.push(m),
   wait: async () => {},
+  ...d,
 })
-const run = (o) => publish(opts(o), deps())
+const run = (o, d) => publish(opts(o), deps(d))
+const record = () => JSON.parse(gh.file('catalog/hello/index.json'))
 const bump = (t, v) => t.replaceAll('1.2.3', v)
 const ASSETS_124 = ['hello_1.2.4_darwin-amd64.tar.gz', 'hello_1.2.4_darwin-arm64.tar.gz', 'hello_1.2.4_linux-amd64.tar.gz', 'hello_1.2.4_linux-arm64.tar.gz']
+const tapReads = () => gh.requests.filter((r) => r.url.includes(CATALOG) || r.url === '/graphql')
 
 beforeEach(() => {
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO })
   gh.releases.clear()
   gh.sources.clear()
   gh.release(SOURCE, TAG)
@@ -54,13 +67,14 @@ beforeEach(() => {
   gh.variablesStatus = 200
   gh.contentLimit = 1_000_000
   gh.moveBeforeCommit = 0
+  gh.concurrentFiles = null
   gh.tagRace = false
   gh.requests.length = 0
   logs.length = 0
   warnings.length = 0
 })
 
-test('a new package: one commit with the Formula and its record, then the release tag on it', async () => {
+test('a new package: one commit with the Formula, its record and picture, then the release tag on it', async () => {
   const out = await run()
   assert.equal(out.decision, 'publish')
   assert.equal(out.changed, true)
@@ -72,9 +86,8 @@ test('a new package: one commit with the Formula and its record, then the releas
   assert.equal(gh.commits.length, 2, 'one commit')
   assert.equal(gh.file('Formula/hello.rb'), FORMULA)
   assert.equal(gh.file('catalog/hello/index.json'), RECORD)
-  assert.deepEqual(parseRecord(gh.file('catalog/hello/index.json'), { hub: 'tap' }).errors, [])
-  assert.deepEqual(gh.head().files.get('catalog/hello/icon.svg'), read('card/icon.svg'))
-  assert.deepEqual(gh.head().files.get('catalog/hello/og.png'), read('card/og.png'))
+  assert.deepEqual(gh.head().files.get('catalog/hello/thumb.png'), THUMB)
+  assert.equal(gh.file('catalog/hello/icon.svg'), ICON)
   assert.equal(gh.file('README.md'), '# tap\n', 'nothing else changes')
   assert.equal(gh.head().message, `chore(hello): publish v1.2.3\n\nSource: ${SOURCE}@${SHA}\nPublisher: ${PUBLISHER}`)
   assert.deepEqual(parseTrailers(gh.head().message), { repository: SOURCE, sha: SHA, publisher: PUBLISHER })
@@ -83,42 +96,106 @@ test('a new package: one commit with the Formula and its record, then the releas
 
 test('the tokens: the tap token for the tap, the source token for the source', async () => {
   await run()
-  const tap = gh.requests.filter((r) => r.url.includes(CATALOG) || r.url === '/graphql')
+  const tap = tapReads()
   assert.ok(tap.length && tap.every((r) => r.authorization === 'Bearer tap-token'))
-  const source = gh.requests.filter((r) => r.url.includes(`/repos/${SOURCE}/`))
+  const source = gh.requests.filter((r) => r.url.startsWith(`/repos/${SOURCE}`))
   assert.ok(source.length && source.every((r) => r.authorization === 'Bearer source-token'))
 })
 
-test('the gate comes first: refused before anything is read or written', async () => {
-  gh.variables = [{ name: 'PUB_OTHER', value: 'other=o/r' }]
-  await assert.rejects(run(), (err) => err instanceof RefusedError && /octolab\/homebrew-tap does not admit hello=octomation\/hello/.test(err.message) && /PUB_HELLO/.test(err.message))
+test('the gate comes first: refused before the release is read and anything is written', async () => {
+  const before = () => gh.requests.every((r) => r.url.includes('/organization-variables') || r.url === `/repos/${SOURCE}`)
+  // no PUB_BREW at all: the owner starts it with this package
+  gh.variables = [{ name: 'PUB_HELLO', value: `hello=${SOURCE}` }]
+  await assert.rejects(run(), (err) => err instanceof RefusedError && /octolab\/homebrew-tap has no PUB_BREW shared with it, so it admits no package\. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_BREW\/repositories\/.*; or creates it with the first package: gh api orgs\/octolab\/actions\/variables\/PUB_BREW .*v='\{\}'.*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap.*\. Then run the job again\.$/.test(err.message))
+  assert.ok(before(), 'nothing but the repository and the gate was read')
+  // another package only: the owner adds this one
+  gh.requests.length = 0
+  gh.variables = [gate({ other: 1 })]
+  await assert.rejects(run(), (err) => /octolab\/homebrew-tap does not admit hello from octomation\/hello\. The owner admits it: id="\$\(gh api repos\/octomation\/hello -q \.id\)" && v="\$\(gh variable get PUB_BREW --org octolab\)".*Then run the job again\./.test(err.message))
+  assert.ok(before(), 'nothing but the repository and the gate was read')
+  // the name belongs to another repository
+  gh.variables = [gate({ hello: REPOSITORY_ID + 1 })]
+  await assert.rejects(run(), /admits hello for another repository, not octomation\/hello; set the name input to another name, or the owner moves the name/)
+  // a registry that is not one
+  for (const value of ['{', '[1]', '{"hello":"octomation/hello"}']) {
+    gh.variables = [{ name: 'PUB_BREW', value }]
+    await assert.rejects(run(), /octolab\/homebrew-tap: PUB_BREW (is not valid JSON|is not a JSON object of package name to repository id|holds a value that is not a repository id); the owner fixes the variable/)
+  }
   assert.equal(gh.commits.length, 1)
-  assert.ok(gh.requests.every((r) => r.url.includes('/organization-variables')), 'nothing but the gate was read')
-  // the value decides, not the name of the variable
-  gh.variables = [{ name: 'PUB_HELLO', value: 'hello=someone/else' }]
-  await assert.rejects(run(), /does not admit/)
 })
 
-test('a token that cannot read the gate fails before anything else is read', async () => {
-  for (const status of [401, 403]) {
+test('the gate fails closed: a token that cannot read it, or any failure to read it, refuses', async () => {
+  for (const [status, message] of [
+    [401, /the token cannot read the organization variables shared with it \(401\); grant the App the repository permission Variables: read/],
+    [403, /\(403\); grant the App the repository permission Variables: read and mint the token without permission-\* inputs/],
+    [404, /the organization variables are not readable \(404\); install the App on it/],
+    [500, /the organization variables could not be read \(500\); run the job again/],
+  ]) {
     gh.requests.length = 0
     gh.variablesStatus = status
-    await assert.rejects(run(), (err) => err instanceof RefusedError && new RegExp(`cannot read the organization variables shared with the hub \\(${status}\\)\\. Grant the App the repository permission Variables: read`).test(err.message), String(status))
-    assert.ok(gh.requests.every((r) => r.url.includes('/organization-variables')), 'nothing but the gate was read')
+    await assert.rejects(run(), (err) => err instanceof RefusedError && message.test(err.message), String(status))
+    assert.ok(tapReads().every((r) => r.url.includes('/organization-variables')), 'nothing of the tap but the gate was read')
   }
   assert.equal(gh.commits.length, 1)
 })
 
-test('an unverified gate warns and goes on: another API failure is never a refusal', async () => {
-  for (const status of [404, 500]) {
-    gh.commits.splice(1)
-    gh.tags.clear()
-    warnings.length = 0
-    gh.variablesStatus = status
-    const out = await run()
-    assert.equal(out.decision, 'publish', String(status))
-    assert.match(warnings[0], /the admission of hello=octomation\/hello to octolab\/homebrew-tap is unverified: .*publishing anyway/)
-  }
+test('the repository is read by its id: another id than the workflow’s is refused', async () => {
+  await assert.rejects(run({ repositoryId: '1' }), /octomation\/hello has id 4242, but the workflow runs in repository 1/)
+  gh.repos.clear()
+  await assert.rejects(run(), /octomation\/hello: the repository is not readable with the github-token/)
+  assert.equal(gh.commits.length, 1)
+})
+
+test('a renamed repository keeps its id: it stays admitted and takes over its package', async () => {
+  await run()
+  const renamed = 'octomation/hi'
+  gh.repos.set(renamed, { ...REPO, full_name: renamed })
+  gh.release(renamed, 'v1.2.4', { assets: ASSETS_124 })
+  const formula = bump(FORMULA, '1.2.4').replaceAll(SOURCE, renamed)
+  const out = await run({ callerRepository: renamed, sourceTag: 'v1.2.4', text: formula })
+  assert.equal(out.decision, 'publish')
+  assert.equal(gh.file('Formula/hello.rb'), formula)
+  assert.equal(record().repository, renamed)
+  assert.equal(record().repository_id, REPOSITORY_ID)
+  // the release before the rename is still its own: a rerun keeps its tag
+  gh.release(renamed, TAG)
+  gh.tags.delete('hello--v1.2.4')
+  const again = await run({ callerRepository: renamed, sourceTag: 'v1.2.4', text: formula })
+  assert.equal(again.decision, 'unchanged')
+  assert.equal(gh.tags.get('hello--v1.2.4'), gh.head().oid)
+  // another repository under the old name is not the same one
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, id: REPOSITORY_ID + 1 })
+  gh.variables = [gate({ hello: REPOSITORY_ID + 1 })]
+  gh.release(SOURCE, 'v1.2.5', { assets: ASSETS_124.map((x) => x.replace('1.2.4', '1.2.5')) })
+  await assert.rejects(run({ sourceTag: 'v1.2.5', text: bump(FORMULA, '1.2.5'), repositoryId: String(REPOSITORY_ID + 1) }), /Formula\/hello\.rb installs from octomation\/hi, not from the releases of octomation\/hello/)
+})
+
+test('a repository renamed before its first record: GitHub’s redirect of the former name tells it is the same one', async () => {
+  const former = 'octomation/old-hello'
+  gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replaceAll(SOURCE, former) }, 'Brew formula update for hello version v1.2.2')
+  await assert.rejects(run(), /Formula\/hello\.rb installs from octomation\/old-hello, not from the releases of octomation\/hello/)
+  gh.repos.set(former, REPO)
+  assert.equal((await run()).decision, 'publish')
+  assert.equal(gh.file('Formula/hello.rb'), FORMULA)
+  gh.repos.set(former, { ...REPO, id: REPOSITORY_ID + 1 })
+  gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replaceAll(SOURCE, former) }, 'by hand')
+  await assert.rejects(run(), /installs from octomation\/old-hello/, 'another repository under the former name')
+})
+
+test('the gate reads every page of the organization variables', async () => {
+  gh.variables = [...Array.from({ length: 35 }, (_, i) => ({ name: `OTHER_${i}`, value: 'x' })), ADMITTED]
+  assert.equal((await run()).decision, 'publish')
+  assert.ok(gh.requests.some((r) => /organization-variables\?per_page=30&page=2/.test(r.url)))
+})
+
+test('the commit of the release is the one its tag points to, through the tag', async () => {
+  gh.release(SOURCE, TAG, { annotated: true })
+  assert.equal((await run()).decision, 'publish')
+  assert.equal(parseTrailers(gh.head().message).sha, SHA)
+  gh.commits.splice(1)
+  gh.tags.clear()
+  await assert.rejects(run({ sourceSha: 'f'.repeat(40) }), new RegExp(`octomation/hello v1\\.2\\.3 points at ${SHA}, but the workflow runs on f{40}`))
+  assert.equal(gh.commits.length, 1)
 })
 
 test('a rerun of the same release writes nothing and keeps the tag', async () => {
@@ -145,37 +222,124 @@ test('a commit whose tag was lost gets it on the rerun, on the publication commi
   assert.equal(out['tagged-commit'], published)
 })
 
-test('a later render of the same version rewrites the record and never moves the tag', async () => {
+test('a new description rewrites the record of the same release and never moves the tag', async () => {
   await run()
   const first = gh.head().oid
-  const out = await run({ publisher: 'octomation/brew-action@v0.1.1' })
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '👋 Prints its version, and more.' })
+  const out = await run()
   assert.equal(out.decision, 'publish')
-  assert.notEqual(gh.head().oid, first)
-  assert.match(gh.file('catalog/hello/index.json'), /"publisher": "octomation\/brew-action@v0\.1\.1"/)
+  assert.deepEqual([...gh.head().changed], ['catalog/hello/index.json'])
+  assert.equal(record().project.about, 'Prints its version, and more.')
   assert.equal(gh.tags.get('hello--v1.2.3'), first)
   assert.ok(logs.some((l) => /hello--v1\.2\.3 already tags .*; a tag never moves/.test(l)))
 })
 
-test('the same release from an older action keeps what the newer one wrote', async () => {
-  await run({ publisher: 'octomation/brew-action@v0.2.0' })
-  const commits = gh.commits.length
+test('a newer action’s record of an older release does not keep this one from being recorded', async () => {
+  gh.push({ 'Formula/hello.rb': FORMULA, 'catalog/hello/index.json': RECORD.replaceAll('v1.2.3', 'v1.2.2').replace('@v0.2.0', '@v0.2.1') }, 'by hand')
   const out = await run()
-  assert.equal(out.decision, 'unchanged')
-  assert.equal(gh.commits.length, commits)
-  assert.ok(logs.some((l) => /written by octomation\/brew-action@v0\.2\.0, newer than octomation\/brew-action@v0\.1\.0/.test(l)))
+  assert.equal(out.decision, 'publish')
+  assert.equal(gh.file('catalog/hello/index.json'), RECORD)
 })
 
-test('a newer release replaces the Formula; an older one is refused as a downgrade', async () => {
+test('a later action rewrites the record; the same release from an older one keeps it', async () => {
+  await run()
+  const out = await run({ publisher: 'octomation/brew-action@v0.2.1' })
+  assert.equal(out.decision, 'publish')
+  assert.equal(record().publisher, 'octomation/brew-action@v0.2.1')
+  const commits = gh.commits.length
+  const again = await run()
+  assert.equal(again.decision, 'unchanged')
+  assert.equal(gh.commits.length, commits)
+  assert.ok(logs.some((l) => /written by octomation\/brew-action@v0\.2\.1, newer than octomation\/brew-action@v0\.2\.0/.test(l)))
+})
+
+test('a newer release replaces the Formula and the record; an older one writes only its history file', async () => {
   await run()
   gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
   const out = await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
   assert.equal(out.decision, 'publish')
   assert.equal(out['catalog-tag'], 'hello--v1.2.4')
   assert.match(gh.file('Formula/hello.rb'), /version "1\.2\.4"/)
+  assert.equal(record().tag, 'v1.2.4')
+  assert.equal(record().links.release, 'https://github.com/octomation/hello/releases/tag/v1.2.4')
+  assert.deepEqual([...gh.head().changed].sort(), ['Formula/hello.rb', 'catalog/hello/index.json', 'history/hello/v1.2.4.json'], 'the same picture stays')
   assert.ok(gh.tags.has('hello--v1.2.3') && gh.tags.has('hello--v1.2.4'))
+  assert.ok(gh.file('history/hello/v1.2.3.json') && gh.file('history/hello/v1.2.4.json'))
+  // the older release: its file is there, nothing to do
   const commits = gh.commits.length
-  await assert.rejects(run(), (err) => err instanceof RefusedError && /holds hello 1\.2\.4, newer than v1\.2\.3; refusing to downgrade it/.test(err.message))
+  const older = await run()
+  assert.equal(older.decision, 'unchanged')
+  assert.equal(older['catalog-tag'], '')
   assert.equal(gh.commits.length, commits)
+  // without its file: that file only, in a commit of its own, no tag
+  gh.push({ 'history/hello/v1.2.3.json': null }, 'by hand')
+  const listedAt = JSON.parse(gh.commits.at(-2).files.get('history/hello/v1.2.3.json')).listed_at
+  const tags = new Map(gh.tags)
+  const again = await run()
+  assert.equal(again.decision, 'history')
+  assert.equal(again.changed, true)
+  assert.deepEqual([...gh.head().changed], ['history/hello/v1.2.3.json'])
+  assert.match(gh.head().message, /^chore\(hello\): record v1\.2\.3\n\nSource: octomation\/hello@c0ffee0{33}1\nPublisher: /)
+  assert.match(gh.file('Formula/hello.rb'), /version "1\.2\.4"/)
+  assert.equal(record().tag, 'v1.2.4')
+  assert.deepEqual(gh.tags, tags, 'the tags stay')
+  const file = JSON.parse(gh.file('history/hello/v1.2.3.json'))
+  assert.equal(file.tag, 'v1.2.3')
+  assert.equal(file.listed_at, '2026-02-03T04:05:06Z', 'written anew, listed_at is the date of the tap’s tag')
+  assert.ok(listedAt)
+  // a meanwhile newer package does not touch the record of an older tag either
+  assert.equal((await run()).decision, 'unchanged')
+})
+
+test('the history file: listed_at stays as first written, a file of another repository or commit is refused', async () => {
+  const now = () => new Date('2026-05-06T07:08:09.123Z')
+  await run({}, { now })
+  const first = JSON.parse(gh.file('history/hello/v1.2.3.json'))
+  assert.deepEqual(first, {
+    schema: 1, repository_id: REPOSITORY_ID, tag: TAG, sha: SHA, published_at: '2026-01-02T03:04:05Z', listed_at: '2026-05-06T07:08:09Z', slogan: 'Says hello',
+    links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3' }, profile: 'published', publisher: PUBLISHER, package: 'formula',
+  })
+  // a new description rewrites the record; the file of the version keeps its listed_at
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '👋 Prints its version, politely.' })
+  await run({ links: JSON.stringify({ changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' } }) }, { now: () => new Date('2027-01-01T00:00:00Z') })
+  const second = JSON.parse(gh.file('history/hello/v1.2.3.json'))
+  assert.equal(second.listed_at, first.listed_at)
+  assert.deepEqual(second.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' })
+  assert.deepEqual(record().neighbors, { changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' } })
+  const commits = gh.commits.length
+  gh.push({ 'history/hello/v1.2.3.json': JSON.stringify({ ...first, repository_id: 1 }) })
+  await assert.rejects(run(), /history\/hello\/v1\.2\.3\.json is of repository 1, not 4242/)
+  gh.push({ 'history/hello/v1.2.3.json': JSON.stringify({ ...first, sha: 'f'.repeat(40) }) })
+  await assert.rejects(run(), /history\/hello\/v1\.2\.3\.json names f{40}, but v1\.2\.3 points at c0ffee0{33}1; a version never changes its commit/)
+  assert.equal(gh.commits.length, commits + 2, 'nothing written')
+})
+
+test('without the package file the tap’s of the same version is taken; another content of it is refused', async () => {
+  await assert.rejects(run({ text: null }), /no Formula of v1\.2\.3: the artifact of the release run is not here and octolab\/homebrew-tap has no Formula\/hello\.rb; publish from the release run/)
+  await run()
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '👋 Prints its version, politely.' })
+  const out = await run({ text: null })
+  assert.equal(out.decision, 'publish')
+  assert.deepEqual([...gh.head().changed], ['catalog/hello/index.json'])
+  assert.equal(gh.file('Formula/hello.rb'), FORMULA)
+  // a newer release without its artifact: the tap holds another version
+  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
+  await assert.rejects(run({ sourceTag: 'v1.2.4', text: null }), /no Formula of v1\.2\.4: the artifact of the release run is not here, and octolab\/homebrew-tap holds Formula\/hello\.rb of 1\.2\.3; publish from the release run/)
+  const commits = gh.commits.length
+  await assert.rejects(run({ text: FORMULA.replace('Prints', 'Says') }), /holds Formula\/hello\.rb of v1\.2\.3 with other content: the artifact of a version never changes/)
+  assert.equal(gh.commits.length, commits)
+})
+
+test('an empty tag is the latest stable tag of the repository', async () => {
+  gh.release(SOURCE, 'v1.2.2')
+  gh.sourceTags.set(SOURCE.toLowerCase(), ['v1.10.0-rc.1', 'v1.2.10-beta', 'nightly', 'v0.9.9'])
+  const out = await run({ sourceTag: '' })
+  assert.equal(out.version, TAG)
+  assert.ok(logs.includes('tag: empty input, the latest stable tag of octomation/hello is v1.2.3'))
+  gh.releases.clear()
+  gh.sourceTags.set(SOURCE.toLowerCase(), ['nightly', 'v2.0.0-rc.1'])
+  await assert.rejects(run({ sourceTag: '' }), (err) => err instanceof RefusedError && /octomation\/hello has no stable vX\.Y\.Z tag to publish again/.test(err.message))
+  gh.sourceTags.clear()
 })
 
 test('GoReleaser’s own push of the same release is adopted: only the record is written', async () => {
@@ -183,22 +347,26 @@ test('GoReleaser’s own push of the same release is adopted: only the record is
   const pushed = gh.head().oid
   const out = await run()
   assert.equal(out.decision, 'publish')
-  assert.deepEqual([...gh.head().changed].sort(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/og.png'])
+  assert.deepEqual([...gh.head().changed].sort(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/thumb.png', 'history/hello/v1.2.3.json'])
   assert.match(gh.head().message, /^chore\(hello\): publish v1\.2\.3\n\nSource: /)
   assert.notEqual(gh.head().oid, pushed)
   assert.equal(gh.tags.get('hello--v1.2.3'), gh.head().oid, 'the tag names the publication, not the push')
 })
 
-test('GoReleaser’s push and no manifest: nothing to write, and its commit is not tagged', async () => {
-  gh.release(SOURCE, TAG, { files: {} })
-  gh.push({ 'Formula/hello.rb': FORMULA }, 'Brew formula update for hello version v1.2.3')
+test('what another commit wrote already is not tagged: it tags publications only', async () => {
+  await run()
+  const files = Object.fromEntries([...gh.head().changed].map((p) => [p, gh.head().files.get(p)]))
+  gh.commits.splice(1)
+  gh.tags.clear()
+  warnings.length = 0
+  gh.push(files, 'docs(catalog): hello by hand')
   const commits = gh.commits.length
   const out = await run()
   assert.equal(out.decision, 'unchanged')
   assert.equal(gh.commits.length, commits)
   assert.equal(gh.tags.size, 0)
   assert.equal(out['tagged-commit'], '')
-  assert.match(warnings.join('\n'), /holds hello v1\.2\.3, but no publication commit of brew-action wrote it \(.*its headline is "Brew formula update for hello version v1\.2\.3", it has no Publisher trailer of octomation\/brew-action.*\); hello--v1\.2\.3 is not created: it tags publications only/)
+  assert.match(warnings.join('\n'), /holds hello v1\.2\.3, but no publication commit of brew-action wrote it \(.*its headline is "docs\(catalog\): hello by hand", it has no Publisher trailer of octomation\/brew-action.*\); hello--v1\.2\.3 is not created: it tags publications only/)
 })
 
 test('a commit that only looks like a publication is not tagged: GitHub must verify it', async () => {
@@ -229,11 +397,16 @@ test('an existing tag must name a publication of the same package and version', 
 })
 
 test('a package of another repository, or a record of one, is refused', async () => {
-  gh.push({ 'Formula/hello.rb': FORMULA.replaceAll('octomation/hello', 'someone/hello') })
+  // an older version there: the same version with other content is refused before
+  gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replaceAll('octomation/hello', 'someone/hello') })
   await assert.rejects(run(), /Formula\/hello\.rb installs from someone\/hello, not from the releases of octomation\/hello; set the name input/)
-  gh.push({ 'Formula/hello.rb': FORMULA.replace(/url "[^"]+"/, 'url "https://example.com/hello.tar.gz"') })
+  gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replace(/url "[^"]+"/, 'url "https://example.com/hello.tar.gz"') })
   await assert.rejects(run(), /installs from elsewhere/)
-  gh.push({ 'Formula/hello.rb': null, 'catalog/hello/index.json': RECORD.replace('octomation/hello', 'someone/hello') })
+  // a record names its repository by id
+  gh.push({ 'Formula/hello.rb': null, 'catalog/hello/index.json': RECORD.replace('"repository_id": 4242', '"repository_id": 1').replaceAll('octomation/hello', 'someone/hello') })
+  await assert.rejects(run(), /catalog\/hello\/index\.json describes someone\/hello, not octomation\/hello/)
+  // a record of brew-action v0.1.0 by name
+  gh.push({ 'catalog/hello/index.json': JSON.stringify({ schema: 1, name: 'hello', repository: 'someone/hello' }) })
   await assert.rejects(run(), /catalog\/hello\/index\.json describes someone\/hello, not octomation\/hello/)
 })
 
@@ -248,102 +421,189 @@ test('a directory where the Formula goes is refused', async () => {
 })
 
 test('a Cask goes to Casks/<name>.rb with its record', async () => {
-  gh.variables.push({ name: 'PUB_HELLO_APP', value: `hello-app=${SOURCE}` })
   const out = await run({ kind: 'cask', text: CASK, name: 'hello-app', file: 'dist/homebrew/Casks/hello-app.rb' })
   assert.equal(out.decision, 'publish')
   assert.equal(gh.file('Casks/hello-app.rb'), CASK)
-  assert.match(gh.file('catalog/hello-app/index.json'), /"name": "hello-app"/)
+  const r = JSON.parse(gh.file('catalog/hello-app/index.json'))
+  assert.equal(r.project.name, 'hello-app')
+  assert.equal(r.package, 'cask')
+  assert.equal(r.service, null)
   assert.equal(gh.tags.get('hello-app--v1.2.3'), gh.head().oid)
 })
 
 test('what the package gets wrong is refused before anything is written', async () => {
-  gh.variables.push({ name: 'PUB_HELLO_WORLD', value: `hello-world=${SOURCE}` }, { name: 'PUB_HELLO_2', value: 'hello=octomation/other' })
+  gh.variables = [gate({ hello: REPOSITORY_ID, 'hello-world': REPOSITORY_ID })]
   await assert.rejects(run({ name: 'hello-world' }), /dist\/homebrew\/Formula\/hello\.rb: class Hello does not match the name hello-world/)
   await assert.rejects(run({ text: bump(FORMULA, '1.2.4') }), /version "1\.2\.4" is not the release v1\.2\.3/)
-  await assert.rejects(run({ callerRepository: 'octomation/other' }), /no published release v1\.2\.3/)
-  gh.release('octomation/other', TAG)
-  await assert.rejects(run({ callerRepository: 'octomation/other' }), /does not download from the releases of octomation\/other/)
   gh.release(SOURCE, TAG, { assets: ['checksums.txt'] })
   await assert.rejects(run(), /the release v1\.2\.3 has no asset hello_1\.2\.3_darwin-amd64\.tar\.gz/)
+  gh.repos.set('octomation/other', { ...REPO, id: 7, full_name: 'octomation/other' })
+  gh.variables = [gate({ hello: 7 })]
+  await assert.rejects(run({ callerRepository: 'octomation/other', repositoryId: '7' }), /no published release v1\.2\.3/)
+  gh.release('octomation/other', TAG)
+  await assert.rejects(run({ callerRepository: 'octomation/other', repositoryId: '7' }), /does not download from the releases of octomation\/other/)
   assert.equal(gh.commits.length, 1)
 })
 
-test('a prerelease is refused, by its tag or on GitHub; a draft or no release too', async () => {
-  await assert.rejects(run({ sourceTag: 'v1.2.3-rc.1' }), (err) => err instanceof RefusedError && /v1\.2\.3-rc\.1 is a prerelease: the tap takes stable releases only/.test(err.message))
+test('a prerelease tag is skipped, nothing read; a prerelease on GitHub, a draft or no release is refused', async () => {
+  const skip = await run({ sourceTag: 'v1.2.3-rc.1' })
+  assert.equal(skip.decision, 'skip')
+  assert.equal(skip.changed, false)
+  assert.equal(skip['catalog-tag'], '')
+  assert.equal(skip['catalog-commit'], '')
+  assert.ok(logs.includes('notice: v1.2.3-rc.1 is a prerelease: the tap publishes stable releases only; nothing to do'))
+  assert.equal(gh.requests.length, 0, 'nothing is read')
   gh.release(SOURCE, TAG, { prerelease: true })
   await assert.rejects(run(), /GitHub marks the release as a prerelease/)
   gh.release(SOURCE, TAG, { draft: true })
-  await assert.rejects(run(), /no published release v1\.2\.3; run the brew job after GoReleaser/)
+  await assert.rejects(run(), /no published release v1\.2\.3; run the brew job after the release is published/)
   gh.releases.clear()
   await assert.rejects(run(), /no published release/)
   assert.equal(gh.commits.length, 1)
 })
 
 test('usage errors', async () => {
-  await assert.rejects(run({ sourceTag: '1.2.3' }), (err) => err instanceof UsageError && /release tags look like vX\.Y\.Z/.test(err.message))
-  await assert.rejects(run({ name: 'Hello' }), UsageError)
-  await assert.rejects(run({ callerRepository: 'nope' }), /the caller repository nope is not owner\/name/)
-  await assert.rejects(run({ catalog: 'nope' }), /catalog-repository nope is not owner\/name/)
-  await assert.rejects(run({ kind: 'bottle' }), /kind must be formula or cask/)
+  const usage = (o, message) => assert.rejects(run(o), (err) => err instanceof UsageError && message.test(err.message), message.source)
+  await usage({ sourceTag: '1.2.3' }, /release tags look like vX\.Y\.Z/)
+  await usage({ name: 'Hello' }, /kebab-case/)
+  await usage({ name: 'a/b' }, /kebab-case/)
+  await usage({ callerRepository: 'nope' }, /the caller repository nope is not owner\/name/)
+  await usage({ catalog: 'nope' }, /catalog-repository nope is not owner\/name/)
+  await usage({ catalog: '' }, /catalog-repository \(none\) is not owner\/name: name the tap, e\.g\. octolab\/homebrew-tap/)
+  await usage({ kind: 'bottle' }, /kind must be formula or cask/)
+  await usage({ serviceUrl: 'https://hello.example.com/' }, /service-url https:\/\/hello\.example\.com\/ is not http:\/\/<name>\.localhost:<port>\//)
+  await usage({ publisher: '' }, /the publisher is not known/)
+  assert.equal(gh.commits.length, 1, 'nothing is written')
 })
 
-test('no manifest: the Formula alone, with a warning', async () => {
-  gh.release(SOURCE, TAG, { files: {} })
-  const out = await run()
-  assert.equal(out.decision, 'publish')
-  assert.deepEqual([...gh.head().changed], ['Formula/hello.rb'])
-  assert.match(warnings.join('\n'), /octomation\/hello v1\.2\.3 has no \.github\/card\.json: the package is published without a catalog record/)
+test('a service input the package can’t take is refused: it does not apply', async () => {
+  const refused = (o, message) => assert.rejects(run(o), (err) => err instanceof RefusedError && message.test(err.message), message.source)
+  await refused({ serviceOpen: 'hello open' }, /service-open: the Formula has no service block; the input does not apply/)
+  await refused({ serviceUrl: 'http://hello.localhost:8080/' }, /service-url: the Formula has no service block/)
+  await refused({ kind: 'cask', text: CASK, name: 'hello-app', serviceUrl: 'http://hello.localhost:8080/' }, /service-url: a Cask runs no service/)
+  // the package file may be the tap's (a run by hand): it is read first, nothing is written
+  assert.equal(gh.commits.length, 1, 'nothing is written')
 })
 
-test('an invalid manifest: the Formula alone, a record already there stays', async () => {
-  await run()
-  const record = gh.file('catalog/hello/index.json')
-  gh.release(SOURCE, 'v1.2.4', {
-    assets: ASSETS_124,
-    files: { '.github/card.json': JSON.stringify({ ...JSON.parse(text('card/card.json')), colour: 'red' }) },
-  })
-  const out = await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
-  assert.equal(out.decision, 'publish')
-  assert.deepEqual([...gh.head().changed], ['Formula/hello.rb'])
-  assert.equal(gh.file('catalog/hello/index.json'), record)
-  assert.match(warnings.join('\n'), /colour is not a field.*the catalog record is not written/)
-  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124, files: { '.github/card.json': '{' } })
+test('the core comes from the repository, the release and the files at the tag', async () => {
+  const core = async (repo, release = {}) => {
+    gh.repos.set(SOURCE.toLowerCase(), { ...REPO, ...repo })
+    gh.release(SOURCE, TAG, release)
+    gh.commits.splice(1)
+    gh.tags.clear()
+    warnings.length = 0
+    await run()
+    return record()
+  }
+  let r = await core({ description: '  👋   Prints\n its version.  ' })
+  assert.deepEqual([r.project.emoji, r.project.about, r.project.url], ['👋', 'Prints its version.', 'https://hello.example.com/'])
+  assert.deepEqual([r.project.title, r.project.description], ['Hello', 'Prints its version, and nothing else.'])
+  assert.deepEqual([r.project.kind, r.project.theme, r.project.family, r.project.status, r.project.license], ['cli', 'dev-workflow', 'octolab', 'active', 'MIT'])
+  assert.deepEqual([r.slogan, r.published_at, r.links.release], ['Says hello', '2026-01-02T03:04:05Z', 'https://github.com/octomation/hello/releases/tag/v1.2.3'])
+  assert.deepEqual(warnings, [])
+  // what the project gets wrong is a null and a warning, never a refusal
+  r = await core({ description: 'Prints its version.', homepage: 'http://hello.example.com/', topics: ['kind--cli', 'kind--app', 'status--archived'] }, { name: 'Hello 1.2.3' })
+  assert.deepEqual([r.project.emoji, r.project.url, r.project.kind, r.project.theme, r.project.status, r.slogan], [null, null, null, null, null, null])
+  for (const field of ['project.emoji', 'project.url', 'project.kind', 'project.theme', 'project.status', 'slogan']) assert.match(warnings.join('\n'), new RegExp(`hello: ${field.replace('.', '\\.')}: `))
+  assert.match(warnings.join('\n'), /project\.kind: form error/)
+  r = await core({ description: null, homepage: null })
+  assert.deepEqual([r.project.emoji, r.project.about], [null, null])
+  assert.match(warnings.join('\n'), /project\.about: warning, the repository has no description/)
+})
+
+test('a fork names its upstream; the service comes from the service block, the caveats and the inputs', async () => {
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, fork: true, parent: { full_name: 'upstream/hello' }, topics: ['kind--service'] })
+  const service = FORMULA.replace(/\nend\n$/, '\n\n  def caveats\n    <<~EOS\n      Then open http://hello.localhost:17999/ in the browser.\n    EOS\n  end\n\n  service do\n    run [opt_bin/"hello"]\n  end\nend\n')
+  await run({ text: service })
+  let r = record()
+  assert.equal(r.project.upstream, 'upstream/hello')
+  assert.equal(r.project.fork, true)
+  assert.deepEqual(r.service, { url: 'http://hello.localhost:17999/', open: null })
+  await run({ text: service, serviceUrl: 'http://hello.localhost:8080/', serviceOpen: 'hello service open' })
+  r = record()
+  assert.deepEqual(r.service, { url: 'http://hello.localhost:8080/', open: 'hello service open' })
+  // the declared kind against the package: a warning, the declared value stays
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, topics: ['kind--cli'] })
   warnings.length = 0
-  await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
-  assert.match(warnings.join('\n'), /card\.json is not JSON/)
+  await run({ text: service })
+  assert.equal(record().project.kind, 'cli')
+  assert.match(warnings.join('\n'), /the Formula runs a service \(service do\), but the topics declare kind--cli; the record keeps the declared kind/)
+  // the license of the Formula against the repository's, on a tap without
+  // the Formula: the same version with other content would be refused
+  gh.commits.splice(1)
+  gh.tags.clear()
+  warnings.length = 0
+  await run({ text: service.replace('  homepage', '  license "Apache-2.0"\n  homepage') })
+  assert.match(warnings.join('\n'), /the Formula's license Apache-2\.0 is not the repository's MIT/)
 })
 
-test('an icon or a preview that fails its check is left out; the record says so', async () => {
-  gh.release(SOURCE, TAG, { files: { ...Object.fromEntries(Object.entries({ '.github/card.json': read('card/card.json') })), 'docs/public/icon.svg': '<svg onload="x()"></svg>' } })
+test('a picture or an icon that is missing or fails its check is left out, and an old one goes with it', async () => {
+  await run()
+  assert.equal(record().thumb, 'thumb.png')
+  assert.equal(record().icon, 'icon.svg')
+  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124, files: { 'docs/public/thumb.png': read('dist/checksums.txt'), 'docs/public/icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>' } })
+  await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
+  assert.equal(record().thumb, null)
+  assert.equal(record().icon, null)
+  assert.equal(gh.file('catalog/hello/thumb.png'), null)
+  assert.equal(gh.file('catalog/hello/icon.svg'), null)
+  assert.ok(gh.head().changed.has('catalog/hello/thumb.png') && gh.head().changed.has('catalog/hello/icon.svg'), 'removed in the same commit')
+  assert.match(warnings.join('\n'), /hello: thumb: form error/)
+  assert.match(warnings.join('\n'), /hello: icon: form error/)
+  warnings.length = 0
+  gh.release(SOURCE, 'v1.2.5', { assets: ASSETS_124.map((a) => a.replace('1.2.4', '1.2.5')), files: {} })
+  await run({ sourceTag: 'v1.2.5', text: bump(FORMULA, '1.2.5') })
+  assert.match(warnings.join('\n'), /hello: thumb: warning, no docs\/public\/thumb\.png/)
+  assert.match(warnings.join('\n'), /hello: project\.title: warning, no README\.md/)
+})
+
+test('the files are read at the released commit, and the picture checked for its size', async () => {
+  const wide = Buffer.from(THUMB)
+  wide.writeUInt32BE(1733, 16)
+  gh.release(SOURCE, TAG, { files: { 'docs/public/thumb.png': wide } })
+  await run()
+  assert.equal(record().thumb, null)
+  assert.match(warnings.join('\n'), /thumb: form error/)
+  for (const path of ['README.md', 'docs/public/thumb.png', 'docs/public/icon.svg']) {
+    assert.ok(gh.requests.some((r) => r.url.startsWith(`/repos/${SOURCE}/contents/${path}?ref=${SHA}`)), path)
+  }
+})
+
+test('a record of brew-action v0.1.0 is replaced, and its icon and preview go', async () => {
+  gh.push({
+    'Formula/hello.rb': FORMULA,
+    'catalog/hello/index.json': JSON.stringify({ schema: 1, name: 'hello', repository: SOURCE, icon: 'icon.svg', og: 'og.png', publisher: 'octomation/brew-action@v0.1.0' }),
+    'catalog/hello/icon.svg': '<svg/>',
+    'catalog/hello/og.png': THUMB,
+  }, `chore(hello): publish v1.2.3\n\nSource: ${SOURCE}@${SHA}\nPublisher: octomation/brew-action@v0.1.0`)
   const out = await run()
   assert.equal(out.decision, 'publish')
-  const record = JSON.parse(gh.file('catalog/hello/index.json'))
-  assert.equal(record.icon, null)
-  assert.equal(record.og, null)
-  assert.equal(gh.file('catalog/hello/icon.svg'), null)
-  assert.match(warnings.join('\n'), /icon: no event handler attributes; catalog\/hello\/icon\.svg is left out/)
-  assert.match(warnings.join('\n'), /og: docs\/public\/og\.png is not a file at v1\.2\.3; catalog\/hello\/og\.png is left out/)
+  assert.deepEqual([...gh.head().changed].sort(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/og.png', 'catalog/hello/thumb.png', 'history/hello/v1.2.3.json'])
+  assert.equal(gh.file('catalog/hello/index.json'), RECORD)
+  assert.equal(gh.file('catalog/hello/icon.svg'), ICON, 'the icon of the tag replaces the old one')
+  assert.equal(gh.file('catalog/hello/og.png'), null)
+  // anything else next to the record goes too
+  gh.push({ 'catalog/hello/notes.md': 'x' }, 'by hand')
+  assert.equal((await run()).decision, 'publish')
+  assert.equal(gh.file('catalog/hello/notes.md'), null)
 })
 
-test('a record without its icon takes the old icon away in the same commit', async () => {
-  await run()
-  const card = JSON.parse(text('card/card.json'))
-  delete card.icon
-  gh.release(SOURCE, 'v1.2.4', {
-    assets: ASSETS_124,
-    files: { '.github/card.json': JSON.stringify(card), 'docs/public/og.png': read('card/og.png') },
-  })
-  await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
-  assert.deepEqual([...gh.head().changed].sort(), ['Formula/hello.rb', 'catalog/hello/icon.svg', 'catalog/hello/index.json'], 'og.png is unchanged')
-  assert.equal(gh.file('catalog/hello/icon.svg'), null)
-  assert.equal(JSON.parse(gh.file('catalog/hello/index.json')).icon, null)
+test('a record the schema refuses stops the run before anything is written', async () => {
+  let vetted = null
+  const vet = (cue, bytes, definition) => {
+    vetted = { cue, bytes, definition }
+    return ['project.about: invalid value']
+  }
+  await assert.rejects(run({}, { cue: 'cue', vet }), (err) => err instanceof RefusedError && /the record of hello does not pass schema\/brew\.cue:\nproject\.about: invalid value/.test(err.message))
+  assert.deepEqual(vetted, { cue: 'cue', bytes: RECORD, definition: '#Record' })
+  assert.equal(gh.commits.length, 1)
 })
 
 test('a file above the content limit of the contents API is read as a blob', async () => {
   gh.contentLimit = 100
   await run()
   assert.ok(gh.requests.some((r) => /\/git\/blobs\//.test(r.url)))
-  assert.deepEqual(gh.head().files.get('catalog/hello/og.png'), read('card/og.png'))
+  assert.deepEqual(gh.head().files.get('catalog/hello/thumb.png'), THUMB)
   assert.equal((await run()).decision, 'unchanged')
 })
 
@@ -356,7 +616,8 @@ test('a dry run decides and logs the diff, and writes nothing', async () => {
   assert.equal(gh.commits.length, 1)
   assert.equal(gh.tags.size, 0)
   assert.ok(logs.some((l) => l.startsWith('Formula/hello.rb:\n+ # typed: false')))
-  assert.ok(logs.some((l) => l.startsWith('catalog/hello/og.png: added, ')))
+  assert.ok(logs.some((l) => l.startsWith('catalog/hello/index.json:\n+ {')))
+  assert.ok(logs.some((l) => l.startsWith('catalog/hello/thumb.png: added, ')))
   assert.ok(logs.includes('decision: publish (dry run, nothing written)'))
   await run()
   gh.tags.clear()
@@ -394,4 +655,63 @@ test('a tag another run created meanwhile is kept when it names a publication of
 test('diff shows the lines that change', () => {
   assert.equal(diff('a\nb\n', 'a\nc\n'), '  a\n+ c\n- b\n  ')
   assert.equal(diff('', 'x'), '+ x')
+})
+
+// edge cases: what a concurrent run wrote meanwhile counts
+test('a run that published the version meanwhile: other bytes are refused, its listed_at stays', async () => {
+  gh.moveBeforeCommit = 1
+  gh.concurrentFiles = { 'Formula/hello.rb': FORMULA + '# another build\n' }
+  await assert.rejects(run(), /holds Formula\/hello\.rb of v1\.2\.3 with other content/)
+  gh.commits.splice(1)
+  gh.moveBeforeCommit = 1
+  const first = { schema: 1, repository_id: REPOSITORY_ID, tag: TAG, sha: SHA, published_at: '2026-01-02T03:04:05Z', listed_at: '2020-01-01T00:00:00Z', slogan: 'Says hello', links: { release: `https://github.com/${SOURCE}/releases/tag/${TAG}` }, profile: 'published', publisher: PUBLISHER, package: 'formula' }
+  gh.concurrentFiles = { 'history/hello/v1.2.3.json': JSON.stringify(first) }
+  const out = await run()
+  assert.equal(out.decision, 'publish')
+  assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).listed_at, '2020-01-01T00:00:00Z')
+  gh.commits.splice(1)
+  gh.tags.clear()
+  gh.moveBeforeCommit = 1
+  gh.concurrentFiles = { 'history/hello/v1.2.3.json': JSON.stringify({ ...first, sha: 'f'.repeat(40) }) }
+  await assert.rejects(run(), /a version never changes its commit/)
+})
+
+test('a renamed repository publishes again by hand: the tap\'s file names its former name', async () => {
+  await run()
+  const renamed = 'octomation/hi'
+  gh.repos.set(renamed, { ...REPO, full_name: renamed })
+  gh.release(renamed, TAG)
+  const out = await run({ callerRepository: renamed, sourceTag: TAG, text: null })
+  assert.notEqual(out.decision, undefined)
+  assert.equal(record().repository, renamed)
+  assert.equal(gh.file('Formula/hello.rb'), FORMULA, 'the package stays byte for byte')
+  // and again: the tag of the first publication names the former name
+  const again = await run({ callerRepository: renamed, sourceTag: TAG, text: null })
+  assert.equal(again.decision, 'unchanged')
+})
+
+test('a tag older than the tap\'s without a record of schema 2 is refused: the current version goes first', async () => {
+  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
+  await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
+  gh.push({ 'catalog/hello/index.json': null, 'catalog/hello/thumb.png': null, 'catalog/hello/icon.svg': null, 'history/hello/v1.2.4.json': null })
+  await assert.rejects(run(), /has no record of schema 2 for hello; publish its current version first/)
+})
+
+// edge cases: the sha of a record without a file of its version
+test('a record of the tag names its commit: another one is refused, even without the file of the version', async () => {
+  await run()
+  gh.push({ 'history/hello/v1.2.3.json': null })
+  gh.release(SOURCE, TAG, { sha: 'e'.repeat(40) })
+  await assert.rejects(run(), /names c0ffee0+1 for v1\.2\.3, but it points at e{40}; a version never changes its commit/)
+})
+
+test('an older tag that is the tag of a record behind its package: the file follows the record', async () => {
+  await run()
+  // the package moved on without a publication (an old pin): the record stays at v1.2.3
+  gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.4') })
+  gh.release(SOURCE, TAG, { name: `${TAG} — Another slogan.` })
+  const out = await run()
+  assert.equal(out.decision, 'unchanged')
+  const v = JSON.parse(gh.file('history/hello/v1.2.3.json'))
+  assert.equal(v.slogan, record().slogan)
 })

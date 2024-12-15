@@ -1,32 +1,66 @@
-// The check command: checks a Formula or a Cask as the action would before
-// publishing it, and prints the catalog record of a manifest, without
-// writing anything. bin/brew-action.mjs runs it.
+// The check command for maintainers, bin/brew-action.mjs: the check of the
+// action (CONTRACT.md 4) on the working copy, or, with --release, the
+// package file against a published release (docs/content/formula.md). It
+// writes nothing.
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { basename, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { canonical, checkManifest, checkPng, checkRecord, checkSvg, recordFor } from './hub-kit.mjs'
-import { client } from './github.mjs'
+import { check } from './check.mjs'
+import { describe } from './describe.mjs'
+import { hubLinks, link } from './link.mjs'
+import { publisherOf } from './record.mjs'
+import { clientsFromEnv } from './offline.mjs'
 import { checkName, checkPackage, KINDS, packagePath, packageVersion, parseVersion, readPackage, RefusedError, REPOSITORY, UsageError } from './package.mjs'
-import { HUB, sourceRelease } from './publish.mjs'
+import { sourceRelease } from './publish.mjs'
+import { asciiJSON } from './record.mjs'
 
-const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+export const USAGE = `usage: brew-action check [--name NAME] [--formula FILE | --cask FILE]
+                         [--repository OWNER/NAME] [--catalog OWNER/NAME]
+                         [--service-url URL] [--service-open CMD] [--dir DIR]
+       brew-action check --release (--formula FILE | --cask FILE) [--name NAME]
+                         [--tag TAG] [--repository OWNER/NAME]
+       brew-action link (--formula FILE | --cask FILE) [--name NAME] --tag TAG
+                         [--repository OWNER/NAME] [--catalog OWNER/NAME]
+                         [--service-url URL] [--dir DIR]
+       brew-action link --hub DIR [--catalog OWNER/NAME]
+       brew-action describe --hub DIR [--catalog OWNER/NAME] [--name NAME]
+                         [--links CHANNEL=FILE]... [--dry-run]
 
-export const USAGE = `usage: brew-action check (--formula FILE | --cask FILE) [--name NAME] [--tag TAG]
-                         [--repository OWNER/NAME] [--release] [--card FILE]
+check prints the record the tap's catalog would get before the release:
+repository_id, repository, project.*, thumb, icon, package
+and service, from the repository's metadata and topics on GitHub and
+README.md and docs/public/ of the working copy (--dir, the current
+directory by default); then the refusals and the warnings. The package and
+the service come from --formula or --cask (a snapshot build's file), else
+from the tap's file of the name (--catalog, octolab/homebrew-tap by
+default). --name defaults to the file name; --repository to
+GITHUB_REPOSITORY, then to the origin remote. GITHUB_TOKEN reads the API.
+Exit 1 on a refusal.
 
-Checks a Formula or a Cask as the action does before it publishes one: the
-class or the cask token against the name, the version against the tag, and
-every download against the releases of the repository. --name defaults to
-the file name; --tag to GITHUB_REF_NAME, then to the version of the file;
---repository to GITHUB_REPOSITORY, then to the origin remote. --release
-reads the published release with GITHUB_TOKEN, if set, and checks that
-every download is one of its assets and its sha256 that file's checksum.
---card checks a manifest, such as .github/card.json, with its icon and
-preview relative to the current directory, and prints the catalog record
-the action would write.`
+check --release checks the package file as publish does: the class or the
+cask token against the name, the version against the tag (--tag,
+GITHUB_REF_NAME, then the version of the file) and every download against
+the published release of the repository, its assets and checksums.
+
+link prints the link other hubs keep about the package (CONTRACT.md 4):
+its card in the tap's catalog, the brew command, the name, whether it runs
+a service and its address, from the inputs and .goreleaser.yml of DIR (the
+working copy at the tag). The file of --formula or --cask is not read: its
+path gives the kind and the name. No link (a prerelease, a private
+repository): nothing on stdout, the reason on stderr, exit 0.
+
+link --hub prints the links of every package of a working copy of the tap,
+from its records: { "<repository_id>": { repository, url, install, … } }.
+
+describe fills a working copy of the tap once (CONTRACT.md 4): a derived
+record for every package without a published one, with the neighbours of
+the link files of --links (install=FILE, skills=FILE, vanity=FILE: their
+link --hub), and a derived file history/<name>/<tag>.json for every version
+the tap's git history holds. It reads GitHub (GET only, GITHUB_TOKEN) and
+writes into DIR, nothing else: commit the result as a change of the tap.`
 
 // originRepository reads owner/name from the origin remote of a checkout.
 export function originRepository(cwd) {
@@ -38,18 +72,18 @@ export function originRepository(cwd) {
   }
 }
 
-// checkCommand returns { summary, record } or throws: a UsageError for
-// what the caller got wrong, a RefusedError for what the file got wrong.
-export async function checkCommand(opts, deps = {}) {
+// releaseCommand checks a package file against its release: the summary,
+// or throws.
+export async function releaseCommand(opts, deps = {}) {
   const env = deps.env || process.env
-  const cwd = opts.cwd || process.cwd()
+  const cwd = opts.dir || process.cwd()
   const given = ['formula', 'cask'].filter((k) => opts[k])
   if (given.length !== 1) throw new UsageError(given.length ? '--formula and --cask exclude each other' : 'one of --formula or --cask is required')
   const kind = given[0]
   const file = opts[kind]
   let text
   try {
-    text = readFileSync(file, 'utf8')
+    text = readFileSync(resolve(cwd, file), 'utf8')
   } catch (err) {
     throw new UsageError(`--${kind} ${file}: ${err.code === 'ENOENT' ? 'no such file' : err.message}`)
   }
@@ -59,52 +93,26 @@ export async function checkCommand(opts, deps = {}) {
   const ownVersion = packageVersion(text)
   const tag = opts.tag || env.GITHUB_REF_NAME || (ownVersion ? `v${ownVersion}` : '')
   if (!parseVersion(tag)) throw new UsageError(`--tag ${tag || '(none)'}: release tags look like vX.Y.Z`)
-  let release = {}
-  if (opts.release) release = await sourceRelease(deps.sourceClient || client(env.GITHUB_TOKEN), repository, tag)
+  const src = deps.sourceClient || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN }).source
+  const release = await sourceRelease(src, repository, tag)
   const errors = checkPackage(text, { kind, name, tag, repository, assets: release.assets, checksums: release.checksums })
   if (errors.length) throw new RefusedError(`${file}: ${errors.join('; ')}`)
   const downloads = readPackage(text).urls.length
-  const against = release.checksums ? ', every one an asset of the release with its checksum' : release.assets ? ', every one an asset of the release' : ''
-  const summary = `${packagePath(kind, name)}: ${KINDS[kind].label} ${name} ${tag}, ${downloads} download(s) from ${repository}${against}`
-
-  let record = null
-  if (opts.card) {
-    let manifest
-    try {
-      manifest = JSON.parse(readFileSync(opts.card, 'utf8'))
-    } catch (err) {
-      throw new UsageError(`--card ${opts.card}: ${err.code === 'ENOENT' ? 'no such file' : err.message}`)
-    }
-    const problems = checkManifest(manifest)
-    const read = (p) => (existsSync(join(cwd, p)) ? readFileSync(join(cwd, p)) : null)
-    const has = (key, check) => {
-      if (manifest[key] == null) return false
-      const bytes = read(manifest[key])
-      const found = bytes ? check(bytes) : [`${key}: ${manifest[key]} is not a file`]
-      problems.push(...found)
-      return !found.length
-    }
-    const icon = has('icon', (b) => checkSvg(b.toString('utf8')))
-    const og = has('og', (b) => checkPng(b))
-    if (problems.length) throw new RefusedError(`${opts.card}: ${problems.join('; ')}`)
-    const value = recordFor({ manifest, hub: HUB, name, repository, publisher: `octomation/brew-action@v${VERSION}`, icon, og })
-    const invalid = checkRecord(value, { hub: HUB })
-    if (invalid.length) throw new RefusedError(`${opts.card}: ${invalid.join('; ')}`)
-    record = canonical(value)
-  }
-  return { summary, record }
+  const against = release.checksums ? ', every one an asset of the release with its checksum' : ', every one an asset of the release'
+  return `${packagePath(kind, name)}: ${KINDS[kind].label} ${name} ${tag}, ${downloads} download(s) from ${repository}${against}`
 }
 
 // cli runs bin/brew-action.mjs: exit 0 done, 1 refused, 2 usage.
 export async function cli(argv, io = {}) {
   const out = io.stdout || process.stdout
   const err = io.stderr || process.stderr
+  const env = io.env || process.env
   const [command, ...rest] = argv
   if (!command || command === '-h' || command === '--help' || command === 'help') {
     out.write(`${USAGE}\n`)
     return command ? 0 : 2
   }
-  if (command !== 'check') {
+  if (!['check', 'link', 'describe'].includes(command)) {
     err.write(`unknown command ${command}\n${USAGE}\n`)
     return 2
   }
@@ -118,8 +126,14 @@ export async function cli(argv, io = {}) {
         name: { type: 'string' },
         tag: { type: 'string' },
         repository: { type: 'string' },
+        catalog: { type: 'string' },
         release: { type: 'boolean' },
-        card: { type: 'string' },
+        hub: { type: 'string' },
+        links: { type: 'string', multiple: true },
+        'dry-run': { type: 'boolean' },
+        'service-url': { type: 'string' },
+        'service-open': { type: 'string' },
+        dir: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
       },
       strict: true,
@@ -133,12 +147,94 @@ export async function cli(argv, io = {}) {
     return 0
   }
   try {
-    const { summary, record } = await checkCommand(values, io.deps)
-    err.write(`${summary}\n`)
-    if (record) out.write(record)
-    return 0
+    if (command === 'link') return await linkCommand(values, { out, err, env, deps: io.deps })
+    if (command === 'describe') return await describeCommand(values, { out, err, env, deps: io.deps })
+    for (const k of ['links', 'dry-run']) if (values[k] !== undefined) throw new UsageError(`--${k}: only with describe`)
+    if (values.hub !== undefined) throw new UsageError('--hub: only with link')
+    if (values.release) {
+      const loose = ['catalog', 'service-url', 'service-open'].filter((k) => values[k] !== undefined)
+      if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with --release`)
+      err.write(`${await releaseCommand(values, { ...io.deps, env })}\n`)
+      return 0
+    }
+    if (values.tag !== undefined) throw new UsageError('--tag: only with --release; check runs before the tag')
+    const cwd = resolve(values.dir || process.cwd())
+    const catalog = values.catalog || 'octolab/homebrew-tap'
+    const clients = io.deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, token: env.GITHUB_TOKEN, catalog })
+    const result = await check(
+      {
+        cwd,
+        repository: values.repository || env.GITHUB_REPOSITORY || originRepository(cwd),
+        catalog,
+        name: values.name,
+        formula: values.formula && resolve(cwd, values.formula),
+        cask: values.cask && resolve(cwd, values.cask),
+        serviceUrl: values['service-url'],
+        serviceOpen: values['service-open'],
+      },
+      { sourceClient: clients.source, catalogClient: clients.tap },
+    )
+    out.write(asciiJSON(result.preview))
+    for (const n of result.notes ?? []) err.write(`note: ${n}\n`)
+    for (const w of result.warnings) err.write(`warning: ${w}\n`)
+    for (const r of result.refusals) err.write(`refused: ${r}\n`)
+    err.write(`${result.refusals.length ? 'refused' : 'passed'}: ${result.refusals.length} refusal(s), ${result.warnings.length} warning(s)\n`)
+    return result.refusals.length ? 1 : 0
   } catch (e) {
     err.write(`${e.message}\n`)
     return e instanceof UsageError ? 2 : 1
   }
+}
+
+// linkCommand runs link and link --hub.
+async function linkCommand(values, { out, err, env, deps }) {
+  const catalog = values.catalog || 'octolab/homebrew-tap'
+  if (values.release) throw new UsageError('--release: not with link')
+  if (values.hub !== undefined) {
+    const loose = ['formula', 'cask', 'name', 'tag', 'repository', 'service-url', 'service-open', 'dir'].filter((k) => values[k] !== undefined)
+    if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with --hub`)
+    const { links, notes } = hubLinks(resolve(values.hub), { catalog })
+    for (const n of notes) err.write(`${n}\n`)
+    out.write(asciiJSON(links))
+    err.write(`${Object.keys(links).length} link(s)\n`)
+    return 0
+  }
+  if (values['service-open'] !== undefined) throw new UsageError('--service-open: not with link')
+  const given = ['formula', 'cask'].filter((k) => values[k])
+  if (given.length !== 1) throw new UsageError(given.length ? '--formula and --cask exclude each other' : 'one of --formula or --cask is required')
+  const cwd = resolve(values.dir || process.cwd())
+  const clients = deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, catalog })
+  const answer = await link(
+    {
+      catalog,
+      repository: values.repository || env.GITHUB_REPOSITORY || originRepository(cwd),
+      kind: given[0],
+      name: values.name || basename(values[given[0]], '.rb'),
+      tag: values.tag,
+      serviceUrl: values['service-url'],
+      cwd,
+    },
+    { sourceClient: clients.source },
+  )
+  if (answer.note) err.write(`${answer.note}\n`)
+  if (answer.link) out.write(`${JSON.stringify(answer.link)}\n`)
+  else err.write(`no link: ${answer.reason}\n`)
+  return 0
+}
+
+// describeCommand runs describe on a working copy of the tap.
+async function describeCommand(values, { out, err, env, deps }) {
+  if (values.hub === undefined) throw new UsageError('describe needs --hub DIR, a working copy of the tap')
+  const loose = ['formula', 'cask', 'tag', 'repository', 'service-url', 'service-open', 'dir', 'release'].filter((k) => values[k] !== undefined)
+  if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with describe`)
+  const catalog = values.catalog || 'octolab/homebrew-tap'
+  const clients = deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, catalog })
+  const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+  const result = await describe(
+    { dir: resolve(values.hub), catalog, only: values.name, links: values.links ?? [], dryRun: values['dry-run'] === true, publisher: publisherOf(version) },
+    { sourceClient: clients.source, log: (m) => err.write(`${m}\n`), warning: (m) => err.write(`warning: ${m}\n`) },
+  )
+  for (const p of result.written) out.write(`${p}\n`)
+  for (const p of result.deleted) out.write(`deleted ${p}\n`)
+  return result.results.some((r) => r.action === 'untouched') ? 1 : 0
 }

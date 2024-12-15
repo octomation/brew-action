@@ -1,14 +1,23 @@
 #!/usr/bin/env node
-// The action's entry point: maps the inputs from action.yml to a
-// publication, writes the outputs and the step summary. Exit codes: 0
-// success or nothing to do, 1 refused or an API failure, 2 usage.
+// The action's entry point: maps the inputs from action.yml to one of the
+// commands check, publish and describe, writes the outputs and the step
+// summary. Exit codes: 0 success or nothing to do, 1 refused or an API
+// failure, 2 usage. The API clients are GitHub's, or their local stand-ins
+// when BREW_ACTION_SNAPSHOTS or BREW_ACTION_TAP_DIR are set (offline.mjs).
 
-import { appendFileSync, readFileSync, realpathSync } from 'node:fs'
-import { basename, isAbsolute, resolve } from 'node:path'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { CATALOG, publish } from './publish.mjs'
-import { UsageError } from './package.mjs'
+import { check } from './check.mjs'
+import { link } from './link.mjs'
+import { escape } from './log.mjs'
+import { clientsFromEnv } from './offline.mjs'
+import { RefusedError, UsageError } from './package.mjs'
+import { publish } from './publish.mjs'
+import { asciiJSON, publisherOf } from './record.mjs'
+
+export { escape }
 
 // VERSION is the action's own release: the Publisher of what it writes,
 // whatever ref or commit a workflow pins it by.
@@ -17,26 +26,36 @@ export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import
 // input reads an action input the way @actions/core does.
 const input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, '_').toUpperCase()}`] || '').trim()
 
-// escape keeps a message on one workflow command line.
-export const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
-
-const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'version']
+const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'version', 'skipped', 'warnings', 'link']
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
-  const lines = OUTPUTS.filter((k) => out[k] !== undefined).map((k) => `${k}=${String(out[k]).replace(/[\r\n]/g, ' ')}\n`)
+  const lines = []
+  for (const k of OUTPUTS.filter((x) => out[x] !== undefined)) {
+    const v = Array.isArray(out[k]) ? out[k].join('\n') : String(out[k])
+    if (v.includes('\n')) {
+      const eof = `EOF_${Math.random().toString(36).slice(2)}`
+      lines.push(`${k}<<${eof}\n${v}\n${eof}\n`)
+    } else lines.push(`${k}=${v}\n`)
+  }
   appendFileSync(env.GITHUB_OUTPUT, lines.join(''))
 }
 
-function writeSummary(out, env, catalog, dryRun) {
+const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
+
+function writeSummary(command, out, env, catalog, dryRun) {
   if (!env.GITHUB_STEP_SUMMARY) return
-  const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
-  const rows = [
-    '| Package | Release | Decision | Tag | Install |',
-    '|:--|:--|:--|:--|:--|',
-    `| ${cell(out.path)} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out['catalog-tag'])} | ${cell(out.install)} |`,
-  ]
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `### ${cell(catalog)}\n\n${rows.join('\n')}\n`)
+  let rows
+  if (command === 'publish') {
+    rows = [
+      '| Package | Release | Decision | Tag | Install |',
+      '|:--|:--|:--|:--|:--|',
+      `| ${cell(out.path)} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out['catalog-tag'])} | ${cell(out.install)} |`,
+    ]
+  } else {
+    rows = ['| Package | Refusals | Warnings |', '|:--|:--|:--|', `| ${cell(out.name)} | ${out.refusals.length} | ${out.warnings.length} |`]
+  }
+  appendFileSync(env.GITHUB_STEP_SUMMARY, `### ${cell(catalog)} · ${command}\n\n${rows.join('\n')}\n`)
 }
 
 const boolean = (name, env) => {
@@ -58,42 +77,135 @@ function packageFile(env, at) {
   try {
     text = readFileSync(at(file), 'utf8')
   } catch (err) {
-    throw new UsageError(`${kind} ${file}: ${err.code === 'ENOENT' ? 'no such file; download the artifact of the release job first' : err.message}`)
+    // a run by hand has no artifact of the release run: publish takes the
+    // tap's file of the same version
+    if (err.code === 'ENOENT') return { kind, file, text: null }
+    throw new UsageError(`${kind} ${file}: ${err.message}`)
   }
   return { kind, file, text }
+}
+
+const COMMANDS = ['check', 'publish', 'link']
+// the inputs a command does not take: given, they are a usage error
+const FOREIGN = {
+  check: ['tag', 'gate', 'dry-run', 'links', 'link-file'],
+  publish: ['gate', 'link-file'],
+  link: ['gate', 'dry-run', 'links', 'service-open'],
+}
+
+// printCheck prints the preliminary view, the refusals and the warnings.
+export function printCheck(out, log, warn) {
+  log(`the record the catalog would get, before the release:\n${asciiJSON(out.preview).trimEnd()}`)
+  for (const n of out.notes ?? []) log(`${out.name}: ${n}`)
+  for (const w of out.warnings) warn(`${out.name}: ${w}`)
+  for (const r of out.refusals) log(`::error::${escape(`${out.name}: ${r}`)}`)
 }
 
 export async function main(env = process.env, deps = {}) {
   const workspace = env.GITHUB_WORKSPACE || process.cwd()
   const at = (p) => (isAbsolute(p) ? p : resolve(workspace, p))
-  const publisher = `${env.GITHUB_ACTION_REPOSITORY || 'octomation/brew-action'}@v${VERSION}`
+  const log = deps.log || console.log
+  // the Publisher is this package and its version, whatever ref pins it
+  // (CONTRACT.md 2): the schema takes octomation/brew-action only
+  const publisher = publisherOf(VERSION)
   try {
-    const missing = ['token', 'source-tag'].filter((n) => !input(n, env))
-    if (missing.length) throw new UsageError(`the action needs the input(s): ${missing.join(', ')}`)
-    const { kind, file, text } = packageFile(env, at)
-    const dryRun = boolean('dry-run', env)
-    const catalog = input('catalog-repository', env) || CATALOG
-    const out = await publish(
-      {
-        kind,
-        file,
-        text,
-        name: input('name', env) || basename(file, '.rb'),
-        token: input('token', env),
-        githubToken: input('github-token', env),
-        sourceTag: input('source-tag', env),
-        callerRepository: env.GITHUB_REPOSITORY,
-        catalog,
-        dryRun,
-        publisher,
-      },
-      deps,
-    )
+    const command = input('command', env) || 'publish'
+    if (command === 'describe') throw new UsageError('describe is no command of the action any more: it fills a tap once, locally (npx … describe --hub <tap>); a project publishes again by hand instead (cd.hub.yml)')
+    if (!COMMANDS.includes(command)) throw new UsageError(`command must be one of ${COMMANDS.join(', ')}, not ${command}`)
+    const foreign = FOREIGN[command].filter((n) => input(n, env) && !(n === 'dry-run' && input(n, env) === 'false'))
+    if (foreign.length) throw new UsageError(`${command} does not take the input(s): ${foreign.join(', ')}`)
+    const catalog = input('catalog-repository', env)
+    if (!catalog) throw new UsageError('the action needs the input catalog-repository')
+    const clients = deps.clients || clientsFromEnv(env, { token: input('token', env), githubToken: input('github-token', env), catalog })
+    if (clients.offline) log('offline: the API answers from local files (BREW_ACTION_SNAPSHOTS, BREW_ACTION_TAP_DIR)')
+    const common = { catalogClient: clients.tap, sourceClient: clients.source, ...deps }
+    let out
+    if (command === 'link') {
+      const given = ['formula', 'cask'].filter((k) => input(k, env))
+      if (given.length !== 1) throw new UsageError(given.length ? 'formula and cask exclude each other' : 'one of the inputs formula or cask is required, as for publish')
+      const file = input(given[0], env)
+      const answer = await link(
+        {
+          catalog,
+          repository: env.GITHUB_REPOSITORY,
+          kind: given[0],
+          name: input('name', env) || basename(file, '.rb'),
+          tag: input('tag', env),
+          serviceUrl: input('service-url', env),
+          cwd: workspace,
+        },
+        common,
+      )
+      const target = input('link-file', env)
+      if (answer.note) log(answer.note)
+      if (answer.link) {
+        const text = JSON.stringify(answer.link)
+        log(`link: ${text}`)
+        if (target) {
+          mkdirSync(dirname(at(target)), { recursive: true })
+          writeFileSync(at(target), `${text}\n`)
+        }
+        writeOutputs({ link: text }, env)
+      } else {
+        log(`no link: ${answer.reason}`)
+        writeOutputs({ link: '' }, env)
+      }
+      return 0
+    }
+    if (command === 'publish') {
+      if (!input('token', env) && !clients.offline) throw new UsageError('publish needs the input token')
+      const { kind, file, text } = packageFile(env, at)
+      out = await publish(
+        {
+          kind,
+          file,
+          text,
+          name: input('name', env) || basename(file, '.rb'),
+          // empty: the latest stable vX.Y.Z of the repository
+          sourceTag: input('tag', env),
+          // the released commit is the one the workflow runs on only when it
+          // runs on the tag; a run from a branch publishes the tag as it is
+          sourceSha: input('tag', env) && env.GITHUB_REF === `refs/tags/${input('tag', env)}` ? env.GITHUB_SHA : '',
+          links: input('links', env),
+          callerRepository: env.GITHUB_REPOSITORY,
+          repositoryId: env.GITHUB_REPOSITORY_ID,
+          catalog,
+          serviceUrl: input('service-url', env),
+          serviceOpen: input('service-open', env),
+          dryRun: boolean('dry-run', env),
+          publisher,
+        },
+        common,
+      )
+    } else {
+      const given = ['formula', 'cask'].filter((k) => input(k, env))
+      out = await check(
+        {
+          cwd: workspace,
+          repository: env.GITHUB_REPOSITORY,
+          repositoryId: env.GITHUB_REPOSITORY_ID,
+          catalog,
+          name: input('name', env),
+          ...Object.fromEntries(given.map((k) => [k, at(input(k, env))])),
+          serviceUrl: input('service-url', env),
+          serviceOpen: input('service-open', env),
+          token: input('token', env),
+        },
+        common,
+      )
+      const warn = deps.warning || ((m) => log(`::warning::${escape(m)}`))
+      printCheck(out, log, warn)
+      // a refusal fails the step and sets no decision (action.yml)
+      writeOutputs({ ...(out.refusals.length ? {} : { decision: 'passed' }), name: out.name, warnings: out.warnings.length }, env)
+      writeSummary(command, out, env, catalog, false)
+      return out.refusals.length ? 1 : 0
+    }
     writeOutputs(out, env)
-    writeSummary(out, env, catalog, dryRun)
+    writeSummary(command, out, env, catalog, boolean('dry-run', env))
     return 0
   } catch (err) {
-    console.log(`::error::${escape(err.message)}`)
+    log(`::error::${escape(err.message)}`)
+    if (!(err instanceof UsageError || err instanceof RefusedError || err?.status !== undefined)) log(escape(err.stack || ''))
     return err instanceof UsageError ? 2 : 1
   }
 }

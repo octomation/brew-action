@@ -1,6 +1,7 @@
-// End to end: the action's entry point and the check command as the runner
-// and a maintainer start them, against the fake GitHub served over HTTP; and
-// a real GoReleaser run whose Formula and Cask the action publishes.
+// End to end: the action's entry point (check, publish, link) and the
+// check command as the runner and a maintainer start them, against the fake
+// GitHub served over HTTP; and a real GoReleaser run whose Formula and Cask
+// the action publishes.
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -10,8 +11,8 @@ import { after, before, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { escape, VERSION } from '../scripts/action.mjs'
-import { parseRecord, parseTrailers } from '../scripts/hub-kit.mjs'
-import { ADMITTED, ASSETS, buildFixture, CASK, CATALOG, DIST, FakeGitHub, FORMULA, HAS, scratch, SOURCE, TAG, text } from './fake.mjs'
+import { parseTrailers } from '../scripts/record.mjs'
+import { ADMITTED, ASSETS, buildFixture, CASK, CATALOG, DIST, FakeGitHub, FORMULA, HAS, ICON, README, REPO, REPOSITORY_ID, scratch, SOURCE, TAG, text } from './fake.mjs'
 
 const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/brew-action.mjs', import.meta.url))
@@ -25,11 +26,12 @@ before(async () => {
 })
 after(() => gh.close())
 beforeEach(() => {
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO })
   gh.releases.clear()
   gh.release(SOURCE, TAG)
   gh.commits.splice(1)
   gh.tags.clear()
-  gh.variables = [ADMITTED, { name: 'PUB_HELLO_APP', value: `hello-app=${SOURCE}` }]
+  gh.variables = [ADMITTED]
   gh.variablesStatus = 200
 })
 
@@ -55,12 +57,13 @@ async function action(inputs, env = {}) {
     GITHUB_API_URL: api,
     GITHUB_GRAPHQL_URL: `${api}/graphql`,
     GITHUB_REPOSITORY: SOURCE,
+    GITHUB_REPOSITORY_ID: String(REPOSITORY_ID),
     GITHUB_WORKSPACE: HERE,
     GITHUB_ACTION_REPOSITORY: 'octomation/brew-action',
     GITHUB_ACTION_REF: 'main',
     RUNNER_TEMP: tmp,
     INPUT_TOKEN: 'tap-token',
-    'INPUT_SOURCE-TAG': TAG,
+    INPUT_TAG: TAG,
     'INPUT_CATALOG-REPOSITORY': CATALOG,
     'INPUT_GITHUB-TOKEN': 'source-token',
     'INPUT_DRY-RUN': 'false',
@@ -68,13 +71,24 @@ async function action(inputs, env = {}) {
     ...env,
   }
   const r = await spawnNode([ACTION], vars, tmp)
-  const outputs = Object.fromEntries(
-    readFileSync(files.GITHUB_OUTPUT, 'utf8')
-      .split('\n')
-      .filter(Boolean)
-      .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
-  )
-  return { ...r, outputs, summary: readFileSync(files.GITHUB_STEP_SUMMARY, 'utf8') }
+  return { ...r, outputs: parseOutputs(readFileSync(files.GITHUB_OUTPUT, 'utf8')), summary: readFileSync(files.GITHUB_STEP_SUMMARY, 'utf8') }
+}
+
+// parseOutputs reads GITHUB_OUTPUT: name=value lines and name<<EOF blocks.
+function parseOutputs(text) {
+  const out = {}
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (!l) continue
+    const heredoc = /^([^=<]+)<<(\S+)$/.exec(l)
+    if (heredoc) {
+      const end = lines.indexOf(heredoc[2], i + 1)
+      out[heredoc[1]] = lines.slice(i + 1, end).join('\n')
+      i = end
+    } else out[l.slice(0, l.indexOf('='))] = l.slice(l.indexOf('=') + 1)
+  }
+  return out
 }
 
 test('the action publishes the Formula with its record, writes the outputs and the summary', async () => {
@@ -87,14 +101,14 @@ test('the action publishes the Formula with its record, writes the outputs and t
     'catalog-tag': 'hello--v1.2.3',
     name: 'hello',
     version: TAG,
+    warnings: '0',
   })
-  assert.equal(r.summary, `### ${CATALOG}\n\n| Package | Release | Decision | Tag | Install |\n|:--|:--|:--|:--|:--|\n| Formula/hello.rb | v1.2.3 | publish | hello--v1.2.3 | brew install octolab/tap/hello |\n`)
+  assert.doesNotMatch(r.stdout, /::warning::.*links/, 'no links is no warning')
+  assert.equal(r.summary, `### ${CATALOG} · publish\n\n| Package | Release | Decision | Tag | Install |\n|:--|:--|:--|:--|:--|\n| Formula/hello.rb | v1.2.3 | publish | hello--v1.2.3 | brew install octolab/tap/hello |\n`)
   // the Publisher is the action's own version, whatever ref the workflow pins
   const publisher = `octomation/brew-action@v${VERSION}`
   assert.equal(parseTrailers(gh.head().message).publisher, publisher)
-  const record = parseRecord(gh.file('catalog/hello/index.json'), { hub: 'tap' })
-  assert.deepEqual(record.errors, [])
-  assert.equal(record.record.publisher, publisher)
+  assert.equal(gh.file('catalog/hello/index.json'), text('record/index.json').replace('@v0.2.0', `@v${VERSION}`))
   assert.equal(gh.tags.get('hello--v1.2.3'), gh.head().oid)
 
   const again = await action({ formula: 'fixtures/dist/homebrew/Formula/hello.rb' })
@@ -115,37 +129,58 @@ test('a Cask, a name of its own and a dry run', async () => {
 })
 
 test('warnings reach the log as workflow commands', async () => {
-  gh.variablesStatus = 404
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '' })
   gh.release(SOURCE, TAG, { files: {} })
   const r = await action({ formula: FORMULA })
   assert.equal(r.status, 0, r.stdout)
-  assert.match(r.stdout, /^::warning::the admission of hello=octomation\/hello to octolab\/homebrew-tap is unverified: .*\(404\); publishing anyway$/m)
-  assert.match(r.stdout, /^::warning::octomation\/hello v1\.2\.3 has no \.github\/card\.json/m)
+  assert.match(r.stdout, /^::warning::hello: project\.about: warning, the repository has no description; the field is null$/m)
+  assert.match(r.stdout, /^::warning::hello: thumb: warning, no docs\/public\/thumb\.png; the field is null$/m)
+  assert.equal(r.outputs.warnings, String(r.stdout.split('\n').filter((l) => l.startsWith('::warning::')).length))
 })
 
 test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () => {
   gh.variables = []
   let r = await action({ formula: FORMULA })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /^::error::octolab\/homebrew-tap does not admit hello=octomation\/hello\. .*gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_HELLO\/repositories/m)
+  assert.match(r.stdout, /^::error::octolab\/homebrew-tap has no PUB_BREW shared with it, so it admits no package\. .*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap/m)
   assert.deepEqual(r.outputs, {})
   gh.variables = [ADMITTED]
   gh.variablesStatus = 403
   r = await action({ formula: FORMULA })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /^::error::octolab\/homebrew-tap: the token cannot read the organization variables shared with the hub \(403\)\. Grant the App the repository permission Variables: read, .* mint the hub token without permission-\* inputs\.$/m)
+  assert.match(r.stdout, /^::error::octolab\/homebrew-tap: the token cannot read the organization variables shared with it \(403\); grant the App the repository permission Variables: read and mint the token without permission-\* inputs, .*$/m)
   gh.variablesStatus = 200
-  r = await action({ formula: FORMULA, 'source-tag': 'v1.2.3-rc.1' })
+  r = await action({ formula: FORMULA }, { GITHUB_REF: `refs/tags/${TAG}`, GITHUB_SHA: 'f'.repeat(40) })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /::error::v1\.2\.3-rc\.1 is a prerelease/)
+  assert.match(r.stdout, /^::error::octomation\/hello v1\.2\.3 points at c0ffee0{33}1, but the workflow runs on f{40}$/m)
+  r = await action({ formula: FORMULA }, { GITHUB_REF: 'refs/heads/main', GITHUB_SHA: 'f'.repeat(40), 'INPUT_DRY-RUN': 'true' })
+  assert.equal(r.status, 0, 'a run from a branch publishes the tag as it is')
+  r = await action({ formula: FORMULA }, { GITHUB_REPOSITORY_ID: '1' })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /^::error::octomation\/hello has id 4242, but the workflow runs in repository 1$/m)
+  gh.variablesStatus = 200
+  // a prerelease is no refusal: the hub job stays green and does nothing
+  r = await action({ formula: FORMULA, tag: 'v1.2.3-rc.1' })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.decision, 'skip')
+  assert.equal(r.outputs.changed, 'false')
+  assert.equal(r.outputs['catalog-tag'], '')
+  assert.match(r.stdout, /v1\.2\.3-rc\.1 is a prerelease: the tap publishes stable releases only; nothing to do/)
   for (const [inputs, message] of [
-    [{ formula: FORMULA, token: '' }, /the action needs the input\(s\): token/],
+    [{ formula: FORMULA, token: '' }, /publish needs the input token/],
+    [{ formula: FORMULA, 'catalog-repository': '' }, /the action needs the input catalog-repository/],
+    [{ formula: FORMULA, gate: '{}' }, /publish does not take the input\(s\): gate/],
+    [{ command: 'describe' }, /describe is no command of the action any more: it fills a tap once, locally/],
+    [{ command: 'bogus' }, /command must be one of check, publish, link, not bogus/],
+    [{ formula: FORMULA, 'link-file': 'link.json' }, /publish does not take the input\(s\): link-file/],
+    [{ command: 'link', formula: FORMULA, links: '{}' }, /link does not take the input\(s\): links/],
+    [{ command: 'check', formula: FORMULA, tag: TAG }, /check does not take the input\(s\): tag/],
+    [{ formula: FORMULA, 'service-url': 'http://hello.localhost/' }, /service-url http:\/\/hello\.localhost\/ is not http:\/\/<name>\.localhost:<port>\//],
     [{}, /one of the inputs formula or cask is required/],
     [{ formula: FORMULA, cask: CASK }, /formula and cask exclude each other/],
-    [{ formula: 'fixtures/dist/homebrew/Formula/nope.rb' }, /no such file; download the artifact of the release job first/],
-    [{ formula: 'fixtures/card/card.json' }, /a Ruby file, <name>\.rb/],
+    [{ formula: 'fixtures/record/index.json' }, /a Ruby file, <name>\.rb/],
     [{ formula: FORMULA, 'dry-run': 'yes' }, /dry-run must be true or false, not yes/],
-    [{ formula: FORMULA, 'source-tag': 'main' }, /source-tag main: release tags look like vX\.Y\.Z/],
+    [{ formula: FORMULA, tag: 'main' }, /tag main: release tags look like vX\.Y\.Z/],
   ]) {
     r = await action(inputs)
     assert.equal(r.status, 2, JSON.stringify(inputs))
@@ -154,45 +189,189 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(escape('a%b\nc'), 'a%25b%0Ac')
 })
 
-test('check validates a Formula offline, against the release, and prints the record', async () => {
+// project is a working copy: README.md and docs/public/ as given.
+function project(files = { 'README.md': README, 'docs/public/thumb.png': readFileSync(join(HERE, 'fixtures/record/thumb.png')), 'docs/public/icon.svg': ICON }) {
+  const dir = scratch('project-')
+  for (const [p, b] of Object.entries(files)) {
+    mkdirSync(join(dir, p, '..'), { recursive: true })
+    writeFileSync(join(dir, p), b)
+  }
+  return dir
+}
+
+test('check prints the preliminary view, the warnings and the refusals', async () => {
   const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
-  let r = await spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', SOURCE], env)
+  const cwd = project()
+  let r = await spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', SOURCE, '--dir', cwd], env)
   assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stderr, 'Formula/hello.rb: Formula hello v1.2.3, 4 download(s) from octomation/hello\n')
-  assert.equal(r.stdout, '')
-  r = await spawnNode([BIN, 'check', '--cask', CASK, '--repository', SOURCE, '--tag', TAG, '--release'], env)
+  const record = JSON.parse(text('record/index.json'))
+  const preview = JSON.parse(r.stdout)
+  for (const k of ['profile', 'publisher', 'tag', 'sha', 'published_at', 'slogan', 'links', 'schema']) assert.ok(!(k in preview), k)
+  assert.deepEqual(preview, { repository_id: record.repository_id, repository: record.repository, project: record.project, thumb: 'thumb.png', icon: 'icon.svg', package: 'formula', service: null })
+  assert.equal(r.stderr, 'note: axes: kind cli, theme dev-workflow, family octolab, status active\npassed: 0 refusal(s), 0 warning(s)\n')
+  // without a file the tap's of the name; without that, a warning
+  r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', project({})], env)
   assert.equal(r.status, 0, r.stderr)
-  assert.match(r.stderr, /every one an asset of the release with its checksum/)
-  // a project's card, its icon and preview relative to the current directory
-  const project = scratch('card-')
-  mkdirSync(join(project, '.github'))
-  mkdirSync(join(project, 'docs/public'), { recursive: true })
-  cpSync(join(HERE, 'fixtures/card/card.json'), join(project, '.github/card.json'))
-  cpSync(join(HERE, 'fixtures/card/icon.svg'), join(project, 'docs/public/icon.svg'))
-  cpSync(join(HERE, 'fixtures/card/og.png'), join(project, 'docs/public/og.png'))
-  r = await spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', SOURCE, '--card', '.github/card.json'], env, project)
-  assert.equal(r.status, 0, r.stderr)
-  assert.equal(r.stdout, text('card/record.json').replace('@v0.1.0', `@v${VERSION}`))
+  assert.equal(JSON.parse(r.stdout).package, null)
+  assert.match(r.stderr, /warning: no package file: neither the formula or cask input nor octolab\/homebrew-tap has hello/)
+  assert.match(r.stderr, /warning: project\.title: warning, no README\.md/)
+  gh.push({ 'Casks/hello.rb': 'cask "hello" do\n  app "Hello.app"\nend\n' })
+  r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', cwd], env)
+  assert.equal(r.status, 1, 'kind--cli against a Cask with an app')
+  assert.equal(JSON.parse(r.stdout).package, 'cask')
+  assert.match(r.stderr, /refused: the Cask installs an app, but the topics declare kind--cli/)
+  // a form error refuses, with the occupancy of the topics first
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, topics: ['kind--cli', 'kind--app'] })
+  r = await spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', SOURCE, '--dir', cwd, '--service-open', 'hello open'], env)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /refused: topics: 2 of 20 places taken; room for the axes\nrefused: project\.kind: form error/)
+  assert.match(r.stderr, /refused: service-open: the Formula has no service block; the input does not apply/)
 })
 
-test('check refuses with 1 and misuse exits 2', async () => {
+test('check --release checks the package file against the published release', async () => {
   const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
-  let r = await spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', 'someone/else'], env)
+  let r = await spawnNode([BIN, 'check', '--release', '--formula', FORMULA, '--repository', SOURCE], env)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, 'Formula/hello.rb: Formula hello v1.2.3, 4 download(s) from octomation/hello, every one an asset of the release with its checksum\n')
+  r = await spawnNode([BIN, 'check', '--cask', CASK, '--repository', SOURCE, '--tag', TAG, '--release'], env)
+  assert.equal(r.status, 0, r.stderr)
+  r = await spawnNode([BIN, 'check', '--release', '--formula', FORMULA, '--repository', 'someone/else'], env)
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /does not download from the releases of someone\/else/)
+  assert.match(r.stderr, /someone\/else: no published release v1\.2\.3/)
   r = await spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', SOURCE, '--tag', 'v1.2.4', '--release'], env)
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no published release v1\.2\.4/)
-  r = await spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', SOURCE, '--card', join(HERE, 'fixtures/hub-kit/record-tap.json')], env)
-  assert.equal(r.status, 1)
-  assert.match(r.stderr, /schema is not a field|is not a field/)
-  for (const args of [['check'], ['check', '--formula', FORMULA, '--cask', CASK], ['check', '--bogus'], ['check', '--formula', '/nonexistent.rb'], ['check', '--formula', FORMULA, '--repository', 'nope'], ['nope'], []]) {
-    r = await spawnNode([BIN, ...args], env)
+})
+
+test('check misuse exits 2', async () => {
+  const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
+  for (const args of [
+    ['check'], ['check', '--formula', FORMULA, '--cask', CASK], ['check', '--bogus'], ['check', '--release', '--formula', '/nonexistent.rb'],
+    ['check', '--formula', FORMULA, '--repository', 'nope'], ['check', '--formula', FORMULA, '--repository', SOURCE, '--tag', TAG],
+    ['check', '--release', '--formula', FORMULA, '--catalog', CATALOG], ['nope'], [],
+  ]) {
+    const r = await spawnNode([BIN, ...args], env)
     assert.equal(r.status, 2, args.join(' '))
   }
-  r = await spawnNode([BIN, '--help'], env)
+  const r = await spawnNode([BIN, '--help'], env)
   assert.equal(r.status, 0)
   assert.match(r.stdout, /^usage: brew-action check/)
+})
+
+test('the action runs check: outputs passed, a refusal fails the step', async () => {
+  const cwd = project()
+  let r = await action({ command: 'check', tag: '', formula: FORMULA, token: '' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.deepEqual(r.outputs, { decision: 'passed', name: 'hello', warnings: '0' })
+  assert.match(r.stdout, /the record the catalog would get, before the release/)
+  // with the tap's token the gate is checked too
+  gh.variables = []
+  r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 1)
+  assert.deepEqual(r.outputs, { name: 'hello', warnings: '0' })
+  assert.match(r.stdout, /^::error::hello: octolab\/homebrew-tap has no PUB_BREW shared with it/m)
+})
+
+// published is a first publication: the tap holds the Formula of v1.2.3
+// with its record and its history file.
+async function published() {
+  const r = await action({ formula: FORMULA })
+  assert.equal(r.status, 0, r.stdout)
+  return r
+}
+
+test('the action runs link: the output and the link file, nothing read from the tap', async () => {
+  const cwd = project({ '.goreleaser.yml': 'project_name: hello\nbrews:\n  - name: hello\n    service: |\n      run [opt_bin/"hello", "serve"]\n    caveats: "Open http://hello.localhost:17999/ in a browser."\n' })
+  const before = gh.requests.length
+  let r = await action({ command: 'link', formula: FORMULA, token: '', 'link-file': 'out/brew.json' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  const want = { url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello', service: true, service_url: 'http://hello.localhost:17999/' }
+  assert.deepEqual(JSON.parse(r.outputs.link), want)
+  assert.equal(readFileSync(join(cwd, 'out/brew.json'), 'utf8'), `${JSON.stringify(want)}\n`)
+  assert.ok(gh.requests.slice(before).every((q) => !q.url.includes('homebrew-tap')), 'link never reads the tap')
+  // a Cask has no service; a prerelease gives no link and stays green
+  r = await action({ command: 'link', cask: CASK, token: '' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.deepEqual(JSON.parse(r.outputs.link), { url: 'https://brew.octolab.org/hello-app/', install: [{ id: 'brew', command: 'brew install --cask octolab/tap/hello-app' }], name: 'hello-app', service: false })
+  r = await action({ command: 'link', formula: FORMULA, tag: 'v1.2.4-rc.1', token: '' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.link, '')
+  assert.match(r.stdout, /no link: v1\.2\.4-rc\.1 is a prerelease/)
+  // a private source gives no link
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, private: true })
+  r = await action({ command: 'link', formula: FORMULA, token: '' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.link, '')
+  assert.match(r.stdout, /no link: octomation\/hello is not public/)
+})
+
+test('publish keeps the links input as the neighbors and writes the history file in the same commit', async () => {
+  const links = JSON.stringify({
+    brew: { url: 'https://brew.octolab.org/hello/' },
+    changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.', extra: 1 },
+    skills: { url: 'https://skills.octolab.org/hello/', skills: ['Bad Name'] },
+    vanity: { url: 'http://go.octolab.org/hello' },
+  })
+  const r = await action({ formula: FORMULA, links })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.decision, 'publish')
+  const record = JSON.parse(gh.file('catalog/hello/index.json'))
+  assert.deepEqual(record.neighbors, { skills: { url: 'https://skills.octolab.org/hello/' }, changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' } })
+  assert.deepEqual(Object.keys(record).slice(-3), ['neighbors', 'package', 'service'])
+  assert.match(r.stdout, /^::warning::hello: links\.skills\.skills: not a valid skills; left out$/m)
+  assert.match(r.stdout, /^::warning::hello: links\.vanity: no https url; the link is left out$/m)
+  const history = JSON.parse(gh.file('history/hello/v1.2.3.json'))
+  assert.equal(history.tag, TAG)
+  assert.equal(history.repository_id, REPOSITORY_ID)
+  assert.deepEqual(history.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' })
+  assert.ok(gh.head().changed.has('history/hello/v1.2.3.json') && gh.head().changed.has('catalog/hello/index.json'), 'one commit')
+})
+
+test('a run by hand: the latest stable tag, the tap’s file when the artifact is not there, an older tag writes its history only', async () => {
+  // nothing published yet, no artifact: refused, nothing written
+  let r = await action({ formula: 'dist/homebrew/Formula/hello.rb', tag: '' })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /::error::no Formula of v1\.2\.3: the artifact of the release run is not here and octolab\/homebrew-tap has no Formula\/hello\.rb; publish from the release run/)
+  assert.equal(gh.commits.length, 1)
+  await published()
+  const commits = gh.commits.length
+  // by hand, an empty tag: the latest stable one, the tap's own Formula
+  gh.sourceTags.set(SOURCE.toLowerCase(), ['v1.2.4-rc.1', 'v0.9.0', 'nightly'])
+  r = await action({ formula: 'dist/homebrew/Formula/hello.rb', tag: '' })
+  assert.equal(r.status, 0, r.stdout)
+  assert.match(r.stdout, /tag: empty input, the latest stable tag of octomation\/hello is v1\.2\.3/)
+  assert.match(r.stdout, /not in the workspace; the Formula of v1\.2\.3 is the tap's Formula\/hello\.rb/)
+  assert.equal(r.outputs.decision, 'unchanged')
+  assert.equal(gh.commits.length, commits)
+  // new topics change the record, not the Formula
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '👋 Prints its version, politely.' })
+  r = await action({ formula: 'dist/homebrew/Formula/hello.rb', tag: TAG })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.decision, 'publish')
+  assert.deepEqual([...gh.head().changed], ['catalog/hello/index.json'], 'the history file has no description')
+  assert.equal(gh.file('Formula/hello.rb'), text('dist/homebrew/Formula/hello.rb'))
+  // the same version with other content is refused
+  gh.push({ 'Formula/hello.rb': text('dist/homebrew/Formula/hello.rb').replace('Prints', 'Says') })
+  r = await action({ formula: 'fixtures/dist/homebrew/Formula/hello.rb', tag: TAG })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /holds Formula\/hello\.rb of v1\.2\.3 with other content: the artifact of a version never changes/)
+  gh.push({ 'Formula/hello.rb': text('dist/homebrew/Formula/hello.rb') })
+  // an older release: its history file only, in a commit of its own, no tag
+  gh.release(SOURCE, 'v1.2.2')
+  const head = gh.head().oid
+  r = await action({ formula: 'dist/homebrew/Formula/hello.rb', tag: 'v1.2.2' })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.decision, 'history')
+  assert.equal(r.outputs['catalog-tag'], '')
+  assert.notEqual(gh.head().oid, head)
+  assert.deepEqual([...gh.head().changed], ['history/hello/v1.2.2.json'])
+  assert.match(gh.head().message, /^chore\(hello\): record v1\.2\.2\n/)
+  assert.equal(gh.tags.has('hello--v1.2.2'), false)
+  assert.equal(JSON.parse(gh.file('history/hello/v1.2.2.json')).tag, 'v1.2.2')
+  assert.equal(gh.file('Formula/hello.rb'), text('dist/homebrew/Formula/hello.rb'))
+  r = await action({ formula: 'dist/homebrew/Formula/hello.rb', tag: 'v1.2.2' })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.decision, 'unchanged')
 })
 
 // GoReleaser itself: what a fresh run of the fixture project leaves in

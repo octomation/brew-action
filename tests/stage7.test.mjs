@@ -1,0 +1,779 @@
+// What v0.2.0 added: the thin link of the tap and its
+// commands, the neighbours a publication keeps, the history of a package in
+// the tap (describe from git, the check of the tap), the layout of the
+// workflows the skill connects (and the migration from the earlier skill),
+// and the revocation the owner runs.
+
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+import { checkCatalog } from '../scripts/catalog.mjs'
+import { cli } from '../scripts/cli.mjs'
+import { ensureCue } from '../scripts/cue.mjs'
+import { describe, versionsHeld } from '../scripts/describe.mjs'
+import { historyPath, versionOf } from '../scripts/history.mjs'
+import { cardUrl, goreleaserEntries, goreleaserFacts, hubLinks, isRevoked, link, linkOf, neighborsOf } from '../scripts/link.mjs'
+import { replayClient } from '../scripts/offline.mjs'
+import { canonical } from '../scripts/record.mjs'
+import { main as revokeMain, REVOKED, revokedText, withoutNames } from '../skills/brew-action/scripts/revoke.mjs'
+import { addJob, areas, connect, fromAreas, jobsOf, main as workflows, ownRepository, PIN, pinOf, place, resolveTag, TAG, renameNeeds, renameSourceTag, withoutJobs } from '../skills/brew-action/scripts/workflows.mjs'
+import { scratch } from './fake.mjs'
+
+// the skill resolves the tag of the action with git ls-remote: no network in
+// the tests, a repository that does not exist stands for it being down
+process.env.BREW_ACTION_REMOTE = join(scratch('no-remote-'), 'missing.git')
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const here = (p) => join(ROOT, 'tests', p)
+const TAP = here('fixtures/homebrew-tap')
+const SNAPSHOTS = here('fixtures/hub/snapshots')
+// published records, as publish writes them (golden fixtures, e2e-hub.test.mjs)
+const PUBLISHED = join(ROOT, 'tests/fixtures/records/published/catalog')
+const RECORD_OF = (n) => (n === 'maintainer' ? join(PUBLISHED, n) : join(ROOT, 'tests/fixtures/records/mixed/catalog', n))
+// the workflows of octomation/maintainer v0.6.2 as the earlier skill connected them (v0.1)
+const PROTOTYPE = here('fixtures/legacy/workflows')
+const cue = await ensureCue()
+const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
+// git for the temporary repositories of the tests only
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', '-c', 'init.defaultBranch=main', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+
+// ------------------------------------------------------------------ link
+
+test('the card address is the public rule of the catalog; an unknown tap has none', () => {
+  assert.equal(cardUrl('octolab/homebrew-tap', 'hello'), 'https://brew.octolab.org/hello/')
+  assert.equal(cardUrl('Octolab/Homebrew-Tap', 'hello'), 'https://brew.octolab.org/hello/')
+  assert.equal(cardUrl('someone/homebrew-tap', 'hello'), null)
+  assert.deepEqual(linkOf({ catalog: 'octolab/homebrew-tap', name: 'hello', kind: 'formula', service: true, serviceUrl: 'http://hello.localhost:17999/' }), {
+    url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello', service: true, service_url: 'http://hello.localhost:17999/',
+  })
+  assert.deepEqual(linkOf({ catalog: 'octolab/homebrew-tap', name: 'hello', kind: 'formula' }), { url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello' }, 'what is not known stays out')
+  assert.equal('service_url' in linkOf({ catalog: 'octolab/homebrew-tap', name: 'a', kind: 'formula', service: false, serviceUrl: 'http://a.localhost:1/' }), false, 'no service, no address')
+  assert.equal(linkOf({ catalog: 'someone/tap', name: 'a', kind: 'formula' }), null)
+})
+
+test('.goreleaser.yml: the entry of the name, its service block and the address in its caveats', () => {
+  const yml = [
+    'version: 2',
+    'project_name: hello # the name',
+    'brews:',
+    '  - name: "{{ .ProjectName }}"',
+    '    service: |',
+    '      run [opt_bin/"hello", "serve"]',
+    '    caveats: >-',
+    '      Open http://hello.localhost:17999/',
+    '      in a browser.',
+    '  - name: hello-cli',
+    "    caveats: 'It''s a CLI.'",
+    '  - name: "{{ .Env.NAME }}"',
+    'homebrew_casks:',
+    '  - name: hello-app',
+    '    caveats: "Starts \\"Hello\\"."',
+    '',
+  ].join('\n')
+  assert.equal(goreleaserEntries(yml, 'brews').project, 'hello')
+  assert.equal(goreleaserEntries(yml, 'brews').entries.length, 3)
+  assert.deepEqual(goreleaserFacts(yml, { kind: 'formula', name: 'hello', repository: 'o/x' }), { found: true, service: true, caveats: 'Open http://hello.localhost:17999/ in a browser.' })
+  assert.deepEqual(goreleaserFacts(yml, { kind: 'formula', name: 'hello-cli', repository: 'o/x' }), { found: true, service: false, caveats: "It's a CLI." })
+  assert.deepEqual(goreleaserFacts(yml, { kind: 'cask', name: 'hello-app', repository: 'o/x' }), { found: true, service: false, caveats: 'Starts "Hello".' })
+  assert.deepEqual(goreleaserFacts(yml, { kind: 'formula', name: 'nope', repository: 'o/x' }), { found: false }, 'a template other than .ProjectName is never guessed')
+  // without project_name and name: the name of the repository
+  assert.deepEqual(goreleaserFacts('brews:\n  - service: |\n      run x\n', { kind: 'formula', name: 'x', repository: 'o/x' }), { found: true, service: true, caveats: null })
+  assert.deepEqual(goreleaserFacts('brews: [{ name: x }]\n', { kind: 'formula', name: 'x', repository: 'o/x' }), { found: false }, 'a flow sequence reads as no entry')
+})
+
+test('link: no link for a prerelease, a private source or an unknown tap; usage errors', async () => {
+  const repo = { id: 1, full_name: 'octomation/hello', private: false }
+  const rest = (r) => ({ sourceClient: { rest: async () => r } })
+  const cwd = scratch('link-')
+  const opts = { catalog: 'octolab/homebrew-tap', repository: 'octomation/hello', name: 'hello', kind: 'formula', tag: 'v1.2.3', cwd }
+  let a = await link(opts, rest(repo))
+  assert.deepEqual(a.link, { url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello' })
+  assert.equal(a.note, 'no .goreleaser.yml at the tag: the service facts are left out')
+  a = await link({ ...opts, serviceUrl: 'http://hello.localhost:17999/' }, rest(repo))
+  assert.equal(a.link.service_url, 'http://hello.localhost:17999/', 'the input names the address')
+  writeFileSync(join(cwd, '.goreleaser.yaml'), 'brews:\n  - name: other\n')
+  a = await link(opts, rest(repo))
+  assert.equal(a.note, '.goreleaser.yaml has no brews entry hello: the service facts are left out')
+  assert.match((await link({ ...opts, tag: 'v1.2.3-rc.1' }, rest(repo))).reason, /prerelease/)
+  assert.match((await link(opts, rest({ ...repo, private: true }))).reason, /is not public/)
+  assert.match((await link(opts, rest({ ...repo, visibility: 'internal' }))).reason, /is not public/)
+  assert.match((await link(opts, rest(null))).reason, /is not readable with the github-token/)
+  assert.match((await link({ ...opts, catalog: 'someone/tap' }, rest(repo))).reason, /no catalog site this action knows/)
+  for (const [o, message] of [
+    [{ tag: '' }, /link needs the input tag/],
+    [{ tag: 'main' }, /release tags look like vX\.Y\.Z/],
+    [{ kind: 'bottle' }, /formula or cask/],
+    [{ serviceUrl: 'http://localhost:1/' }, /is not http:\/\/<name>\.localhost:<port>\//],
+    [{ repository: 'nope' }, /is not owner\/name/],
+  ]) await assert.rejects(link({ ...opts, ...o }, rest(repo)), message)
+})
+
+test('the revocation sign: disable! or deprecate! whose because: starts with revoked', () => {
+  assert.ok(isRevoked('class A < Formula\n  disable! date: "2026-12-06", because: "revoked: the owner asked"\nend\n'))
+  assert.ok(isRevoked("cask \"a\" do\n  deprecate! date: \"2026-12-06\", because: 'revoked'\nend\n"))
+  assert.ok(!isRevoked('class A < Formula\n  disable! date: "2026-12-06", because: :unmaintained\nend\n'))
+  assert.ok(!isRevoked('class A < Formula\n  # disable! date: "2026-12-06", because: "revoked"\nend\n'), 'a comment is no sign')
+  assert.ok(!isRevoked('class A < Formula\n  desc "disable! because: \\"revoked\\""\nend\n'))
+})
+
+// tapWith makes a working copy of a tap: package files and records.
+function tapWith({ formula = [], cask = [], records = [] } = {}) {
+  const dir = scratch('tap7-')
+  for (const n of formula) cpSync(join(TAP, 'Formula', `${n}.rb`), join(dir, 'Formula', `${n}.rb`))
+  for (const n of cask) cpSync(join(TAP, 'Casks', `${n}.rb`), join(dir, 'Casks', `${n}.rb`))
+  for (const n of records) cpSync(RECORD_OF(n), join(dir, 'catalog', n), { recursive: true })
+  return dir
+}
+
+test('link --hub: the links of a working copy of the tap, keyed by repository_id', async () => {
+  const dir = tapWith({ formula: ['maintainer', 'reminders', 'harness'], records: ['maintainer', 'reminders'] })
+  // a record of schema 1 and a revoked package are left out
+  cpSync(join(TAP, 'catalog/harness'), join(dir, 'catalog/harness'), { recursive: true })
+  let { links, notes } = hubLinks(dir)
+  assert.deepEqual(Object.keys(links), ['325270885', '1477481831'])
+  assert.deepEqual(links['325270885'], { repository: 'octomation/maintainer', url: 'https://brew.octolab.org/maintainer/', install: [{ id: 'brew', command: 'brew install octolab/tap/maintainer' }], name: 'maintainer', service: true })
+  assert.deepEqual(links['1477481831'], { repository: 'tact-app/reminders', url: 'https://brew.octolab.org/reminders/', install: [{ id: 'brew', command: 'brew install octolab/tap/reminders' }], name: 'reminders', service: true, service_url: 'http://reminders.localhost:17843/' })
+  assert.deepEqual(notes, ['harness: a record of schema 1 has no repository_id, left out'])
+  const f = join(dir, 'Formula/reminders.rb')
+  writeFileSync(f, readFileSync(f, 'utf8').replace(/^(class .*< Formula)$/m, '$1\n  disable! date: "2026-12-06", because: "revoked: test"'))
+  ;({ links, notes } = hubLinks(dir))
+  assert.deepEqual(Object.keys(links), ['325270885'])
+  assert.ok(notes.includes('reminders: revoked, left out'))
+  // two packages of one repository: the one named as the repository
+  const other = json(join(dir, 'catalog/maintainer/index.json'))
+  mkdirSync(join(dir, 'catalog/mt'))
+  writeFileSync(join(dir, 'catalog/mt/index.json'), JSON.stringify({ ...other, project: { ...other.project, name: 'mt' }, thumb: null, icon: null }))
+  writeFileSync(join(dir, 'Formula/mt.rb'), 'class Mt < Formula\nend\n')
+  ;({ links, notes } = hubLinks(dir))
+  assert.equal(links['325270885'].name, 'maintainer')
+  assert.ok(notes.includes("octomation/maintainer: maintainer and mt share the repository; the link is maintainer's"))
+  // the command
+  let out = ''
+  let err = ''
+  const io = { env: { PATH: process.env.PATH }, stdout: { write: (s) => (out += s) }, stderr: { write: (s) => (err += s) } }
+  assert.equal(await cli(['link', '--hub', dir], io), 0)
+  assert.deepEqual(Object.keys(JSON.parse(out)), ['325270885'])
+  assert.match(err, /^1 link\(s\)$/m)
+  assert.equal(await cli(['link', '--hub', dir, '--name', 'x'], io), 2)
+  assert.equal(await cli(['link', '--hub', join(dir, 'nope')], io), 2)
+})
+
+test('link: the command prints the link of a working copy from its .goreleaser.yml', async () => {
+  const cwd = scratch('link-cli-')
+  writeFileSync(join(cwd, '.goreleaser.yml'), 'project_name: maintainer\nbrews:\n  - name: maintainer\n    service: |\n      run [opt_bin/"maintainer", "service"]\n')
+  let out = ''
+  let err = ''
+  const io = { env: { PATH: process.env.PATH, BREW_ACTION_SNAPSHOTS: SNAPSHOTS }, stdout: { write: (s) => (out += s) }, stderr: { write: (s) => (err += s) } }
+  assert.equal(await cli(['link', '--formula', 'dist/homebrew/Formula/maintainer.rb', '--repository', 'octomation/maintainer', '--tag', 'v0.6.2', '--dir', cwd], io), 0, err)
+  assert.deepEqual(JSON.parse(out), { url: 'https://brew.octolab.org/maintainer/', install: [{ id: 'brew', command: 'brew install octolab/tap/maintainer' }], name: 'maintainer', service: true })
+  assert.equal(await cli(['link', '--formula', 'x.rb', '--service-open', 'x'], io), 2)
+  assert.equal(await cli(['check', '--formula', 'x.rb', '--links', 'skills=x'], io), 2, '--links is describe’s')
+})
+
+// ------------------------------------------------------------------ neighbours
+
+test('neighborsOf: the declared neighbours, cut to their fields, with a warning for what goes', () => {
+  assert.deepEqual(neighborsOf(''), { neighbors: null, warnings: [] }, 'no links is no error')
+  assert.deepEqual(neighborsOf('{'), { neighbors: null, warnings: ['links: the input is not JSON; the record has no neighbors'] })
+  assert.deepEqual(neighborsOf('[]'), { neighbors: null, warnings: ['links: the input is not a JSON object; the record has no neighbors'] })
+  assert.deepEqual(neighborsOf('{}'), { neighbors: null, warnings: [] })
+  assert.deepEqual(neighborsOf('{"brew":{"url":"https://brew.octolab.org/x/"},"other":{"url":"https://o.example/"}}'), { neighbors: null, warnings: [] }, 'the tap itself and unknown channels go silently')
+  const { neighbors, warnings } = neighborsOf(JSON.stringify({
+    install: { url: 'https://install.octolab.org/x/', install: [{ id: 'curl', command: 'curl x | sh', extra: 1 }, { id: 'Bad', command: 'y' }, 'z'], since: 'v1.0.0', platforms: ['darwin/arm64'] },
+    skills: { url: 'https://skills.octolab.org/x/', skills: ['x', 'x'] },
+    vanity: { url: 'https://go.octolab.org/x', install: 'go install' },
+    changelog: { url: 'ftp://c.example/' },
+  }))
+  assert.deepEqual(neighbors, {
+    install: { url: 'https://install.octolab.org/x/', install: [{ id: 'curl', command: 'curl x | sh' }], since: 'v1.0.0' },
+    skills: { url: 'https://skills.octolab.org/x/' },
+    vanity: { url: 'https://go.octolab.org/x' },
+  })
+  assert.deepEqual(warnings, [
+    'links.install.install: 2 command(s) not { id, command }; left out',
+    'links.skills.skills: not a valid skills; left out',
+    'links.vanity.install: not a list; left out',
+    'links.changelog: no https url; the link is left out',
+  ])
+})
+
+// ------------------------------------------------------------------ history
+
+// published is a tap with the published record of maintainer, its package
+// file and the file of its version, as publish writes them.
+function published() {
+  const dir = tapWith({ formula: ['maintainer'], records: ['maintainer'] })
+  const r = json(join(dir, 'catalog/maintainer/index.json'))
+  const v = versionOf({ repositoryId: r.repository_id, tag: r.tag, sha: r.sha, publishedAt: r.published_at, slogan: r.slogan, release: r.links.release, listedAt: '2026-11-30T10:00:00Z', profile: r.profile, publisher: r.publisher, pkg: r.package })
+  mkdirSync(join(dir, 'history/maintainer'), { recursive: true })
+  writeFileSync(join(dir, historyPath('maintainer', r.tag)), canonical(v))
+  return { dir, record: r, version: v }
+}
+const catalogCheck = (dir) => spawnSync(process.execPath, [join(ROOT, 'scripts/catalog-check.mjs'), dir], { encoding: 'utf8' })
+
+test('the check of the tap: the history agrees with the record, the package files with the records', async () => {
+  const { dir, record, version } = published()
+  let r = catalogCheck(dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stderr, '')
+  const file = join(dir, 'history/maintainer/v0.6.2.json')
+  const findings = async () => (await checkCatalog(dir, { cue: () => cue })).problems
+  // (a) another publisher than the record's
+  writeFileSync(file, canonical({ ...version, publisher: 'octomation/brew-action@v9.9.9' }))
+  r = catalogCheck(dir)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /^history\/maintainer\/v0\.6\.2\.json: publisher "octomation\/brew-action@v9\.9\.9", the record's "octomation\/brew-action@v\d+\.\d+\.\d+"$/m)
+  // (b) the record keeps a changelog neighbour, the file has no notes
+  writeFileSync(file, canonical(version))
+  const changelog = { url: 'https://changelog.octolab.org/maintainer/v0.6.2/', slogan: 'Keeps checkouts.' }
+  const { package: pkg, service, ...head } = record
+  writeFileSync(join(dir, 'catalog/maintainer/index.json'), canonical({ ...head, neighbors: { changelog }, package: pkg, service }))
+  r = catalogCheck(dir)
+  assert.equal(r.status, 1, r.stderr)
+  assert.match(r.stderr, /^history\/maintainer\/v0\.6\.2\.json: notes undefined, the record's neighbors\.changelog \{"url":"https:\/\/changelog\.octolab\.org\/maintainer\/v0\.6\.2\/","slogan":"Keeps checkouts\."\}$/m)
+  writeFileSync(file, canonical({ ...version, notes: changelog }))
+  assert.deepEqual(await findings(), [])
+  // notes without a changelog neighbour are a finding too
+  writeFileSync(join(dir, 'catalog/maintainer/index.json'), canonical(record))
+  assert.ok((await findings()).some((p) => p.startsWith('history/maintainer/v0.6.2.json: notes {')))
+  writeFileSync(file, canonical(version))
+  // the tag against the file name, another repository, a file that is no version
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.0', repository_id: 1 }))
+  writeFileSync(join(dir, 'history/maintainer/notes.txt'), 'x')
+  let p = await findings()
+  assert.ok(p.includes('history/maintainer/v0.6.1.json: its tag is "v0.6.0", the file name v0.6.1.json'), p.join('\n'))
+  assert.ok(p.includes("history/maintainer/v0.6.1.json: repository_id 1, the record's 325270885"), p.join('\n'))
+  assert.ok(p.includes('history/maintainer/notes.txt: not a file of a version, <tag>.json'), p.join('\n'))
+  rmSync(join(dir, 'history/maintainer/v0.6.1.json'))
+  rmSync(join(dir, 'history/maintainer/notes.txt'))
+  // a file that #Version refuses
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', listed_at: 'yesterday' }))
+  assert.ok((await findings()).length, 'cue vet -d #Version')
+  rmSync(join(dir, 'history/maintainer/v0.6.1.json'))
+  // a history without its record
+  mkdirSync(join(dir, 'history/gone'))
+  writeFileSync(join(dir, 'history/gone/v1.0.0.json'), canonical({ ...version, tag: 'v1.0.0' }))
+  assert.ok((await findings()).includes('history/gone/: no record catalog/gone/index.json of schema 2; a revocation removes both'))
+  rmSync(join(dir, 'history/gone'), { recursive: true })
+  // warnings: a published record without its file, a package without a record, a stale record
+  rmSync(file)
+  cpSync(join(TAP, 'Casks/sushi.rb'), join(dir, 'Casks/sushi.rb'))
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), readFileSync(join(dir, 'Formula/maintainer.rb'), 'utf8').replaceAll('0.6.2', '0.6.3'))
+  r = catalogCheck(dir)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stderr, /^warning: catalog\/maintainer\/index\.json: version v0\.6\.2 has no file history\/maintainer\/v0\.6\.2\.json; a publication on the new pin writes it$/m)
+  assert.match(r.stderr, /^warning: Casks\/sushi\.rb: no record; describe writes a derived one$/m)
+  assert.match(r.stderr, /^warning: catalog\/maintainer\/index\.json: stale record of v0\.6\.2, the package file is at 0\.6\.3; the next publication fixes it$/m)
+  // a package file of another kind than its record; a revoked one that keeps its record
+  cpSync(join(dir, 'Formula/maintainer.rb'), join(dir, 'Casks/maintainer.rb'))
+  rmSync(join(dir, 'Formula/maintainer.rb'))
+  assert.ok((await findings()).includes('catalog/maintainer/index.json: package formula, the file is Casks/maintainer.rb'))
+  writeFileSync(join(dir, 'Casks/sushi.rb'), readFileSync(join(dir, 'Casks/sushi.rb'), 'utf8').replace(/^(cask .* do)$/m, '$1\n  disable! date: "2026-12-06", because: "revoked: x"'))
+  mkdirSync(join(dir, 'history/sushi'))
+  assert.ok((await findings()).includes('Casks/sushi.rb: revoked, but catalog/sushi/ or history/sushi/ is still there'))
+})
+
+// a field absent on both sides
+// agrees; on one side only, or with other values, it differs, derived too
+test('the file of a derived record\'s tag agrees with it field by field; an older derived file needs only its minimum', async () => {
+  const { dir, record } = published()
+  const derived = { ...record, profile: 'derived' }
+  writeFileSync(join(dir, 'catalog/maintainer/index.json'), canonical(derived))
+  writeFileSync(join(dir, 'history/maintainer/v0.6.2.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.2', sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links.release, profile: 'derived', publisher: record.publisher, pkg: 'formula' })))
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.1', profile: 'derived', publisher: record.publisher, pkg: 'formula' })))
+  assert.deepEqual((await checkCatalog(dir, { cue: () => cue })).problems, [])
+  writeFileSync(join(dir, 'history/maintainer/v0.6.2.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.2', profile: 'derived', publisher: record.publisher, pkg: 'formula' })))
+  const problems = (await checkCatalog(dir, { cue: () => cue })).problems
+  assert.ok(problems.some((p) => p.startsWith('history/maintainer/v0.6.2.json: sha ')), problems.join('\n'))
+})
+
+test('describe writes the derived history of the versions the tap held: its git log and its tags', async () => {
+  const dir = scratch('tap-git-')
+  git(dir, 'init', '-q')
+  const formula = readFileSync(join(TAP, 'Formula/maintainer.rb'), 'utf8')
+  mkdirSync(join(dir, 'Formula'))
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formula.replaceAll('0.6.2', '0.6.1'))
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'maintainer 0.6.1')
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formula)
+  git(dir, 'commit', '-q', '-am', 'maintainer 0.6.2')
+  execFileSync('git', ['-C', dir, '-c', 'tag.gpgsign=false', 'tag', 'maintainer--v0.6.2'], { env: { ...process.env, GIT_COMMITTER_DATE: '2026-03-04T05:06:07Z' } })
+  // a tag of a version no package file held, and one of another name
+  git(dir, 'tag', 'maintainer--v0.5.0', 'HEAD~1')
+  git(dir, 'tag', 'pulse--v1.0.0')
+  const held = versionsHeld(dir, 'maintainer', 'formula')
+  assert.deepEqual([...held.keys()].sort(), ['v0.5.0', 'v0.6.1', 'v0.6.2'])
+  assert.equal(held.get('v0.6.1'), null, 'no tag, no date')
+  const logs = []
+  const out = await describe({ dir, catalog: 'octolab/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0' }, { sourceClient: replayClient(SNAPSHOTS), cue, log: (m) => logs.push(m), warning: () => {} })
+  assert.ok(out.written.includes('history/maintainer/v0.6.2.json'), logs.join('\n'))
+  const v062 = json(join(dir, 'history/maintainer/v0.6.2.json'))
+  assert.equal(v062.profile, 'derived')
+  assert.equal(v062.repository_id, 325270885)
+  assert.equal(v062.sha, '8b73de35768ff20dada7cd4930983e92c0513ba4')
+  const tagDate = git(dir, 'for-each-ref', '--format=%(creatordate:iso-strict)', 'refs/tags/maintainer--v0.6.2').trim()
+  assert.equal(v062.listed_at, new Date(tagDate).toISOString().replace(/\.\d{3}Z$/, 'Z'))
+  const v061 = json(join(dir, 'history/maintainer/v0.6.1.json'))
+  assert.deepEqual(Object.keys(v061).filter((k) => ['sha', 'listed_at'].includes(k)), [], 'what is not known is left out')
+  assert.ok(existsSync(join(dir, 'history/maintainer/v0.5.0.json')))
+  assert.ok(!existsSync(join(dir, 'history/pulse')))
+  assert.deepEqual((await checkCatalog(dir, { cue: () => cue })).problems, [])
+  // a file already there stays; a second run writes nothing
+  writeFileSync(join(dir, 'history/maintainer/v0.5.0.json'), readFileSync(join(dir, 'history/maintainer/v0.5.0.json'), 'utf8'))
+  const again = await describe({ dir, catalog: 'octolab/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0' }, { sourceClient: replayClient(SNAPSHOTS), cue, log: () => {}, warning: () => {} })
+  assert.deepEqual(again.written, [])
+  assert.equal(git(dir, 'status', '--porcelain').split('\n').filter((l) => l && !l.includes('catalog/') && !l.includes('history/')).length, 0, 'describe writes the working copy, never commits')
+})
+
+// ------------------------------------------------------------------ workflows
+
+const project = (files) => {
+  const dir = scratch('wf-')
+  for (const [p, t] of Object.entries(files)) {
+    mkdirSync(join(dir, p, '..'), { recursive: true })
+    writeFileSync(join(dir, p), t)
+  }
+  return dir
+}
+const write = (dir, files) => {
+  for (const [p, t] of files) {
+    if (t === null) rmSync(join(dir, p))
+    else {
+      mkdirSync(join(dir, p, '..'), { recursive: true })
+      writeFileSync(join(dir, p), t)
+    }
+  }
+}
+const quiet = { log: () => {}, error: () => {} }
+
+test('addJob: at the end of jobs:, one blank line before it, one line break at the end of the file', () => {
+  const job = ['  hub:', '    uses: ./.github/workflows/cd.hub.yml', '']
+  for (const text of ['on: push\njobs:\n  a:\n    runs-on: x\n', 'on: push\njobs:\n  a:\n    runs-on: x', 'on: push\njobs:\n  a:\n    runs-on: x\n\n\n\n']) {
+    assert.equal(addJob(text, job), 'on: push\njobs:\n  a:\n    runs-on: x\n\n  hub:\n    uses: ./.github/workflows/cd.hub.yml\n', JSON.stringify(text))
+  }
+  // a key after jobs: stays after the job, one blank line between
+  assert.equal(addJob('jobs:\n  a:\n    runs-on: x\n\n\nenv:\n  A: 1\n', job), 'jobs:\n  a:\n    runs-on: x\n\n  hub:\n    uses: ./.github/workflows/cd.hub.yml\n\nenv:\n  A: 1\n')
+  assert.throws(() => addJob('on: push\n', job), /has no jobs:/)
+})
+
+test('place: an area between its markers, by channel; replaced when changed, kept when newer', () => {
+  const p = { name: 'hello', kind: 'formula', package: 'dist/homebrew/Formula/hello.rb' }
+  const { link: area } = areas(p)
+  const skeleton = 'steps:\n      # hub:links begin\n      # hub:link:skills v1\n      - name: Link skills\n      # /hub:link:skills\n      # hub:links end\n'
+  const once = place(skeleton, 'links', 'link', area)
+  assert.equal(once.note, 'hub:link:brew added')
+  assert.ok(once.text.indexOf('# hub:link:brew v1') < once.text.indexOf('# hub:link:skills v1'), 'brew before skills')
+  assert.deepEqual(place(once.text, 'links', 'link', area), { text: once.text, note: null })
+  const edited = once.text.replace('name: hello', 'name: hallo')
+  const back = place(edited, 'links', 'link', area)
+  assert.equal(back.text, once.text)
+  assert.match(back.note, /^hub:link:brew replaced:\n- .*name: hallo\n\+ .*name: hello$/)
+  const newer = once.text.replace('# hub:link:brew v1', '# hub:link:brew v9')
+  assert.match(place(newer, 'links', 'link', area).note, /v9 is newer than this skill's v1: left as it is/)
+  assert.throws(() => place('# hub:links begin\n', 'links', 'link', area), /are not one pair/)
+  assert.throws(() => place(`# hub:links begin\n${area.join('\n')}\n${area.join('\n')}\n# hub:links end\n`, 'links', 'link', area), /there twice/)
+  assert.throws(() => place('# hub:links begin\n      # hub:link:brew v1\n# hub:links end\n', 'links', 'link', area), /does not close/)
+  assert.deepEqual(fromAreas(place(readFileSync(join(ROOT, 'skills/brew-action/workflows/cd.hub.yml'), 'utf8'), 'publish', 'publish', areas({ ...p, serviceOpen: 'hello open' }).publish).text), { name: 'hello', kind: 'formula', package: 'dist/homebrew/Formula/hello.rb', serviceUrl: undefined, serviceOpen: 'hello open' })
+})
+
+test('the migration helpers: jobs removed with their comment, needs renamed, source-tag rewritten', () => {
+  const text = 'jobs:\n  release:\n    runs-on: x\n\n  # publishes to the tap\n  brew:\n    needs: [ release ]\n    uses: ./.github/workflows/brew.yml\n\n  # notifies\n  notify:\n    needs: [ release, brew ]\n'
+  assert.equal(withoutJobs(text, ['brew']), 'jobs:\n  release:\n    runs-on: x\n\n  # notifies\n  notify:\n    needs: [ release, brew ]\n')
+  assert.equal(renameNeeds('    needs: [ release, brew, hub ]\n', ['brew'], 'hub'), '    needs: [ release, hub ]\n')
+  assert.equal(renameNeeds('    needs: [ brew ]\n', ['brew'], null), '    needs: [  ]\n')
+  assert.equal(renameNeeds('    needs: brew\n', ['brew'], 'hub'), '    needs: hub\n')
+  assert.equal(renameNeeds('    needs: [ a ]\n', ['brew'], 'hub'), '    needs: [ a ]\n')
+  const steps = '      - uses: octomation/brew-action@v0.2.0\n        with:\n          source-tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n'
+  assert.equal(renameSourceTag(steps), '      - uses: octomation/brew-action@v0.2.0\n        with:\n          tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n')
+})
+
+test('connect over the workflows of a project the earlier skill set up: brew.yml goes, the job hub comes, a second run changes nothing', { skip: !existsSync(PROTOTYPE) && 'the prototype of maintainer is not here' }, () => {
+  const dir = scratch('wf-proto-')
+  cpSync(PROTOTYPE, join(dir, '.github/workflows'), { recursive: true })
+  // a step of brew-action with the input of v0.1
+  const ci = join(dir, '.github/workflows/ci.yml')
+  const before = readdirSync(join(dir, '.github/workflows')).sort()
+  assert.ok(before.includes('brew.yml'))
+  const { files, notes } = connect(dir, { name: 'maintainer', serviceOpen: 'maintainer service open' })
+  assert.deepEqual([...files.keys()].sort(), ['.github/workflows/brew.yml', '.github/workflows/cd.hub.yml', '.github/workflows/cd.yml', '.github/workflows/ci.yml'])
+  assert.equal(files.get('.github/workflows/brew.yml'), null, 'the workflow of the earlier skill is removed')
+  assert.ok(notes.includes('.github/workflows/cd.yml: the job brew that called brew.yml removed; needs: names hub instead'), notes.join('\n'))
+  write(dir, files)
+  const cd = readFileSync(join(dir, '.github/workflows/cd.yml'), 'utf8')
+  const jobs = jobsOf(cd).list.map((j) => j.id)
+  assert.ok(!jobs.includes('brew') && jobs.at(-1) === 'hub', jobs.join(', '))
+  assert.doesNotMatch(cd, /brew\.yml/)
+  assert.match(cd, /^ {4}needs: \[ release, hub, skill, vanity, install \]$/m)
+  assert.match(cd, /\n\n {2}hub:\n {4}needs: \[ release \]\n {4}if: \$\{\{ !cancelled\(\) && needs\.release\.result == 'success' && startsWith\(github\.ref, 'refs\/tags\/'\) \}\}\n/)
+  assert.ok(cd.endsWith('secrets: inherit\n') && !cd.endsWith('\n\n'), 'one line break at the end')
+  assert.equal((cd.match(/\n\n {2}hub:/g) ?? []).length, 1, 'one blank line before the job')
+  assert.doesNotMatch(cd, /\n\n\n/)
+  const hub = readFileSync(join(dir, '.github/workflows/cd.hub.yml'), 'utf8')
+  assert.match(hub, /# hub:link:brew v1\n/)
+  assert.match(hub, /# hub:publish:brew v1\n/)
+  assert.match(hub, /service-open: maintainer service open\n/)
+  assert.match(readFileSync(ci, 'utf8'), /# hub:check:brew v1\n/)
+  // a second run changes nothing, and --check says so; the values come from the areas
+  assert.equal(connect(dir, {}).files.size, 0)
+  const lines = []
+  assert.equal(workflows(['--dir', dir, '--check'], { log: (m) => lines.push(m), error: (m) => lines.push(m) }), 0)
+  assert.equal(lines.at(-1), 'up to date')
+  assert.ok(lines.slice(0, -1).every((l) => l.includes('the commit of the tag is not known')), lines.join('\n'))
+})
+
+test('connect: a project without workflows gets cd.hub.yml, cd.yml and ci.hub.yml; source-tag of brew-action is rewritten', () => {
+  const dir = project({ 'README.md': '# x\n' })
+  assert.equal(workflows(['--dir', dir, '--name', 'hello', '--check'], quiet), 1)
+  assert.equal(workflows(['--dir', dir, '--name', 'hello'], quiet), 0)
+  assert.deepEqual(readdirSync(join(dir, '.github/workflows')).sort(), ['cd.hub.yml', 'cd.yml', 'ci.hub.yml'])
+  assert.equal(workflows(['--dir', dir, '--check'], quiet), 0)
+  // a release workflow of its own, a step of brew-action with source-tag
+  const other = project({
+    '.github/workflows/release.yml': 'on:\n  push:\n    tags: [ "v*" ]\njobs:\n  release:\n    runs-on: x\n    steps:\n      - uses: goreleaser/goreleaser-action@v7\n  check:\n    runs-on: x\n    steps:\n      - uses: octomation/brew-action@v0.1.0\n        with:\n          source-tag: v1\n',
+  })
+  const r = connect(other, { name: 'hello' })
+  const text = r.files.get('.github/workflows/release.yml')
+  assert.match(text, /^ {10}tag: v1$/m)
+  assert.match(text, /\n\n {2}hub:\n {4}needs: \[ release \]\n/)
+  assert.ok(r.notes.some((n) => n.includes('the input source-tag of brew-action is tag since v0.2.0: rewritten')))
+  assert.ok(r.notes.some((n) => n.includes('keeps no artifact homebrew')), 'the upload step is proposed')
+  write(other, r.files)
+  assert.equal(connect(other, {}).files.size, 0)
+  // two jobs that release: nothing changed, the edit printed
+  const two = project({ '.github/workflows/release.yml': 'on:\n  push:\n    tags: [ "v*" ]\njobs:\n  a:\n    steps:\n      - run: goreleaser release\n  b:\n    steps:\n      - run: gh release create x\n' })
+  const t = connect(two, { name: 'hello' })
+  assert.ok(!t.files.has('.github/workflows/release.yml'))
+  assert.ok(t.notes.some((n) => n.startsWith('the job that releases is not found for sure')))
+  // a broken pair of markers changes nothing and exits 2
+  const broken = project({ '.github/workflows/cd.hub.yml': '# hub:cd.hub v1 x\njobs:\n  # hub:links begin\n' })
+  assert.equal(workflows(['--dir', broken, '--name', 'hello'], quiet), 2)
+  assert.throws(() => connect(project({}), {}), /--name/)
+})
+
+// ------------------------------------------------------------------ revoke
+
+test('revoke: the names leave PUB_BREW; the sign goes under the class or cask line, once', () => {
+  assert.deepEqual(withoutNames('{"a":1,"b":2}', ['a', 'c']), { value: '{"b":2}', gone: ['a'] })
+  assert.deepEqual(withoutNames('{}', ['a']), { value: '{}', gone: [] })
+  assert.throws(() => withoutNames('{', ['a']), /not JSON/)
+  assert.throws(() => withoutNames('[]', ['a']), /not an object/)
+  const formula = 'class A < Formula\n  desc "x"\n  disable! date: "2020-01-01", because: :unmaintained\nend\n'
+  const once = revokedText(formula, { date: '2026-12-06', reason: 'the owner asked "why"' })
+  assert.equal(once, 'class A < Formula\n  disable! date: "2026-12-06", because: "revoked: the owner asked \\"why\\""\n  desc "x"\nend\n')
+  assert.ok(isRevoked(once))
+  assert.equal(revokedText(once, { date: '2027-01-01', reason: 'again' }), once, 'a second run changes nothing')
+  assert.equal(revokedText('cask "a" do\n  app "A.app"\nend\n', { date: '2026-12-06', reason: 'x' }), 'cask "a" do\n  disable! date: "2026-12-06", because: "revoked: x"\n  app "A.app"\nend\n')
+  assert.throws(() => revokedText('# nothing\n', { date: 'd', reason: 'r' }), /no class/)
+})
+
+test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () => {
+  const base = scratch('revoke-')
+  const origin = join(base, 'origin.git')
+  const seed = join(base, 'seed')
+  const hub = join(base, 'hub')
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin])
+  mkdirSync(seed)
+  git(seed, 'init', '-q', '-b', 'main')
+  const { dir: tap } = published()
+  for (const d of ['Formula', 'catalog', 'history']) cpSync(join(tap, d), join(seed, d), { recursive: true })
+  cpSync(join(TAP, 'Casks'), join(seed, 'Casks'), { recursive: true })
+  git(seed, 'add', '-A')
+  git(seed, 'commit', '-q', '-m', 'the tap')
+  git(seed, 'remote', 'add', 'origin', origin)
+  git(seed, 'push', '-q', 'origin', 'main')
+  execFileSync('git', ['clone', '-q', origin, hub])
+  // the stand-in gh: the organization variable in a file, every call logged
+  const state = join(base, 'pub_brew.json')
+  writeFileSync(state, JSON.stringify({ name: 'PUB_BREW', value: JSON.stringify({ maintainer: 325270885, sushi: 1 }) }))
+  const gh = join(base, 'gh')
+  writeFileSync(gh, `#!${process.execPath}\nconst fs = require('node:fs')\nconst a = process.argv.slice(2)\nfs.appendFileSync(${JSON.stringify(join(base, 'gh.log'))}, a.join(' ') + '\\n')\nif (a[0] === 'api' && a[1] === '-X') { const s = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, 'utf8')); s.value = a[a.indexOf('-f') + 1].slice(6); fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s)) }\nelse if (a[0] === 'api') process.stdout.write(fs.readFileSync(${JSON.stringify(state)}, 'utf8'))\nelse process.exit(3)\n`)
+  chmodSync(gh, 0o755)
+  const gitconfig = join(base, 'gitconfig')
+  writeFileSync(gitconfig, '[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n')
+  const env = { PATH: process.env.PATH, HOME: base, GIT_CONFIG_GLOBAL: gitconfig, GIT_CONFIG_NOSYSTEM: '1', BREW_REVOKE_GH: gh }
+  const revoke = (...args) => spawnSync(process.execPath, [join(ROOT, 'skills/brew-action/scripts/revoke.mjs'), ...args], { env, encoding: 'utf8' })
+  assert.equal(revoke('maintainer').status, 1, 'no reason: usage')
+  assert.equal(revoke('--reason', 'x', 'Bad_Name').status, 1)
+
+  let r = revoke('--reason', 'the owner asked', '--hub', hub, '--package', ROOT, '--no-push', 'maintainer')
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.match(r.stdout, /^PUB_BREW: removed maintainer$/m)
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, '{"sushi":1}')
+  assert.match(r.stdout, /^OK 0 record\(s\)$/m, 'the check of the tap ran before the commit')
+  assert.match(r.stdout, /^1 commit\(s\) not pushed \(--no-push\)$/m)
+  assert.ok(!existsSync(join(hub, 'catalog/maintainer')) && !existsSync(join(hub, 'history/maintainer')))
+  assert.ok(isRevoked(readFileSync(join(hub, 'Formula/maintainer.rb'), 'utf8')))
+  const message = git(hub, 'log', '-1', '--format=%B')
+  assert.match(message, /^chore\(maintainer\): revoke\n\nReason: the owner asked\n\n- catalog\/maintainer\/ removed\n- history\/maintainer\/ removed\n- Formula\/maintainer\.rb: disable!\n/)
+  assert.equal(git(origin, 'rev-list', '--count', 'main').trim(), '1', 'nothing pushed')
+
+  // the second run finishes it: nothing left to remove, the commit pushed
+  r = revoke('--reason', 'the owner asked', '--hub', hub, '--package', ROOT, 'maintainer')
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.match(r.stdout, /^PUB_BREW: none of the names is there; nothing to remove$/m)
+  assert.match(r.stdout, /^the tap holds nothing of the names to remove$/m)
+  assert.match(r.stdout, /^pushed 1 commit\(s\)$/m)
+  assert.equal(git(origin, 'rev-list', '--count', 'main').trim(), '2')
+  r = revoke('--reason', 'the owner asked', '--hub', hub, '--package', ROOT, 'maintainer')
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /^nothing to push$/m)
+  // a working copy with changes outside the names is refused
+  writeFileSync(join(hub, 'notes.txt'), 'x')
+  r = revoke('--reason', 'x', '--hub', hub, '--package', ROOT, 'sushi')
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /has uncommitted changes outside the names \(notes\.txt\)/)
+  rmSync(join(hub, 'notes.txt'))
+  // an interrupted run: its own changes are taken and the run goes on
+  writeFileSync(join(hub, 'Casks/sushi.rb'), readFileSync(join(hub, 'Casks/sushi.rb'), 'utf8').replace(/^(cask .* do)$/m, '$1\n  disable! date: "2026-12-06", because: "revoked: x"'))
+  r = revoke('--reason', 'x', '--hub', hub, '--package', ROOT, '--no-push', 'sushi')
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(r.stdout, /change\(s\) of an interrupted run are taken as they are/)
+  assert.match(readFileSync(join(hub, 'Casks/sushi.rb'), 'utf8'), /disable! date: "\d{4}-\d\d-\d\d", because: "revoked: x"/)
+  const calls = readFileSync(join(base, 'gh.log'), 'utf8').trim().split('\n')
+  assert.ok(calls.every((c) => c.startsWith('api ') && c.includes('orgs/octolab/actions/variables/PUB_BREW')), calls.join('\n'))
+})
+
+// edge cases: concurrent runs, multi-line revocations, migrations
+
+test('revoke: an earlier disable! or deprecate! over several lines goes whole; the sign is read over lines', () => {
+  const text = 'class X < Formula\n  deprecate! date: "2026-01-01",\n             because: "old"\n  desc "x"\n'
+  const out = revokedText(text, { date: '2026-12-06', reason: 'r' })
+  assert.equal(out, 'class X < Formula\n  disable! date: "2026-12-06", because: "revoked: r"\n  desc "x"\n')
+  assert.equal(revokedText(out, { date: 'x', reason: 'y' }), out)
+  assert.ok(REVOKED.test('  deprecate! date: "2026-01-01",\n    because: "revoked: z"'))
+  assert.ok(!REVOKED.test('  disable! date: "2026-01-01", because: :unmaintained\n  desc "revoked"'))
+})
+
+test('revoke: without the check of the tap nothing changes, PUB_BREW included', async () => {
+  const dir = scratch('revoke-nocheck-')
+  const log = join(dir, 'gh.log')
+  const gh = join(dir, 'gh')
+  writeFileSync(gh, `#!/bin/sh\necho "$@" >> ${log}\necho '{"value":"{}"}'\n`)
+  chmodSync(gh, 0o755)
+  await assert.rejects(revokeMain(['--reason', 'r', '--hub', dir, '--package', join(dir, 'none'), 'x'], { BREW_REVOKE_GH: gh }, { log: () => {} }), /catalog-check\.mjs: not found; nothing changed/)
+  assert.ok(!existsSync(log), 'gh was not called')
+})
+
+test('place: an area that holds another marker is a broken pair: refused', () => {
+  const text = ['jobs:', '  links:', '    steps:', '      # hub:links begin', '      # hub:link:brew v1', '      - run: brew', '      # hub:link:skills v1', '      - run: skills', '      # /hub:link:brew', '      # hub:links end', ''].join('\n')
+  assert.throws(() => place(text, 'links', 'link', areas({ name: 'x', kind: 'formula', package: 'dist/homebrew/Formula/x.rb' }).link), /holds the marker # hub:link:skills v1/)
+})
+
+test('renameNeeds: the block form of needs: too', () => {
+  const text = 'jobs:\n  notify:\n    needs:\n      - release\n      - brew\n      - hub\n    runs-on: x\n'
+  assert.equal(renameNeeds(text, ['brew'], 'hub'), 'jobs:\n  notify:\n    needs:\n      - release\n      - hub\n    runs-on: x\n')
+})
+
+test('renameSourceTag: a step on a pin of v0.1 moves to the pin of v0.2 with the input', () => {
+  const text = 'steps:\n  - uses: octomation/brew-action@v0.1.0\n    with:\n      source-tag: v1\n  - uses: other/action@v1\n    with:\n      source-tag: v1\n'
+  const out = renameSourceTag(text)
+  assert.match(out, /- uses: octomation\/brew-action@v0\.2\.0\n {4}with:\n {6}tag: v1\n/)
+  assert.match(out, /other\/action@v1\n {4}with:\n {6}source-tag: v1/)
+})
+
+test('connect: when the job that releases is not found for sure, the earlier layout stays as it is', () => {
+  const dir = scratch('wf-ambiguous-')
+  cpSync(PROTOTYPE, join(dir, '.github/workflows'), { recursive: true })
+  const cd = join(dir, '.github/workflows/cd.yml')
+  writeFileSync(cd, readFileSync(cd, 'utf8') + '  extra:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: gh release create x\n')
+  const { files, notes } = connect(dir, { name: 'maintainer' })
+  assert.ok(!files.has('.github/workflows/brew.yml'), 'brew.yml stays')
+  assert.ok(!files.has('.github/workflows/cd.yml'), 'cd.yml stays')
+  assert.ok(notes.some((n) => n.includes('stay as they are until the job hub is in the release workflow')), notes.join('\n'))
+})
+
+test('the check of the tap passes over the history of a record of a newer schema', async () => {
+  const { dir } = published()
+  const rp = join(dir, 'catalog/maintainer/index.json')
+  writeFileSync(rp, JSON.stringify({ schema: 3, anything: true }))
+  assert.ok(!(await checkCatalog(dir, { cue: () => cue })).problems.some((p) => p.startsWith('history/maintainer/')))
+})
+
+test('describe keeps a published record and writes no derived file of its tag; the history of other versions still comes', async () => {
+  const dir = scratch('tap-git-pub-')
+  git(dir, 'init', '-q')
+  const formula = readFileSync(join(TAP, 'Formula/maintainer.rb'), 'utf8')
+  mkdirSync(join(dir, 'Formula'))
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formula.replaceAll('0.6.2', '0.6.1'))
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'maintainer 0.6.1')
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formula)
+  git(dir, 'commit', '-q', '-am', 'maintainer 0.6.2')
+  mkdirSync(join(dir, 'catalog/maintainer'), { recursive: true })
+  cpSync(join(PUBLISHED, 'maintainer'), join(dir, 'catalog/maintainer'), { recursive: true })
+  const out = await describe({ dir, catalog: 'octolab/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0' }, { sourceClient: replayClient(SNAPSHOTS), cue, log: () => {}, warning: () => {} })
+  assert.equal(out.results.find((r) => r.name === 'maintainer').action, 'kept')
+  assert.ok(!out.written.includes('history/maintainer/v0.6.2.json'), 'the published version is its publisher\'s to write')
+  assert.ok(out.written.includes('history/maintainer/v0.6.1.json'))
+  const checked = await checkCatalog(dir, { cue: () => cue })
+  assert.deepEqual(checked.problems, [])
+  assert.ok(checked.warnings.some((w) => w.includes('has no file history/maintainer/v0.6.2.json')))
+})
+
+// edge cases: brackets, the project's own brew.yml, renames, needs:
+
+test('revoke: an earlier call in brackets over several lines goes whole', () => {
+  const text = 'class X < Formula\n  deprecate!(\n    date: "2026-01-01",\n    because: "old (sic)"\n  )\n  desc "x"\n'
+  assert.equal(revokedText(text, { date: '2026-12-06', reason: 'r' }), 'class X < Formula\n  disable! date: "2026-12-06", because: "revoked: r"\n  desc "x"\n')
+})
+
+test('connect: a brew.yml of the project\'s own and the job that calls it stay', () => {
+  const dir = scratch('wf-own-brew-')
+  cpSync(PROTOTYPE, join(dir, '.github/workflows'), { recursive: true })
+  const brew = join(dir, '.github/workflows/brew.yml')
+  writeFileSync(brew, readFileSync(brew, 'utf8').replace(/Added by the skill/g, 'Written by hand'))
+  const { files } = connect(dir, { name: 'maintainer' })
+  assert.ok(!files.has('.github/workflows/brew.yml'))
+  assert.match(files.get('.github/workflows/cd.yml'), /uses: \.\/\.github\/workflows\/brew\.yml/)
+  assert.match(files.get('.github/workflows/cd.yml'), /^ {2}hub:$/m)
+})
+
+test('renameNeeds: comments and blank lines inside the list, items at the indent of needs:, quoted ids', () => {
+  assert.equal(renameNeeds('    needs:\n      - release\n      # the tap\n      - brew\n    x: 1\n', ['brew'], 'hub'), '    needs:\n      - release\n      # the tap\n      - hub\n    x: 1\n')
+  assert.equal(renameNeeds('    needs:\n    - "brew"\n    x: 1\n', ['brew'], 'hub'), '    needs:\n    - hub\n    x: 1\n')
+  assert.equal(renameNeeds('    needs: [ "release", "brew" ]\n', ['brew'], 'hub'), '    needs: [ release, hub ]\n')
+})
+
+test('describe with a changelog neighbour: the file of the record\'s tag carries it as its notes', async () => {
+  const dir = scratch('tap-git-notes-')
+  git(dir, 'init', '-q')
+  mkdirSync(join(dir, 'Formula'))
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), readFileSync(join(TAP, 'Formula/maintainer.rb'), 'utf8'))
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'maintainer 0.6.2')
+  const links = join(dir, '..', `changelog-${Date.now()}.json`)
+  writeFileSync(links, JSON.stringify({ 325270885: { repository: 'octomation/maintainer', url: 'https://changelog.octolab.org/maintainer/v0.6.2/', slogan: 'Room to breathe' } }))
+  const out = await describe({ dir, catalog: 'octolab/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0', links: [`changelog=${links}`] }, { sourceClient: replayClient(SNAPSHOTS), cue, log: () => {}, warning: () => {} })
+  assert.ok(out.written.includes('history/maintainer/v0.6.2.json'))
+  assert.deepEqual(json(join(dir, 'history/maintainer/v0.6.2.json')).notes, { url: 'https://changelog.octolab.org/maintainer/v0.6.2/', slogan: 'Room to breathe' })
+  assert.deepEqual((await checkCatalog(dir, { cue: () => cue })).problems, [])
+})
+
+// edge cases: the sha of a record, a stale record, a rerun of describe
+
+test('the revocation sign in brackets over several lines', () => {
+  assert.ok(isRevoked('class X < Formula\n  deprecate!(\n    date: "2026-12-06",\n    because: "revoked: z"\n  )\n'))
+  assert.ok(!isRevoked('class X < Formula\n  deprecate!(\n    date: "2026-12-06",\n    because: :unmaintained\n  )\n  desc "revoked"\n'))
+})
+
+test('describe again with a changelog neighbour: the file of the derived record\'s tag follows the record, its listed_at kept', async () => {
+  const dir = scratch('tap-git-again-')
+  git(dir, 'init', '-q')
+  mkdirSync(join(dir, 'Formula'))
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), readFileSync(join(TAP, 'Formula/maintainer.rb'), 'utf8'))
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'maintainer 0.6.2')
+  const quietly = { sourceClient: replayClient(SNAPSHOTS), cue, log: () => {}, warning: () => {} }
+  await describe({ dir, catalog: 'octolab/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0' }, quietly)
+  const hp = join(dir, 'history/maintainer/v0.6.2.json')
+  const first = json(hp)
+  writeFileSync(hp, canonical({ ...first, listed_at: '2020-01-01T00:00:00Z' }))
+  const links = join(dir, '..', `changelog-again-${Date.now()}.json`)
+  writeFileSync(links, JSON.stringify({ 325270885: { repository: 'octomation/maintainer', url: 'https://changelog.octolab.org/maintainer/v0.6.2/', slogan: 'Room to breathe' } }))
+  const out = await describe({ dir, catalog: 'octolab/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0', links: [`changelog=${links}`] }, quietly)
+  assert.ok(out.written.includes('history/maintainer/v0.6.2.json'))
+  const v = json(hp)
+  assert.equal(v.listed_at, '2020-01-01T00:00:00Z')
+  assert.deepEqual(v.notes, { url: 'https://changelog.octolab.org/maintainer/v0.6.2/', slogan: 'Room to breathe' })
+  assert.deepEqual((await checkCatalog(dir, { cue: () => cue })).problems, [])
+})
+
+test('connect in the action\'s own repository: its areas call it as uses: ./, elsewhere by the pin', () => {
+  const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' })
+  // action.yml at the root and the origin octomation/brew-action
+  const own = project({ 'action.yml': 'name: brew-action\n', 'README.md': '# x\n' })
+  git(own, 'init', '-q')
+  git(own, 'remote', 'add', 'origin', 'git@github.com:octomation/brew-action.git')
+  assert.equal(ownRepository(own), true)
+  const r = connect(own, { name: 'hello' })
+  assert.ok(r.notes.some((n) => n.includes('uses: ./')), r.notes.join('\n'))
+  write(own, r.files)
+  const hub = readFileSync(join(own, '.github/workflows/cd.hub.yml'), 'utf8')
+  const ci = readFileSync(join(own, '.github/workflows/ci.hub.yml'), 'utf8')
+  assert.equal((hub.match(/uses: \.\/\n/g) ?? []).length, 2, 'link and publish')
+  assert.match(ci, /# hub:check:brew v1\n.*\n.*\n {8}uses: \.\/\n/)
+  assert.doesNotMatch(hub + ci, /octomation\/brew-action@/)
+  assert.match(hub, /actions\/checkout@[0-9a-f]{40} # v/, 'the actions of others stay pinned by sha')
+  assert.equal(connect(own, {}).files.size, 0, 'a second run changes nothing')
+  // the same name without action.yml, or action.yml under another name: the pin
+  const fork = project({ 'action.yml': 'name: x\n' })
+  assert.equal(ownRepository(fork, 'someone/brew-action'), false)
+  assert.equal(ownRepository(project({}), 'octomation/brew-action'), false)
+  assert.equal(ownRepository(fork, 'Octomation/Brew-Action'), true)
+  const f = connect(fork, { name: 'hello', repository: 'someone/brew-action' })
+  assert.match(f.files.get('.github/workflows/cd.hub.yml'), new RegExp(`uses: ${PIN.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\n`))
+  // an area of the pin in the own repository becomes ./ and back
+  write(fork, f.files)
+  const back = connect(fork, { repository: 'octomation/brew-action' })
+  assert.doesNotMatch(back.files.get('.github/workflows/cd.hub.yml'), /octomation\/brew-action@/)
+  assert.equal(renameSourceTag('      - uses: octomation/brew-action@v0.1.0\n        with:\n          source-tag: v1\n', './'), '      - uses: ./\n        with:\n          tag: v1\n')
+})
+
+test('connect pins the action by the commit of its tag: a lightweight and an annotated tag, no network, the own repository', () => {
+  const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@e', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@e' } }).trim()
+  const remote = scratch('remote-')
+  git(remote, 'init', '-q')
+  git(remote, 'commit', '-q', '--allow-empty', '-m', 'one')
+  const one = git(remote, 'rev-parse', 'HEAD')
+  git(remote, 'tag', 'v0.0.1')
+  git(remote, 'commit', '-q', '--allow-empty', '-m', 'two')
+  const two = git(remote, 'rev-parse', 'HEAD')
+  git(remote, 'tag', '-a', TAG, '-m', 'annotated')
+  const object = git(remote, 'rev-parse', TAG)
+  assert.notEqual(object, two, 'an annotated tag is an object of its own')
+  // the lightweight tag is its commit; the annotated one is peeled to it
+  assert.equal(resolveTag('v0.0.1', remote), one)
+  assert.equal(resolveTag(TAG, remote), two)
+  assert.equal(resolveTag('v9.9.9', remote), null)
+  assert.equal(resolveTag(TAG, join(remote, 'missing')), null)
+  assert.equal(pinOf(two), `octomation/brew-action@${two} # ${TAG}`)
+  assert.equal(pinOf(null), `octomation/brew-action@${TAG}`)
+
+  const was = process.env.BREW_ACTION_REMOTE
+  try {
+    // the tag is there: the areas carry its commit, the tag in the comment
+    process.env.BREW_ACTION_REMOTE = remote
+    const dir = project({ 'README.md': '# x\n' })
+    const r = connect(dir, { name: 'hello' })
+    assert.ok(!r.notes.some((n) => n.includes('not known')), r.notes.join('\n'))
+    write(dir, r.files)
+    const hub = readFileSync(join(dir, '.github/workflows/cd.hub.yml'), 'utf8')
+    const ci = readFileSync(join(dir, '.github/workflows/ci.hub.yml'), 'utf8')
+    assert.equal((hub.match(new RegExp(`uses: octomation/brew-action@${two} # ${TAG}\n`, 'g')) ?? []).length, 2)
+    assert.match(ci, new RegExp(`uses: octomation/brew-action@${two} # ${TAG}\n`))
+    assert.doesNotMatch(hub + ci, new RegExp(`@${object}|pin: sha`), 'never the tag object, never the old remark')
+    assert.equal(connect(dir, {}).files.size, 0, 'a second run changes nothing')
+    // the same sha gives the same bytes: the areas converge with the other hubs' skills
+    const twin = project({ 'README.md': '# x\n' })
+    write(twin, connect(twin, { name: 'hello', sha: two }).files)
+    assert.equal(readFileSync(join(twin, '.github/workflows/cd.hub.yml'), 'utf8'), hub)
+
+    // no network: the tag, a note, and a later run with the network pins the sha
+    process.env.BREW_ACTION_REMOTE = join(remote, 'missing')
+    const off = project({ 'README.md': '# x\n' })
+    const o = connect(off, { name: 'hello' })
+    assert.ok(o.notes.some((n) => n.includes(`${TAG}: the commit of the tag is not known`)), o.notes.join('\n'))
+    write(off, o.files)
+    assert.match(readFileSync(join(off, '.github/workflows/cd.hub.yml'), 'utf8'), new RegExp(`uses: octomation/brew-action@${TAG}\n`))
+    assert.equal(connect(off, {}).files.size, 0, 'offline again: nothing to change')
+    process.env.BREW_ACTION_REMOTE = remote
+    const on = connect(off, {})
+    assert.deepEqual([...on.files.keys()].sort(), ['.github/workflows/cd.hub.yml', '.github/workflows/ci.hub.yml'])
+    write(off, on.files)
+    assert.equal(readFileSync(join(off, '.github/workflows/cd.hub.yml'), 'utf8'), hub)
+    assert.equal(connect(off, {}).files.size, 0)
+
+    // the own repository: ./, whatever the tag
+    const own = project({ 'action.yml': 'name: brew-action\n' })
+    const s = connect(own, { name: 'hello', repository: 'octomation/brew-action' })
+    write(own, s.files)
+    assert.doesNotMatch(readFileSync(join(own, '.github/workflows/cd.hub.yml'), 'utf8'), /octomation\/brew-action@/)
+    assert.equal(connect(own, { repository: 'octomation/brew-action' }).files.size, 0)
+  } finally {
+    process.env.BREW_ACTION_REMOTE = was
+  }
+})

@@ -5,8 +5,6 @@
 // them and refuse what they cannot follow. docs/content/formula.md states the
 // contract.
 
-import { isName } from './hub-kit.mjs'
-
 export class UsageError extends Error {}
 export class RefusedError extends Error {}
 
@@ -25,10 +23,12 @@ export const otherKind = (kind) => (kind === 'formula' ? 'cask' : 'formula')
 export const tapName = (repository) => repository.replace(/\/homebrew-/, '/')
 export const installCommand = (kind, name, catalog) => `${KINDS[kind].install} ${tapName(catalog)}/${name}`
 
-// checkName returns a valid package name or throws a UsageError: one
-// kebab-case segment, the catalog name of hub-kit without a slash.
+// NAME is a package name, as schema/brew.cue takes it: one kebab-case segment.
+export const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+// checkName returns a valid package name or throws a UsageError.
 export function checkName(name) {
-  if (!isName(name) || name.includes('/')) {
+  if (typeof name !== 'string' || name.length > 100 || !NAME.test(name)) {
     throw new UsageError(`name ${JSON.stringify(name)}: kebab-case, at most 100 characters, e.g. maintainer`)
   }
   return name

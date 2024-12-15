@@ -1,6 +1,6 @@
 // Test doubles: the fixture release built by a real GoReleaser, and a fake
 // GitHub served over HTTP with the API endpoints the action uses: the
-// source repository's release, tag commit and files, and the tap's main
+// source repository, its release, tag commit and files, and the tap's main
 // branch, files, commits, tags and organization variables.
 
 import { execFileSync } from 'node:child_process'
@@ -36,18 +36,27 @@ export const CATALOG = 'octolab/homebrew-tap'
 export const TAG = 'v1.2.3'
 export const SHA = 'c0ffee0000000000000000000000000000000001'
 export const ASSETS = ['hello_1.2.3_darwin-amd64.tar.gz', 'hello_1.2.3_darwin-arm64.tar.gz', 'hello_1.2.3_linux-amd64.tar.gz', 'hello_1.2.3_linux-arm64.tar.gz', 'checksums.txt']
-export const ADMITTED = { name: 'PUB_HELLO', value: `hello=${SOURCE}` }
+export const REPOSITORY_ID = 4242
+// the source repository as the API describes it: the core reads its
+// description, homepage, topics, flags and license
+export const REPO = {
+  id: REPOSITORY_ID, full_name: SOURCE, description: '👋 Prints its version.', homepage: 'https://hello.example.com/',
+  topics: ['go', 'kind--cli', 'theme--dev-workflow', 'family--octolab'], is_template: false, archived: false, fork: false, parent: null,
+  license: { spdx_id: 'MIT' }, default_branch: 'main', private: false,
+}
+// the gate: PUB_BREW admits hello and hello-app from the source repository
+export const gate = (registry = { hello: REPOSITORY_ID, 'hello-app': REPOSITORY_ID }) => ({ name: 'PUB_BREW', value: JSON.stringify(registry) })
+export const ADMITTED = gate()
 
 export const read = (p) => readFileSync(fixture(p))
 export const text = (p) => readFileSync(fixture(p), 'utf8')
 
-// card is the files of the source repository the record comes from:
-// .github/card.json with its icon and preview.
-export const card = () => ({
-  '.github/card.json': read('card/card.json'),
-  'docs/public/icon.svg': read('card/icon.svg'),
-  'docs/public/og.png': read('card/og.png'),
-})
+// ICON is a valid icon.svg.
+export const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7"/></svg>\n'
+export const README = '# Hello\n\nPrints its version, and nothing else.\n'
+// picture is the files of the source repository the record takes at the
+// tag: README.md, the picture and the icon of the project.
+export const picture = () => ({ 'README.md': README, 'docs/public/thumb.png': read('record/thumb.png'), 'docs/public/icon.svg': ICON })
 
 const has = (cmd) => {
   try {
@@ -77,7 +86,9 @@ export function buildFixture() {
     TMPDIR: SCRATCH,
     GOCACHE: process.env.GOCACHE || join(SCRATCH, 'gocache'),
     GOMODCACHE: process.env.GOMODCACHE || join(SCRATCH, 'gomodcache'),
-    GOFLAGS: '-modcacherw',
+    // one go build at a time, with two jobs: the machine runs other work too
+    GOFLAGS: '-modcacherw -p=2',
+    GOMAXPROCS: '2',
     GOTOOLCHAIN: 'local',
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
@@ -92,7 +103,7 @@ export function buildFixture() {
   run('git', 'commit', '-q', '-m', 'fixture')
   run('git', 'tag', TAG)
   run('git', 'remote', 'add', 'origin', `https://github.com/${SOURCE}.git`)
-  run('goreleaser', 'release', '--clean', '--skip=publish,validate')
+  run('goreleaser', 'release', '--clean', '--skip=publish,validate', '--parallelism=1')
   built = join(dir, 'dist')
   return built
 }
@@ -106,6 +117,7 @@ const bytes = (v) => (Buffer.isBuffer(v) ? v : Buffer.from(v))
 // App writes, a publication of the action and another push alike.
 export class FakeGitHub {
   constructor({ tapFiles = {} } = {}) {
+    this.repos = new Map([[SOURCE.toLowerCase(), { ...REPO }]]) // repo -> what GET /repos/{repo} answers
     this.releases = new Map() // `${repo}@${tag}` -> { draft, prerelease, assets: [{ id, name }], sha }
     this.assets = new Map() // id -> Buffer
     this.nextAsset = 1
@@ -117,7 +129,9 @@ export class FakeGitHub {
     this.contentLimit = 1_000_000 // above it, the contents API leaves the content out
     this.requests = []
     this.moveBeforeCommit = 0 // the next N commits find main moved
+    this.concurrentFiles = null // what the concurrent run writes, Formula/other.rb by default
     this.tagRace = null // 'head' or 'root': the commit another run tags first
+    this.sourceTags = new Map() // repo -> tags without a release
   }
 
   head() {
@@ -127,7 +141,7 @@ export class FakeGitHub {
   // release adds a published release of a repository with its assets, a
   // list of names (checksums.txt is the fixture's, the rest empty) or
   // { name: bytes }, and its files at the tag.
-  release(repo, tag, { assets = ASSETS, files = card(), draft = false, prerelease = false, sha = SHA } = {}) {
+  release(repo, tag, { assets = ASSETS, files = picture(), draft = false, prerelease = false, sha = tag === TAG ? SHA : sha1(`${repo}@${tag}`), annotated = false, name = `${tag} — Says hello.`, published_at = '2026-01-02T03:04:05Z' } = {}) {
     const key = `${repo.toLowerCase()}@${tag}`
     const named = Array.isArray(assets) ? Object.fromEntries(assets.map((n) => [n, n === 'checksums.txt' ? read('dist/checksums.txt') : ''])) : assets
     const list = Object.entries(named).map(([name, b]) => {
@@ -135,7 +149,7 @@ export class FakeGitHub {
       this.assets.set(id, bytes(b))
       return { id, name }
     })
-    this.releases.set(key, { draft, prerelease, assets: list, sha })
+    this.releases.set(key, { draft, prerelease, assets: list, sha, annotated, name, published_at })
     this.sources.set(key, new Map(Object.entries(files).map(([k, v]) => [k, bytes(v)])))
   }
 
@@ -167,7 +181,11 @@ export class FakeGitHub {
         if (b.length > this.contentLimit) return json(200, { type: 'file', encoding: 'none', content: '', sha, path })
         return json(200, { type: 'file', encoding: 'base64', content: b.toString('base64'), sha, path })
       }
-      if ([...files.keys()].some((k) => k.startsWith(`${path}/`))) return json(200, [{ type: 'file', path: `${path}/x` }])
+      const under = [...files.keys()].filter((k) => k.startsWith(`${path}/`)).map((k) => k.slice(path.length + 1))
+      if (under.length) {
+        const names = [...new Set(under.map((k) => k.split('/')[0]))].sort()
+        return json(200, names.map((n) => ({ type: under.includes(n) ? 'file' : 'dir', name: n, path: `${path}/${n}` })))
+      }
       return notFound
     }
     let m
@@ -178,7 +196,7 @@ export class FakeGitHub {
       const input = variables.input
       if (this.moveBeforeCommit > 0) {
         this.moveBeforeCommit--
-        this.push({ 'Formula/other.rb': 'class Other < Formula\nend\n' }, 'concurrent')
+        this.push(this.concurrentFiles ?? { 'Formula/other.rb': 'class Other < Formula\nend\n' }, 'concurrent')
       }
       if (input.expectedHeadOid !== this.head().oid) {
         return json(200, { errors: [{ type: 'STALE_DATA', message: `Expected branch to point to "${input.expectedHeadOid}" but it did not` }] })
@@ -198,7 +216,7 @@ export class FakeGitHub {
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/releases\/tags\/(.+)$/))) {
       const r = this.releases.get(`${m[1].toLowerCase()}@${m[2]}`)
       if (!r || r.draft) return notFound
-      return json(200, { tag_name: m[2], draft: r.draft, prerelease: r.prerelease, assets: r.assets })
+      return json(200, { tag_name: m[2], name: r.name, published_at: r.published_at, draft: r.draft, prerelease: r.prerelease, assets: r.assets })
     }
     if ((m = p.match(/^\/repos\/[^/]+\/[^/]+\/releases\/assets\/(\d+)$/))) {
       if (!this.assets.has(Number(m[1]))) return notFound
@@ -211,9 +229,24 @@ export class FakeGitHub {
       if (req.headers.authorization) return json(400, { message: 'authorization sent to storage' })
       return { status: 200, headers: { 'Content-Type': 'application/octet-stream' }, body: this.assets.get(Number(m[1])) }
     }
-    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/commits\/(v[^/]+)$/))) {
+    // the tags of a source repository: those of its releases, and extra ones
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/tags$/)) && m[1] !== CATALOG) {
+      const repo = m[1].toLowerCase()
+      const names = [...this.releases.keys()].filter((k) => k.startsWith(`${repo}@`)).map((k) => k.slice(repo.length + 1))
+      for (const t of this.sourceTags.get(repo) ?? []) if (!names.includes(t)) names.push(t)
+      const page = Number(url.searchParams.get('page') || 1)
+      const per = Number(url.searchParams.get('per_page') || 30)
+      return json(200, names.slice((page - 1) * per, page * per).map((name) => ({ name })))
+    }
+    // the tag of a release: lightweight, or annotated with a tag object
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/git\/ref\/tags\/(v[^/]+)$/)) && m[1] !== CATALOG) {
       const r = this.releases.get(`${m[1].toLowerCase()}@${m[2]}`)
-      return r ? json(200, { sha: r.sha }) : json(422, { message: `No commit found for SHA: ${m[2]}` })
+      if (!r) return notFound
+      return json(200, { ref: `refs/tags/${m[2]}`, object: r.annotated ? { type: 'tag', sha: sha1(`tag ${r.sha}`) } : { type: 'commit', sha: r.sha } })
+    }
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/git\/tags\/([0-9a-f]{40})$/)) && m[1] !== CATALOG) {
+      const r = [...this.releases].find(([k, x]) => k.startsWith(`${m[1].toLowerCase()}@`) && x.annotated && sha1(`tag ${x.sha}`) === m[2])?.[1]
+      return r ? json(200, { sha: m[2], object: { type: 'commit', sha: r.sha } }) : notFound
     }
 
     // --- the tap ---
@@ -243,7 +276,7 @@ export class FakeGitHub {
     }
     if ((m = p.match(new RegExp(`^${tap}/commits/([0-9a-f]{40})$`)))) {
       const c = this.commits.find((x) => x.oid === m[1])
-      return c ? json(200, { sha: c.oid, commit: { message: c.message, verification: { verified: c.verified, reason: c.verified ? 'valid' : 'unsigned' } } }) : notFound
+      return c ? json(200, { sha: c.oid, commit: { message: c.message, committer: { date: c.date ?? '2026-02-03T04:05:06Z' }, verification: { verified: c.verified, reason: c.verified ? 'valid' : 'unsigned' } } }) : notFound
     }
     if (p === `${tap}/commits`) {
       const at = this.commits.findIndex((c) => c.oid === url.searchParams.get('sha'))
@@ -256,15 +289,27 @@ export class FakeGitHub {
       return b ? json(200, { sha: m[1], encoding: 'base64', content: b.toString('base64') }) : notFound
     }
     if ((m = p.match(new RegExp(`^${tap}/contents/(.+)$`)))) {
+      // without a ref, the default branch
       const ref = url.searchParams.get('ref')
-      const c = this.commits.find((x) => x.oid === ref)
+      const c = ref === null ? this.head() : this.commits.find((x) => x.oid === ref)
       return c ? contents(c.files, m[1]) : notFound
     }
 
-    // --- the source repository's files at a tag ---
+    // --- the source repository's files at a tag or its commit ---
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/))) {
-      const files = this.sources.get(`${m[1].toLowerCase()}@${url.searchParams.get('ref')}`)
+      const repo = m[1].toLowerCase()
+      const ref = url.searchParams.get('ref')
+      const tag = [...this.releases].find(([k, r]) => k.startsWith(`${repo}@`) && r.sha === ref)?.[0]
+      const files = this.sources.get(`${repo}@${ref}`) ?? (tag && this.sources.get(tag))
       return files ? contents(files, m[2]) : notFound
+    }
+    if ((m = p.match(/^\/repositories\/(\d+)$/))) {
+      const r = [...this.repos.values()].find((x) => x.id === Number(m[1]))
+      return r ? json(200, r) : notFound
+    }
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)$/))) {
+      const r = this.repos.get(m[1].toLowerCase())
+      return r ? json(200, r) : notFound
     }
     return notFound
   }
