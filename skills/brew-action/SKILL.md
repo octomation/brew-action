@@ -1,0 +1,93 @@
+---
+name: brew-action
+description: Connect a project to the OctoLab Homebrew tap (octolab/homebrew-tap) through octomation/brew-action, and take a package out of it. Puts the hub blocks into the project's AGENTS.md (the common block on how the hubs present a project and the block of the tap), puts the tap's areas into the shared hub workflow cd.hub.yml, the job hub into the release workflow and the check into CI, migrates the layout of the earlier skill, names what the owner of the tap has to do (PUB_BREW), and runs the check to show what the project lacks for a full card. Revokes a package from the tap on the owner's request. Use when a project should be installable with brew install from the tap, when its brew setup or its AGENTS.md section on releases needs to follow the tap, or when a package must leave the tap.
+metadata:
+  tool: brew-action
+  version: "0.2.0"
+  tool-version-range: ">=0.2.0 <0.3.0"
+  summary: "Connects a project to the OctoLab Homebrew tap: AGENTS.md blocks, cd.hub.yml, the release and CI jobs, a check of the card; revokes a package."
+  platforms: "macos linux"
+---
+
+# Connect a project to the Homebrew tap
+
+The tap shows a card for every package, built from the repository itself: its description, website, topics, README, `docs/public/thumb.png`, `docs/public/icon.svg`, the release, and the links the other hubs give about the project. This skill prepares a project for it. It works in the project's checkout and writes nothing to GitHub; only the revocation (section 6) writes, on the owner's request.
+
+`<skill>` below is the directory of this file. The skill keeps only its version, v0.2.0. `workflows.mjs` resolves the tag to its commit (`git ls-remote`, an annotated tag peeled) and pins `octomation/brew-action@<sha> # v0.2.0`; without the network or the tag it pins `@v0.2.0`, says so, and the next run pins the SHA.
+
+## 1. AGENTS.md
+
+```sh
+node <skill>/scripts/agents.mjs AGENTS.md
+```
+
+It puts two blocks into the section of AGENTS.md about releases: the common block `hub:presentation` (the same in every hub action's skill, word for word) and the tap's block `hub:brew`. Without such a section it adds `## Before a release` at the end and says so. Blocks already there stay where they are; an older version is replaced, a newer one is left and named, a block of the same version edited by hand is replaced and its diff printed. A second run changes nothing, and the skills of the other hubs, in any order, give the same file.
+
+Text outside the markers changes in one way only: every `og.png` on a line outside the blocks, fenced code included, becomes `thumb.png`, and the diff is printed. What else contradicts `thumb.png` there (a size such as `1733×908`, the geometry of an `assert`) is named, not edited: the image and its measurements are the owner's to redo. It writes nothing, names the line and exits 2 (`--check`: 1) when the file has a fenced code block that never closes, a carriage return (CRLF line breaks), a `hub:` marker without its pair, or one block twice: fix that first. `--check` prints what would change and exits 1 if anything would.
+
+Show the user the notes it prints.
+
+## 2. The workflows
+
+1. GoReleaser writes the package file without touching the tap. In `.goreleaser.yml`, `brews` (or `homebrew_casks`) with `skip_upload: true`; `repository` stays, or GoReleaser skips the file. A service: `service:` of the `brews` entry (the Formula's `service do` block), and its address `http://<name>.localhost:<port>/` in `caveats`.
+2. Run:
+
+   ```sh
+   node <skill>/scripts/workflows.mjs --name <name> [--cask] [--package dist/homebrew/…/<name>.rb] \
+     [--service-url http://<name>.localhost:<port>/] [--service-open '<binary> service open']
+   ```
+
+   It puts, each part only when missing, and a second run changes nothing:
+   - `.github/workflows/cd.hub.yml`, the one workflow of every hub, from its skeleton (`<skill>/workflows/cd.hub.yml`), with the tap's areas `hub:link:brew` and `hub:publish:brew`. Other hubs' areas stay; ours goes in alphabetical order of the channel. The workflow runs from the release, or by hand with a tag (section 5).
+   - the job `hub` in the release workflow (the one run by pushed tags), after the job that releases: `needs:` it, `uses: ./.github/workflows/cd.hub.yml` with the tag. Without a release workflow it writes the minimal `cd.yml`.
+   - the job `hub-check` with the area `hub:check:brew` in the workflow run on pull requests, or `ci.hub.yml` when there is none.
+   - the earlier skill's layout migrated, once the job `hub` is in place: its `brew.yml` removed with the job that calls it (`needs:` then names `hub`), and the input `source-tag` of a brew-action step rewritten as `tag`, the step moved to the pin of v0.2.0 with it. A workflow on v0.2.0 with `source-tag` publishes the latest stable tag instead of its own: the rename is incompatible. When the job that releases is not found for sure, the earlier layout stays as it is, since it is what still publishes.
+
+   In the action's own repository (`action.yml` at the root, the origin `octomation/brew-action`; `--repository` names it otherwise) the tap's areas call the action as `uses: ./`: a commit can't pin itself, and `./` is the code of the release commit. The other hubs' areas stay pinned by sha.
+
+   When it can't tell which job releases, or the job keeps no artifact `homebrew`, it prints what to add by hand: right after GoReleaser, the step that keeps `dist/homebrew` as the artifact `homebrew`, on stable tags only. It refuses with exit 2 and writes nothing when a hub marker has no pair or an area is there twice. `--check` prints and exits 1 if anything would change. Run `actionlint` after it.
+3. Inputs only for what is specific: `service-open` when the address alone shows nothing; `service-url` when `caveats` do not name the address. Nothing else: the card comes from the repository, and the neighbours from the other hubs' `link` steps.
+
+## 3. What the owner of the tap does
+
+The tap publishes a name only for the repository its organization variable `PUB_BREW` admits: `{"<name>": <repository id>}`. Tell the user that an owner of the tap's organization adds the pair once; the first refused `publish` prints the exact command. `cd.hub.yml` also needs the organization secrets `OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY`; without them `publish` warns and writes nothing.
+
+## 4. The check
+
+```sh
+npx -y github:octomation/brew-action#v0.2.0 check --name <name> [--formula dist/homebrew/Formula/<name>.rb]
+```
+
+With `GITHUB_TOKEN` set (`gh auth token`), it reads the repository's metadata and topics and the working copy's `README.md` and `docs/public/`, and prints the card as the tap would get it, the axes it read, what refuses it and the warnings. Show the user what the card lacks, field by field, and which step of the common block fixes it: the description line, the website, the topics `kind--…`, `theme--…`, `family--…` (one value each; a value the tap's dictionaries do not know yet is named, not refused), the README header, `thumb.png`, `icon.svg`. A refusal must be fixed before the next tag; warnings are for the user to decide. The same check runs in the job `hub-check` on every pull request. If the project's releases are tagged without a pull request, tell the user that `check` is then theirs to run before every tag, in the working copy of the release commit. A `thumb.png` must have the exact size: an existing `og.png` of another size cannot just be renamed.
+
+## 5. Publishing again, and what the tap promises
+
+Between releases the tap does not follow the repository. To bring a card up to date without a release (a new description, topics, website, or the neighbours), run the `Hubs` workflow (`cd.hub.yml`) by hand with the tag, or with an empty tag for the latest stable release. The run checks the tag out; it has no artifact, so `publish` takes the package file of that version from the tap. A file of the same version with other content is refused. Only the record changes, where the data changed; a run with nothing new writes nothing. The tap's tag `<name>--vX.Y.Z` is set once and never moves. A tag older than the tap's writes only its entry in `history/<name>/`. A prerelease tag: `publish` ends with `skip`, and `link` gives no link.
+
+What the tap promises, and what it doesn't (say it to the user when it matters):
+
+1. The tap does not follow the repositories: a new description, topics, website, archived status, rename or an edited release text reach the card only when the project publishes again.
+2. The neighbours in a record are what the publisher passed at its publication. They may differ from the other hub (one channel published, another failed; a neighbour revoked); a publication again fixes it.
+3. No link from a neighbour, no block of it. A missing link is no error for the record, the build or the publication.
+4. A revoked package leaves the catalog; what was installed is revoked by Homebrew's own means (`disable!`).
+5. The App token in the publication step is issued without `permission-*` and gets all the rights of the App's installation, which reading `PUB_BREW` needs. The owner accepts the risk: everything is in the owner's reach.
+
+## 6. Revoking a package
+
+Only when the owner asks. Under the owner's `gh` login (writing organization variables needs `admin:org`):
+
+```sh
+node <skill>/scripts/revoke.mjs --reason "<why>" --package <checkout of brew-action> [--hub <clone of the tap>] [--no-push] <name>...
+```
+
+`--package` is a checkout of `octomation/brew-action` at the version the tap pins: its check of the tap runs before the push. Inside that checkout (`skills/brew-action/`) the skill finds it by itself; a skill installed on its own does not, and the script stops before it changes anything.
+
+In this order, each step skipped when it is done already, so a second run finishes an interrupted one (the uncommitted changes it left to these names are taken as they are; any other change in the clone stops it): the names leave `PUB_BREW`; in a clone of the tap (`--hub`, else a temporary clone) one commit removes `catalog/<name>/` and `history/<name>/` and puts `disable! date: "<today>", because: "revoked: <reason>"` into the package file, which stays; the check of the tap runs before the push. The message names what is revoked and why: the commit is the audit. The sign `disable!` or `deprecate!` with a `because:` that starts with `revoked` hides the package from the catalog; neither `describe` nor the check of the tap takes it for a package without a record. Neighbours' records keep their links to it until their next publication.
+
+## Delivery
+
+The skill ships in the repository of the action, `skills/brew-action/`, self-contained: the scripts, the blocks and the workflows are next to this file, and nothing else is needed but Node.js 22 or later. The skills hub serves it as a plugin once the action's release publishes it there; until then copy it from a tag:
+
+```sh
+mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.2.0.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.2.0/skills/brew-action
+```
