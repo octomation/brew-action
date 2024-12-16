@@ -62,7 +62,6 @@ docs/                     the site at brew-action.octolab.org: Nextra, see docs/
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
 docs/public/thumb.png     the picture of the project, rendered from docs/scripts/thumb.html
 .github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
-.github/scripts/release-note.mjs  cd's check of the release note and the picture before a release
 .github/settings.json     the Pages domain, with HTTPS enforced
 ```
 
@@ -310,7 +309,9 @@ used again; our own rule is stricter: releases and tags stay.
    requests, and the announcement takes the slogan and the description.
    Set `version` in `package.json` to `X.Y.Z`: it is the Publisher of every
    commit the action writes, and `cd` refuses a tag it disagrees with.
-   `npm test` checks the newest note and the picture as `cd` does. Bring
+   `npm test` checks that the label of the picture names the newest note;
+   the note and the picture themselves are checked by changelog-action in
+   `cd`, before the release. Bring
    the site along: the note's label in `docs/content/changelog/_meta.js`, a
    card on top of `docs/content/changelog/index.mdx` (the previous one
    becomes `STABLE`), the label of `docs/public/thumb.png` (see
@@ -331,10 +332,10 @@ used again; our own rule is stricter: releases and tags stay.
    `Release notes: docs/content/changelog/vX.Y.Z.md`.
 4. Tag, and push the note's commit together with the tag; `cd` checks the
    tag (signed and verified by GitHub, on `main`, with the version of
-   `package.json`, and its note and picture with
-   `.github/scripts/release-note.mjs`, the rules of changelog-action), runs
-   every job of `ci` on it, publishes the release with the note's heading
-   as the title and the rest as the body, and then announces it:
+   `package.json`), runs every job of `ci` on it, checks the note and the
+   picture with changelog-action (`command: check`, the pin of the
+   announcement), publishes the release with the title and the body that
+   check gives, and then announces it:
 
    ```sh
    git tag -s vX.Y.Z -F "$annotation"
@@ -344,13 +345,15 @@ used again; our own rule is stricter: releases and tags stay.
 
    For a tag pushed before `cd` existed, or after it failed:
    `gh workflow run cd.yml -f tag=vX.Y.Z`. The release job checks out the
-   tag and runs its `.github/scripts/release-note.mjs`, so a dispatch works
-   for tags from v0.2.0 on; v0.1.0 has neither the script nor the picture.
+   tag and reads its note; a tag already released is not checked again, so
+   a dispatch for v0.1.0, which has no picture, only announces it.
 5. `cd` is green: the release job checks that the release is immutable
    and `gh release verify vX.Y.Z` passes, and the `changelog` job has
    written the record of the release into octopot/kamil.samigullin.info
    with octomation/changelog-action. Nobody announces a release by hand.
-   If the announcement fails after the release is out, rerun its job alone
+   Without the organization secrets `OCTOLAB_RELEASER_*` the `changelog`
+   job of a tag fails, so a release is never left unannounced in silence;
+   a dispatch only warns. If the announcement fails after the release is out, rerun its job alone
    (`gh run rerun <run-id> --failed`), or dispatch `cd` with the tag
    (`gh workflow run cd.yml -f tag=vX.Y.Z`): the announcement then runs
    with the workflow of `main`, and `-f dry-run=true` checks it without

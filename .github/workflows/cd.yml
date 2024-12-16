@@ -54,9 +54,6 @@ jobs:
           ref: refs/tags/${{ inputs.tag || github.ref_name }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 24.22.3 }
       # a release locks its tag for good: check everything before it exists
       - name: Check the tag
         id: tag
@@ -91,20 +88,33 @@ jobs:
             echo "::error::package.json says ${version}; bump it to ${TAG#v} in the release commit"
             exit 1
           fi
-          # the note and the picture pass what changelog-action asks of every
-          # project: an announcement that would be refused never gets a
-          # release; the title and the body are read from the note here too
-          title="$(node .github/scripts/release-note.mjs "${TAG}" "${RUNNER_TEMP}/notes.md")"
-          echo "title=${title}" >>"${GITHUB_OUTPUT}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            # a released tag keeps its release: its note is not read again
+            echo "::notice::${TAG} is already released; its note is not checked again"
+            echo "released=true" >>"${GITHUB_OUTPUT}"
+          fi
+      # the note and the picture pass what changelog-action asks of them, by
+      # the action itself at the pin of the announcement: an announcement
+      # that would be refused never gets a release. It gives the title and
+      # the body of the release, read from the note as the announcement reads it.
+      - name: Check the note and the picture
+        id: note
+        if: steps.tag.outputs.released != 'true'
+        uses: octomation/changelog-action@caf2f3b171d9517b8d4cfdfc749d859c2c2f3d9e # v0.2.0
+        with:
+          command: check
+          source-tag: ${{ inputs.tag || github.ref_name }}
+          notes-url: https://brew-action.octolab.org/changelog/{tag}/
 
       - name: Publish the release
         env:
-          TITLE: ${{ steps.tag.outputs.title }}
+          TITLE: ${{ steps.note.outputs.title }}
+          BODY: ${{ steps.note.outputs.body-file }}
         run: |
           if gh release view "${TAG}" >/dev/null 2>&1; then
             echo "::notice::${TAG} is already released"
           else
-            gh release create "${TAG}" --verify-tag --title "${TITLE}" --notes-file "${RUNNER_TEMP}/notes.md"
+            gh release create "${TAG}" --verify-tag --title "${TITLE}" --notes-file "${BODY}"
           fi
       - name: Verify the release
         run: |
@@ -132,7 +142,9 @@ jobs:
       contents: read
 
     steps:
-      # without the Releaser credentials warn and end successfully
+      # the Releaser credentials are organization secrets of octomation:
+      # without them a tag fails, so a release is never left unannounced
+      # in silence; a dispatch warns and ends successfully
       - name: Check the Releaser credentials
         id: preflight
         env:
@@ -141,6 +153,9 @@ jobs:
         run: |
           if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
             echo 'ready=true' >> "${GITHUB_OUTPUT}"
+          elif [ "${GITHUB_EVENT_NAME}" = push ]; then
+            echo '::error title=Changelog::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; the release is out, announce it with a dispatch of cd once they are.'
+            exit 1
           else
             echo '::warning title=Changelog::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; nothing was announced.'
             echo 'ready=false' >> "${GITHUB_OUTPUT}"
