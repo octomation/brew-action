@@ -1,7 +1,7 @@
 // The skill's insertion of the hub blocks into a publisher's AGENTS.md
 // (skills/brew-action/scripts/agents.mjs), blocks v2: the
 // common block word for word, the places, the order, the levels, the
-// replacement, the markers, the bytes, og.png (rule 8), idempotence, and one
+// replacement, the markers, the bytes, og.png, idempotence, and one
 // file from the four skills in every order.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -26,8 +26,9 @@ function permutations(xs) {
   return xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]))
 }
 
-// HUB_PRESENTATION names presentation-block.md of the hubs: the block of
-// the skill must be its fenced text, byte for byte.
+// HUB_PRESENTATION names the hubs' canonical text of the common block, a
+// Markdown file with the block fenced: the skill's block must be that text,
+// byte for byte.
 test('the common block is the canonical text, word for word', (t) => {
   assert.equal(parseBlock(PRESENTATION).channel, 'presentation')
   assert.equal(parseBlock(PRESENTATION).version, 2)
@@ -135,7 +136,7 @@ test('markers inside fenced code are text, not blocks', () => {
   assert.ok(text.includes('```markdown\n<!-- hub:brew v1 -->\n## Releasing in code\n<!-- /hub:brew -->\n```'))
 })
 
-test('rule 8: a step about og.png outside the blocks becomes thumb.png, with its diff, once', () => {
+test('og.png: a step about og.png outside the blocks becomes thumb.png, with its diff, once', () => {
   const { text, notes } = insert(read('old-version.md'), SKILLS.brew)
   assert.ok(text.includes('The social preview is docs/public/thumb.png, 1200×630.'))
   assert.ok(!text.includes('og.png'))
@@ -148,7 +149,7 @@ test('rule 8: a step about og.png outside the blocks becomes thumb.png, with its
   assert.ok(kept.includes('The og.png of skills.'))
 })
 
-test('rule 8: a size other than thumb.png’s is named, not edited', () => {
+test('og.png: a size other than thumb.png’s is named, not edited', () => {
   const { text, notes } = insert('## Releasing\n\nThe preview is docs/public/thumb.png, 1280×640.\n', SKILLS.brew)
   assert.ok(text.includes('1280×640'))
   assert.ok(notes.some((n) => n.includes('names the size 1280×640') && n.includes('check it by hand')))
@@ -190,7 +191,7 @@ test('a file that ends with blank lines keeps them before the new section, and g
   assert.ok(run('').startsWith('## Before a release\n\n'))
 })
 
-// rule 10 (edition 4): nothing is written, the reason and the line are named
+// a refusal: nothing is written, the reason and the line are named
 const refuses = (source, line, words) => {
   const r = insert(source, SKILLS.brew)
   assert.equal(r.text, source)
@@ -199,39 +200,39 @@ const refuses = (source, line, words) => {
   assert.ok(r.notes[0].includes(words), r.notes[0])
 }
 
-test('rule 10: a fence that never closes', () => {
+test('a refusal: a fence that never closes', () => {
   refuses('# P\n\n~~~text\nexample\n', 3, 'never closed')
   refuses('# P\n\n```\nexample\n', 3, 'never closed')
 })
 
-test('rule 10: a carriage return', () => {
+test('a refusal: a carriage return', () => {
   refuses('## Release\n\ntext\r\n', 3, 'U+000D')
   refuses('## Release\r\n', 1, 'U+000D')
 })
 
-test('rule 10: an opening marker without its closing one', () => {
+test('a refusal: an opening marker without its closing one', () => {
   refuses('# P\n\n<!-- hub:brew v1 -->\n\n## Releasing\n\nUser text that matters.\n', 3, 'no closing marker')
   refuses('# P\n\n<!-- hub:brew v1 -->\n\n```text\n<!-- /hub:brew -->\n```\n\n## Releasing\n', 3, 'no closing marker')
   refuses('<!-- hub:brew v1 -->\n<!-- hub:skills v1 -->\nx\n<!-- /hub:skills -->\n', 1, 'before the next opening one')
 })
 
-test('rule 10: a closing marker without its opening one', () => {
+test('a refusal: a closing marker without its opening one', () => {
   refuses('# P\n\n<!-- /hub:brew -->\n', 3, 'closes no block')
   refuses('<!-- hub:brew v1 -->\nx\n<!-- /hub:skills -->\n', 3, 'closes no block')
 })
 
-test('rule 10: one block twice', () => {
+test('a refusal: one block twice', () => {
   const block = '<!-- hub:brew v1 -->\nx\n<!-- /hub:brew -->\n'
   refuses(`## Release\n\n${block}\n${block}`, 7, 'second time (first at line 3)')
 })
 
-test('rule 10: markers in fenced code are text and refuse nothing', () => {
+test('a refusal: markers in fenced code are text and refuse nothing', () => {
   const text = run('## Releasing\n\n```text\n<!-- /hub:brew -->\n<!-- hub:skills v1 -->\n```\n')
   assert.ok(text.includes('```text\n<!-- /hub:brew -->\n<!-- hub:skills v1 -->\n```'))
   assert.ok(text.includes('<!-- hub:presentation v2 -->'))
 })
 
-test('rule 10: the CLI writes nothing and exits 2, --check exits 1', () => {
+test('a refusal: the CLI writes nothing and exits 2, --check exits 1', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agents-refuse-'))
   const file = join(dir, 'AGENTS.md')
   writeFileSync(file, '# P\n\n```\nx\n')

@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 // agents.mjs puts the hub blocks into a publisher's AGENTS.md: the common
 // block hub:presentation, word for word, and the block of this channel,
-// hub:brew, by the exact algorithm of the hubs (presentation-block.md,
-// edition 4). Every hub action's skill runs the same algorithm, so any order
-// of the four skills gives one file, byte for byte, and a second run changes
-// nothing.
+// hub:brew, by the exact algorithm the hubs share: every hub action's skill
+// runs the same one, so any order of the four skills gives one file, byte
+// for byte, and a second run changes nothing.
 //
 //   node agents.mjs [AGENTS.md]          write the file, print what changed
 //   node agents.mjs --check [AGENTS.md]  print what would change, exit 1 if anything
@@ -97,7 +96,7 @@ function closes(lines, code, at, channel) {
   return false
 }
 
-// refusal finds what rule 10 refuses, outside fenced code: a fence never
+// refusal finds what the skills refuse to touch, outside fenced code: a fence never
 // closed, a marker without its pair, a block twice. { line, reason } with a
 // 1-based line, or null.
 function refusal(lines) {
@@ -164,7 +163,7 @@ export function diff(a, b) {
 export function insert(text, blocks) {
   const ours = blocks.map((b) => (typeof b === 'string' ? parseBlock(b) : b))
   const source = text ?? ''
-  // the blocks are written with \n line breaks (rule 7): a file with \r
+  // the blocks are written with \n line breaks: a file with \r
   // would end up with mixed ones, and the skills could read its headings
   // apart, so it is left for the owner to convert
   if (source.includes('\r')) {
@@ -174,7 +173,7 @@ export function insert(text, blocks) {
   const trailing = source === '' || source.endsWith('\n')
   let lines = source === '' ? [] : source.replace(/\n$/, '').split('\n')
   const notes = []
-  // rule 10: what the skills could read apart is left to the owner
+  // what the skills could read apart is left to the owner
   const refused = refusal(lines)
   if (refused) return { text: source, refused: true, notes: [`line ${refused.line}: ${refused.reason}; nothing is changed: fix it and run again`] }
 
@@ -241,7 +240,7 @@ export function insert(text, blocks) {
     notes.push(`hub:${block.channel} v${block.version} added`)
   }
 
-  // rule 8: the step about the social preview, og.png, becomes
+  // the step about the social preview, og.png, becomes
   // the step about docs/public/thumb.png, the one file of the hubs' cards and
   // the site's og:image; the only edit outside the markers, its diff printed
   const { blocks: after } = scan(lines)

@@ -44,7 +44,7 @@ scripts/dev/              dry-run.mjs and core-out.mjs: the records and cores of
 schema/brew.cue           the contract: the record of a package in a tap, schema 2 and schema 1, #Version
 CONTRACT.md               the contract in prose: every field, its source, the commands, the gate, the check
 skills/brew-action/       the skill that connects a project: AGENTS.md blocks, the workflows, the check
-skills/brew-action/scripts/agents.mjs     the hub blocks of AGENTS.md, rule 8 (the old picture's name → thumb.png)
+skills/brew-action/scripts/agents.mjs     the hub blocks of AGENTS.md, the old picture's name → thumb.png
 skills/brew-action/scripts/workflows.mjs  cd.hub.yml, the job hub, hub-check or ci.hub.yml: the areas of brew
 skills/brew-action/scripts/revoke.mjs     takes packages out of the tap: PUB_BREW, then one checked commit
 skills/brew-action/workflows/             the verbatim skeletons: cd.hub.yml, cd.yml, ci.hub.yml, the jobs

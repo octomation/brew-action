@@ -173,7 +173,7 @@ The skill delivers the action's own release: the `skills` job in this repository
 ## 10. The connection skill and its delivery
 
 The skill is `skills/brew-action/` in the action's repository, in the layout and with the front matter the skills hub requires of a publisher. It:
-- inserts the shared block `hub:presentation` v2 into AGENTS.md word for word, and the block `hub:brew` v2 (`blocks/brew.md`), by the shared algorithm of the presentation block (`scripts/agents.mjs`); rule 8: every `og.png` on a line outside the `hub:` blocks, fenced code included, is replaced with `thumb.png`, and the diff is printed; contradicting sizes are only named;
+- inserts the shared block `hub:presentation` v2 into AGENTS.md word for word, and the block `hub:brew` v2 (`blocks/brew.md`), by the shared algorithm of the presentation block (`scripts/agents.mjs`); every `og.png` on a line outside the `hub:` blocks, fenced code included, is replaced with `thumb.png`, and the diff is printed; contradicting sizes are only named;
 - installs the layout of §9 (`scripts/workflows.mjs`) and migrates the old one (§3);
 - names the tap owner's step (`PUB_BREW`) and runs `check`;
 - revokes a package at the owner's request (`scripts/revoke.mjs`, §13). The check of the tap before the push needs the action package (`--package`, a checkout at the tap's pin); without it the script stops before any change. An interrupted run is finished by running it again: uncommitted changes of the same names are taken as they are, any other change of the clone is a refusal.
