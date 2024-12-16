@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { copyStubs } from '../scripts/dev/dry-run.mjs'
 import { hubCheck } from '../scripts/dev/hub-check.mjs'
 
 const TAP = fileURLToPath(new URL('fixtures/homebrew-tap/', import.meta.url))
@@ -18,7 +19,7 @@ function tapOf(catalog) {
   const dir = mkdtempSync(join(tmpdir(), 'hub-check-test-'))
   dirs.push(dir)
   for (const d of ['Formula', 'Casks']) cpSync(join(TAP, d), join(dir, d), { recursive: true })
-  if (catalog) cpSync(catalog, join(dir, 'catalog'), { recursive: true })
+  if (catalog) copyStubs(catalog, join(dir, 'catalog'))
   else mkdirSync(join(dir, 'catalog'))
   return dir
 }

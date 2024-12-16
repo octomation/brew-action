@@ -388,7 +388,7 @@ test('the migration helpers: jobs removed with their comment, needs renamed, sou
   assert.equal(renameNeeds('    needs: brew\n', ['brew'], 'hub'), '    needs: hub\n')
   assert.equal(renameNeeds('    needs: [ a ]\n', ['brew'], 'hub'), '    needs: [ a ]\n')
   const steps = '      - uses: octomation/brew-action@v0.2.0\n        with:\n          source-tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n'
-  assert.equal(renameSourceTag(steps), '      - uses: octomation/brew-action@v0.2.0\n        with:\n          tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n')
+  assert.equal(renameSourceTag(steps), `      - uses: octomation/brew-action@${TAG}\n        with:\n          tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n`)
 })
 
 test('connect over the workflows of a project the earlier skill set up: brew.yml goes, the job hub comes, a second run changes nothing', { skip: !existsSync(PROTOTYPE) && 'the prototype of maintainer is not here' }, () => {
@@ -568,10 +568,10 @@ test('renameNeeds: the block form of needs: too', () => {
   assert.equal(renameNeeds(text, ['brew'], 'hub'), 'jobs:\n  notify:\n    needs:\n      - release\n      - hub\n    runs-on: x\n')
 })
 
-test('renameSourceTag: a step on a pin of v0.1 moves to the pin of v0.2 with the input', () => {
+test('renameSourceTag: a step on a pin of v0.1 moves to the skill\'s pin with the input', () => {
   const text = 'steps:\n  - uses: octomation/brew-action@v0.1.0\n    with:\n      source-tag: v1\n  - uses: other/action@v1\n    with:\n      source-tag: v1\n'
   const out = renameSourceTag(text)
-  assert.match(out, /- uses: octomation\/brew-action@v0\.2\.0\n {4}with:\n {6}tag: v1\n/)
+  assert.ok(out.includes(`- uses: octomation/brew-action@${TAG}\n    with:\n      tag: v1\n`), out)
   assert.match(out, /other\/action@v1\n {4}with:\n {6}source-tag: v1/)
 })
 

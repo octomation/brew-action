@@ -22,7 +22,7 @@ import { main, VERSION } from '../scripts/action.mjs'
 import { cli } from '../scripts/cli.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
 import { coreOut } from '../scripts/dev/core-out.mjs'
-import { compare, describeTap, dryRun, FIXTURES } from '../scripts/dev/dry-run.mjs'
+import { asThisVersion, compare, copyStubs, describeTap, dryRun, FIXTURES } from '../scripts/dev/dry-run.mjs'
 import { tree } from '../scripts/offline.mjs'
 import { asciiJSON, parseTrailers } from '../scripts/record.mjs'
 import { scratch } from './fake.mjs'
@@ -41,11 +41,11 @@ const cue = await ensureCue()
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 
 // tapOf makes a local tap: the package files of the tap and, optionally, a
-// catalog/ to start from.
+// catalog/ to start from, as this version of the action writes it.
 function tapOf(catalog = null) {
   const dir = scratch('tap-')
   for (const d of ['Formula', 'Casks']) cpSync(join(FIXTURES.tap, d), join(dir, d), { recursive: true })
-  if (catalog) cpSync(catalog, join(dir, 'catalog'), { recursive: true })
+  if (catalog) copyStubs(catalog, join(dir, 'catalog'))
   return dir
 }
 
@@ -131,7 +131,7 @@ test('describe: a record of a newer schema is skipped, a broken package file is 
   assert.match(r.log, /^sushi: skipped \(schema 3 is newer than 2, which this action writes\)$/m)
   assert.match(r.log, /^pulse: untouched \(octomation\/pulse has no tag v0\.2\.9\)$/m)
   assert.deepEqual(json(join(tap, 'catalog/sushi/index.json')), { schema: 3, whatever: true })
-  assert.deepEqual(json(join(tap, 'catalog/pulse/index.json')), json(join(STUBS, 'as-is/catalog/pulse/index.json')), 'the last valid record stays')
+  assert.deepEqual(json(join(tap, 'catalog/pulse/index.json')), asThisVersion(json(join(STUBS, 'as-is/catalog/pulse/index.json'))), 'the last valid record stays')
 })
 
 test('publish of octomation/maintainer v0.6.2 gives the published example, with its files', async () => {

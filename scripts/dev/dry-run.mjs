@@ -20,13 +20,13 @@
 // from <stubs>/<state>/catalog by value, media by bytes. Exit 1 on a failed
 // command, check or difference. Nothing leaves the machine.
 
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-import { main } from '../action.mjs'
+import { main, VERSION } from '../action.mjs'
 import { checkCatalog } from '../catalog.mjs'
 import { cli as brewAction } from '../cli.mjs'
 import { ensureCue } from '../cue.mjs'
@@ -62,6 +62,28 @@ export async function describeTap(dir, env) {
 
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 
+// The stubs hold the records of schema 2 as the version of the action that
+// wrote them left them, and their publisher names that version. A stub is
+// compared, and copied into a tap, as this version writes it: with the
+// publisher of the version in package.json, so a release changes no stub.
+const ACTION_PIN = /^octomation\/brew-action@v\d+\.\d+\.\d+$/
+const THIS_ACTION = `octomation/brew-action@v${VERSION}`
+export const asThisVersion = (record) => (record?.schema === 2 && ACTION_PIN.test(record.publisher ?? '') ? { ...record, publisher: THIS_ACTION } : record)
+
+// copyStubs copies a catalog/ of the stubs to dest with the publisher of
+// this version, keeping the bytes of the records otherwise.
+export function copyStubs(catalog, dest) {
+  cpSync(catalog, dest, { recursive: true })
+  for (const n of readdirSync(dest)) {
+    const p = join(dest, n, 'index.json')
+    if (!existsSync(p)) continue
+    const text = readFileSync(p, 'utf8')
+    const record = JSON.parse(text)
+    const now = asThisVersion(record).publisher
+    if (now !== record.publisher) writeFileSync(p, text.replace(`"publisher": ${JSON.stringify(record.publisher)}`, `"publisher": ${JSON.stringify(now)}`))
+  }
+}
+
 // compare lists the differences of two catalog/ trees: records by value,
 // media by bytes.
 export function compare(actualRoot, expectedRoot) {
@@ -78,7 +100,7 @@ export function compare(actualRoot, expectedRoot) {
     const fe = readdirSync(de).sort()
     if (fa.join() !== fe.join()) out.push(`${n}: files ${fa.join(', ')}; the stub has ${fe.join(', ')}`)
     const ra = json(join(da, 'index.json'))
-    const re = json(join(de, 'index.json'))
+    const re = asThisVersion(json(join(de, 'index.json')))
     if (!isDeepStrictEqual(ra, re)) {
       const keys = (o, p = '') => Object.entries(o ?? {}).flatMap(([k, v]) => (v && typeof v === 'object' ? keys(v, `${p}${k}.`) : [`${p}${k}`]))
       for (const k of [...new Set([...keys(ra), ...keys(re)])]) {

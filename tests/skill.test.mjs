@@ -9,7 +9,7 @@
 //   skill (its brew.yml and the job that calls it go, the job hub comes).
 //
 // Offline: the tag of the action is not resolved, the areas pin the tag
-// (the commit of a tag is pinned by the test of resolveTag in stage7).
+// (the commit of a tag is pinned by the test of resolveTag in tests/v0.2.test.mjs).
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
