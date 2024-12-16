@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Every warning, notice and refusal of brew-action and its check command, quoted, with what causes it and how to fix it.
+description: Every warning, notice and refusal of brew-action's check, publish and link, of the check of the tap and of describe, quoted, with what causes it and how to fix it.
 ---
 
 # Troubleshooting
@@ -9,50 +9,88 @@ A refusal is one `::error::` line, and the step exits 1; a usage error
 exits 2. Nothing is written to the tap before the last check has passed,
 so after a fix, rerun the failed job: `gh run rerun <run-id> --failed`.
 It reads the artifact of the same run, and GoReleaser does not run again.
+Once the artifact has expired, publish by hand: **Actions → Hubs → Run
+workflow** with the tag, and `publish` takes the package file of that
+version from the tap, if it holds one.
 
-## The tap does not admit the project
-
-```text
-octolab/homebrew-tap does not admit tool=owner/tool. The owner of octolab admits it: create the variable PUB_TOOL = "tool=owner/tool" with access for selected repositories, if it does not exist (gh api -X POST orgs/octolab/actions/variables -f name=PUB_TOOL -f value=tool=owner/tool -f visibility=selected), then open it to the hub (gh api -X PUT orgs/octolab/actions/variables/PUB_TOOL/repositories/$(gh api repos/octolab/homebrew-tap -q .id)); a 404 while another edit of the same variable runs: wait and repeat. Then run the failed job again.
-```
-
-No organization variable shared with the tap says `tool=owner/tool`. The
-owner of octolab runs the first command for a new publisher and the
-second for every hub that admits it, then reruns the job. A variable
-edit is not a commit; nothing is lost when the second command answers 404
-while another edit of the same variable runs: wait and repeat it.
-
-## The token cannot read the gate
+## The tap does not admit the package
 
 ```text
-octolab/homebrew-tap: the token cannot read the organization variables shared with the hub (403). Grant the App the repository permission Variables: read, accept it on the installation, and mint the hub token without permission-* inputs.
+octolab/homebrew-tap does not admit tool from owner/tool. The owner admits it: id="$(gh api repos/owner/tool -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null && gh variable get PUB_BREW --org octolab | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
 ```
 
-The variables answered 401 or 403, and the job fails. Either the OctoLab
-Releaser App lacks the repository permission **Variables: read** (the
-owner grants it in the App's settings and accepts it on the octolab
-installation), or the token step narrows the token with a `permission-*`
-input, such as `permission-contents: write`: remove every `permission-*`
-input and keep `owner: octolab` and `repositories: homebrew-tap`.
-
-## The gate is unverified
+`PUB_BREW` has no key `tool`. The owner of the tap's organization runs
+the command: it reads the variable, adds the name with the id of the
+repository, writes the value back, and reads it again to see the pair
+survived a concurrent edit. Every step must succeed before the next, so an
+empty read never overwrites the registry, and the write changes the value
+alone: the taps the variable is shared with stay as they are. Then rerun
+the job. `publish` and `check` with a `token` ask the same gate.
 
 ```text
-::warning::the admission of tool=owner/tool to octolab/homebrew-tap is unverified: octolab/homebrew-tap: the organization variables are not readable (404); publishing anyway
+octolab/homebrew-tap has no PUB_BREW shared with it, so it admits no package. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs/octolab/actions/variables/PUB_BREW/repositories/$(gh api repos/octolab/homebrew-tap -q .id); or creates it with the first package: gh api orgs/octolab/actions/variables/PUB_BREW 2>&1 >/dev/null | grep -q 'HTTP 404' && id="$(gh api repos/owner/tool -q .id)" && v='{}' && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap --body "$v" && gh variable get PUB_BREW --org octolab | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
 ```
 
-Any other failure to read the variables: a 404, a server error, the
-network. The run goes on; the hub checks the publication again.
+The tap sees no `PUB_BREW`: the organization has none yet, or has one
+that is not shared with this tap. The action can't tell the two apart, so
+the message names both commands. The first shares an existing variable of
+selected visibility with one more tap, keeping the others; the second
+creates the variable with this package, and refuses to run when the
+organization has one already, so it never overwrites a registry the tap
+can't see.
+
+| Message | Fix |
+|:--|:--|
+| `octolab/homebrew-tap admits tool for another repository, not owner/tool; set the name input to another name, or the owner moves the name` | the name maps to another repository id: choose another `name`, or the owner changes the id |
+| `octolab/homebrew-tap: PUB_BREW is not valid JSON; the owner fixes the variable` | the variable must be a JSON object |
+| `octolab/homebrew-tap: PUB_BREW is not a JSON object of package name to repository id; the owner fixes the variable` | an array or a scalar: make it `{"tool":123456789}` |
+| `octolab/homebrew-tap: PUB_BREW holds a value that is not a repository id; the owner fixes the variable` | every value is a positive integer, the id, not `owner/name` |
+
+## The gate cannot be read
+
+The gate fails closed: every failure to read it fails the job, and
+nothing is written.
+
+```text
+octolab/homebrew-tap: the token cannot read the organization variables shared with it (403); grant the App the repository permission Variables: read and mint the token without permission-* inputs, or wait out a rate limit, then run the job again
+```
+
+The variables answered 401 or 403. Either the App lacks the repository
+permission **Variables: read** (the owner grants it in the App's settings
+and accepts it on the installation), or the token step narrows the token
+with a `permission-*` input, such as `permission-contents: write`: remove
+every `permission-*` input and keep `owner` and `repositories`. A 403 of
+a rate limit passes with time.
+
+| Message | Fix |
+|:--|:--|
+| `octolab/homebrew-tap: the organization variables are not readable (404); install the App on it, then run the job again` | the App is not installed on the tap, or `catalog-repository` names another repository |
+| `octolab/homebrew-tap: the organization variables could not be read (500); run the job again` | a server error or the network (`no response`): rerun the job |
+
+## The repository
+
+| Message | Fix |
+|:--|:--|
+| `owner/tool: the repository is not readable with the github-token` | `github-token` can't read the workflow's repository |
+| `owner/tool has id 123456789, but the workflow runs in repository 987654321` | the name now leads to another repository than the one the workflow runs in, such as after a transfer or a rename: run the job in the repository that holds the name |
 
 ## The release
 
 | Message | Fix |
 |:--|:--|
-| `v1.2.3-rc.1 is a prerelease: the tap takes stable releases only; run the brew job on vX.Y.Z tags only` | the job's `if:` must skip tags with a `-` |
-| `owner/tool: no published release v1.2.3; run the brew job after GoReleaser has published it` | `needs: [ release ]`; a draft release counts as none |
+| `owner/tool v1.2.3: GitHub marks the release as a prerelease; the tap takes stable releases only` | the tag is stable, the release is marked as a prerelease: unmark it, or publish the next stable release |
+| `owner/tool has no stable vX.Y.Z tag to publish again` | a run by hand with an empty `tag`, in a repository without a stable tag |
+| `no Formula of v1.2.3: the artifact of the release run is not here and octolab/homebrew-tap has no Formula/tool.rb; publish from the release run` | a run by hand publishes again only a version the tap holds; rerun the release run's `hub` job while its artifact lives |
+| `octolab/homebrew-tap holds Formula/tool.rb of v1.2.3 with other content: the artifact of a version never changes; a maintainer has to look at it` | the artifact of another GoReleaser run of the tag, or a Formula edited in the tap: a version is published once |
+| `octolab/homebrew-tap: tool v1.2.4 was published meanwhile, newer than v1.2.3; run it again to write the file of v1.2.3 only` | a newer release came first: rerun, and the run writes only the history file of v1.2.3 |
+| `octolab/homebrew-tap: history/tool/v1.2.3.json names …, but v1.2.3 points at …; a version never changes its commit` | the tag was moved after its publication: a maintainer has to look at it |
+| `octolab/homebrew-tap: history/tool/v1.2.3.json is of repository 123456789, not 987654321; …` | the file belongs to another repository |
+| `owner/tool: no published release v1.2.3; run the brew job after the release is published` | `needs: [ release ]`; a draft release counts as none |
 | `owner/tool v1.2.3: GitHub marks the release as a prerelease; the tap takes stable releases only` | the release is marked as a prerelease on GitHub |
-| `owner/tool: the tag v1.2.3 names no commit` | the tag is gone or points at no commit |
+| `owner/tool: no tag v1.2.3, or it names no commit` | the release has no tag of that name, or the tag points at no commit; the action reads the tag itself, never a branch of the same name |
+| `owner/tool v1.2.3 points at <sha>, but the workflow runs on <sha>` | the brew job runs on the tag, but the tag was moved since: publish the release the tag names now, or run the job from a branch |
 | `owner/tool v1.2.3: checksums.txt could not be downloaded` | `github-token` can't read the release's assets |
+| `owner/tool v1.2.3: the checksums files of the release disagree on tool_1.2.3_linux-arm64.tar.gz` | two checksums files list two sums for one file: keep one checksums file |
 
 ## The package
 
@@ -68,7 +106,7 @@ dist/homebrew/Formula/tool.rb: version "1.2.4" is not the release v1.2.3; it mus
 | `no "class <Name> < Formula" line: not a Formula` | the file is not a Formula |
 | `class Tool does not match the name tool-cli: Formula/tool-cli.rb defines class ToolCli` | the `name` input, or `brews[].name`, names another package |
 | `cask "tool-app" does not match the name tool: Casks/tool.rb is cask "tool"` | the same, for a Cask |
-| `version "1.2.4" is not the release v1.2.3; …` | the Formula of another release: the artifact of another run, or `source-tag` |
+| `version "1.2.4" is not the release v1.2.3; …` | the Formula of another release: the artifact of another run, or `tag` |
 | `no version line; …`, `version :latest is not a fixed version; …` | the package must say its version |
 | `url … does not download from the releases of owner/tool` | a download from elsewhere: a package publishes its own release only |
 | `url … downloads from the release v1.2.2, not v1.2.3` | the Formula of another release |
@@ -81,35 +119,197 @@ dist/homebrew/Formula/tool.rb: version "1.2.4" is not the release v1.2.3; it mus
 | `sha256 :no_check: every download needs its checksum` | give every download its sha256 |
 | `the Formula is empty`, `… is larger than 1024 KiB`, `… is not text` | not a Formula |
 
-`brew-action check` prints the same problems on a maintainer's machine:
-see [Check a Formula](/check-command/).
+`brew-action check --release` prints the same problems on a maintainer's
+machine: see [Check before a tag](/check-command/#a-package-against-its-release).
+
+## The service
+
+| Message | Fix |
+|:--|:--|
+| `service-url: the Formula has no service block; the input does not apply` | the Formula runs no `brew services`: drop the input, or add the `service do` block |
+| `service-open: a Cask runs no service; the input does not apply` | drop `service-url` and `service-open` for a Cask |
+| `service-url https://tool.octolab.org/ is not http://<name>.localhost:<port>/` | the local address of the service |
+| `service-open: one line of text with single spaces` | a command such as `tool service open` |
+
+The first two refuse `publish` and `check` alike, the last two are usage
+errors. A Formula with a service block and no address, neither in
+`caveats` nor in `service-url`, is published with `service.url: null` and
+a warning:
+
+```text
+tool: the service has no address: neither the service-url input nor the caveats name http://<name>.localhost:<port>/
+```
 
 ## The tap
 
 | Message | Fix |
 |:--|:--|
 | `octolab/homebrew-tap holds tool 1.3.0, newer than v1.2.3; refusing to downgrade it` | a patch of an older line stays a GitHub release |
-| `octolab/homebrew-tap: Formula/tool.rb installs from someone/tool, not from the releases of owner/tool; set the name input, or a maintainer moves it` | the name belongs to another repository: choose another `name` |
+| `octolab/homebrew-tap: Formula/tool.rb installs from someone/tool, not from the releases of owner/tool; set the name input, or a maintainer moves it` | the name belongs to another repository: choose another `name`. A renamed repository is not another: the action knows it by its id, from its record in the tap or from GitHub's redirect of the former name |
 | `octolab/homebrew-tap: catalog/tool/index.json describes someone/tool, not owner/tool; …` | the record belongs to another repository: the same |
 | `octolab/homebrew-tap holds Casks/tool.rb: a name is either a Formula or a Cask; a maintainer moves it first` | a maintainer removes the other kind first, with a migration in `tap_migrations.json` or `cask_renames.json` |
-| `octolab/homebrew-tap: Formula/tool.rb is not a file; a maintainer has to look at it` | a directory or a link where the Formula goes |
+| `octolab/homebrew-tap: Formula/tool.rb is not a file; a maintainer has to look at it` | a directory or a link where the Formula goes, or in `catalog/tool/` |
 | `octolab/homebrew-tap: no main branch, or the token can't read it` | the token is not installed on the tap |
 | `main of octolab/homebrew-tap kept moving; 5 attempts failed, run it again` | many publications at once: rerun the job |
 | `graphql: 200 [{"type":"FORBIDDEN",…}]`, `POST /repos/octolab/homebrew-tap/git/refs: 403 …` | the token can't write the tap: the App needs Contents: write and its installation on the tap |
 | `octolab/homebrew-tap: tool--v1.2.3 already tags a commit that is not a publication of tool v1.2.3 by brew-action (…: its headline is "…", …); a tag never moves, a maintainer has to look at it` | someone tagged another commit: a maintainer checks it and removes the tag, then rerun |
 
-## The record
+## The card
 
-These are warnings: the package is published all the same.
+What the project presents never refuses `publish`: the field
+says `null`, and a warning names the field, its class and the reason. In a
+run of the action each warning starts with the package's name:
 
-| Warning | Fix |
+```text
+::warning::tool: project.emoji: warning, the description of the repository does not start with an emoji; the field is null
+```
+
+`check` refuses on a **form error** and warns about the rest.
+
+| Field and reason | Class | Fix |
+|:--|:--|:--|
+| `project.about: … the repository has no description` | warning | `gh repo edit --description "🧰 What the tool does."` |
+| `project.emoji: … the description of the repository does not start with an emoji` | warning | put one emoji in front, followed by text; ℹ️ is a letter to Unicode and is no emoji here |
+| `project.about: … the description of the repository is not one line of text` | warning | one line, no control characters |
+| `project.url: … the homepage of the repository is not a plain https URL (…)` | warning | an https homepage, or none |
+| `project.kind: … no kind--… topic: add one, e.g. kind--cli, kind--app, kind--service` | warning | add one `kind--…` topic |
+| `project.theme: … no theme--… topic: add one, e.g. theme--agents, theme--dev-workflow` | warning | add one `theme--…` topic |
+| `project.kind: … more than one kind--… topic` (and `theme`, `family`, `status`) | form error | one value per axis |
+| `project.kind: … the topic kind-- has no value` | form error | `kind--<value>` |
+| `project.kind: … the kind--… value is not lowercase letters and digits with single hyphens` | form error | a value of the form `[a-z0-9]+(-[a-z0-9]+)*` |
+| `project.kind: … kind--template, but the repository is not a template`, `… the repository is a template, but a kind--… topic declares another kind` | form error | `kind--template` exactly on a template repository |
+| `project.status: … status--archived: an archived project is declared by the Archived flag` | form error | drop the topic and archive the repository |
+| `project.title: … no README.md`, `… README.md has no level-one heading` | warning | a README that opens with `# Name` |
+| `project.title: … the heading of README.md is a generic word` | warning | the project's own name, not `Tool` or `Service` |
+| `project.description: … README.md has no paragraph of prose after its heading` | warning | a paragraph right after the heading |
+| `project.description: … the first paragraph of README.md is longer than 400 characters` | warning | shorten it |
+| `thumb: … no docs/public/thumb.png` | warning | add the picture at the tag |
+| `thumb: form error, wrong-size (1733x908)`, `too-large (…)`, `not-png` | form error | a PNG of 2400×1260 or 1200×630, at most 2 MiB |
+| `icon: … no docs/public/icon.svg` | warning | add the icon at the tag |
+| `icon: form error, too-large (…)`, `not-xml (…)`, `root-not-svg (…)`, `forbidden-element (script)`, `event-attribute (onload)`, `external-reference (…)`, … | form error | an SVG of at most 64 KiB, without scripts, event attributes or references outside the file |
+| `slogan: … the name of the release does not read "<tag> — <Slogan>."` | warning | name the release `v1.2.3 — Slogan.`, the slogan at most 48 characters |
+| `published_at: … the tag has no GitHub release` | warning | `describe` only: a tag without a release |
+
+Before a refusal for the topics, `check` says how full they are:
+
+```text
+topics: 20 of 20 places taken; 1 short of what the axes need
+```
+
+GitHub keeps 20 topics: make room for `kind--…` and `theme--…`. The
+older form `kind-cli` is not read at all: rename such topics.
+
+A value outside the ones in use is no error; `check` names it in a note,
+so a typo shows:
+
+```text
+note: kind--clii: not among the values in use (cli, app, action, service, library, research, catalog, template, site); the catalog shows it as it is
+```
+
+The package and the repository may disagree too. Each is a warning for
+`publish`, which keeps the declared kind, and a refusal of `check`:
+
+| Message | Fix |
 |:--|:--|
-| `owner/tool v1.2.3 has no .github/card.json: the package is published without a catalog record, and the tap shows it from the package alone` | add the manifest; the next release writes the record |
-| `owner/tool v1.2.3: .github/card.json is not JSON (…); the catalog record is not written` | fix the JSON |
-| `owner/tool v1.2.3: .github/card.json: colour is not a field; …; the catalog record is not written` | every problem of the manifest is listed: fix them |
-| `owner/tool v1.2.3: icon: no event handler attributes; catalog/tool/icon.svg is left out` | the icon fails its check: no script, no handler, no external reference, at most 64 KiB |
-| `owner/tool v1.2.3: og: 300x200 is smaller than 600x315; catalog/tool/og.png is left out` | the preview fails its check |
-| `owner/tool v1.2.3: og: docs/public/og.png is not a file at v1.2.3; catalog/tool/og.png is left out` | the manifest names a file the tag doesn't have |
+| `the Formula runs a service (service do), but the topics declare kind--cli` | `kind--service`, or no service block |
+| `the topics declare kind--service, but the Formula has no service block` | the service block, or another kind |
+| `the Cask installs an app, but the topics declare kind--cli` | `kind--app` |
+| `the topics declare kind--app, but the Formula installs no app` | another kind |
+
+A license is a warning everywhere:
+`the Formula's license Apache-2.0 is not the repository's MIT`.
+
+## The schema
+
+A record the schema refuses is a refusal of `publish`, before anything is
+written:
+
+```text
+the record of tool does not pass schema/brew.cue:
+project.about: invalid value …
+```
+
+with what `cue vet` reports: the field and why. Since every value the
+project presents is checked before, this means a value the action does
+not expect; report it. cue itself can fail too:
+
+| Message | Fix |
+|:--|:--|
+| `cue v0.18.0 has no pinned build for win32/x64; run the job on Linux or macOS` | `runs-on: ubuntu-24.04` |
+| `downloading cue_v0.18.0_linux_amd64.tar.gz: 503` | GitHub's release downloads failed: rerun the job |
+| `cue_v0.18.0_linux_amd64.tar.gz: sha256 … is not the pinned …` | the download is not the pinned release: rerun, and report it if it stays |
+
+## The neighbours
+
+`publish` warns about the input `links` and goes on; no neighbour is no
+error:
+
+| Warning | |
+|:--|:--|
+| `links: the input is not JSON; the record has no neighbors`, `… not a JSON object …` | pass `${{ needs.links.outputs.links }}` |
+| `links.install: no https url; the link is left out` | the neighbour's `link` step gave a link without its card |
+| `links.skills.skills: not a valid skills; left out`, `links.install.install: 1 command(s) not { id, command }; left out` | a bad fact of a neighbour: the rest of its link stays |
+
+`link` gives no link, exits 0 and logs `no link:` with the reason:
+
+| Reason | |
+|:--|:--|
+| `v1.2.3-rc.1 is a prerelease: the tap publishes stable releases only` | as intended |
+| `owner/tool is not public: its links stay out of the neighbours' records` | as intended |
+| `octolab/other-tap has no catalog site this action knows: the card address is unknown` | the tap has no catalog whose addresses the action knows |
+| `owner/tool is not readable with the github-token` | the token |
+
+and notes `no .goreleaser.yml at the tag: the service facts are left out`
+or `.goreleaser.yml has no brews entry tool: …` when it can't read the
+facts of the service.
+
+## The check of the tap
+
+`node <brew-action>/scripts/catalog-check.mjs .` prints every problem and
+exits 1 on any; warnings pass.
+
+| Problem | Fix |
+|:--|:--|
+| `history/tool/: no record catalog/tool/index.json; a revocation removes both` | remove the history, or restore the record |
+| `history/tool/v1.2.3.json: its tag is "v1.2.4", the file name v1.2.3.json` | the file is named by its tag |
+| `history/tool/v1.2.3.json: repository_id …, the record's …` | the history belongs to the record's repository |
+| `history/tool/v1.2.3.json: slogan "…", the record's "…"` (any common field, `package`, `notes`) | the file of the record's tag says what the record says: publish again |
+| `Formula/tool.rb: revoked, but catalog/tool/ or history/tool/ is still there` | a revocation removes both: run `revoke.mjs` again |
+
+| Warning | |
+|:--|:--|
+| `catalog/tool/index.json: version v1.2.3 has no file history/tool/v1.2.3.json; a publication on the new pin writes it` | a publisher on an old pin of the action: the next publication on v0.2.0 writes it |
+| `catalog/tool/index.json: stale record of v1.2.2, the package file is at 1.2.3; the next publication fixes it` | the Formula was updated without the action |
+| `Formula/tool.rb: no record; describe writes a derived one` | a package nobody published yet |
+
+## describe
+
+[`describe`](/describe/) runs locally. A package it can't describe keeps
+what it has and is listed with the reason; the others go on.
+
+| Reason | Fix |
+|:--|:--|
+| `revoked: the package file carries the sign of a revocation` | as intended: a revoked package gets no record |
+| `owner/tool has no tag v1.2.3` | the package file names a version the repository has no tag of |
+| `repository 123456789 is not visible to the token`, `owner/tool is not visible to the token` | a private or deleted repository |
+| `the downloads come from several releases: …`, `the download … is not one of a GitHub release`, `the package file downloads nothing` | the package file of the tap: one release of one repository |
+| `the downloads come from the release v1.2.2, not v1.2.3 of the version line` | the package file disagrees with itself |
+| `Formula/tool.rb has no version line` | the package file must say its version |
+| `the tap holds both Formula/tool.rb and Casks/tool.rb` | a maintainer removes one |
+| `schema 3 is newer than 2, which this action writes` | a newer action wrote the record: run the newer action |
+
+Warnings of a run:
+
+| Warning | |
+|:--|:--|
+| `tool: stale record: its tag is v1.2.2, the package file is at 1.2.3` | a published record is kept; the next publication fixes it |
+| `tool: the package downloads from owner/old-tool, the repository 123456789 is now owner/tool: renamed` | the record follows the new name; the Formula keeps the old URLs until the next release |
+| `tool: catalog/tool/index.json is not JSON; it is replaced` | |
+
+| Refusal of the whole run | Fix |
+|:--|:--|
+| `the working copy describe would leave does not pass the check of the tap; nothing is written:` and the problems | the problems name the records and the history files |
+| `describe needs --hub DIR, a working copy of the tap` | name the working copy |
 
 ## The tag is not created
 
@@ -117,15 +317,14 @@ These are warnings: the package is published all the same.
 ::warning::octolab/homebrew-tap holds tool v1.2.3, but no publication commit of brew-action wrote it (…: its headline is "Brew formula update for tool version v1.2.3", it has no Publisher trailer of octomation/brew-action, …); tool--v1.2.3 is not created: it tags publications only
 ```
 
-The tap holds exactly what the run would write, but a commit someone else
-pushed wrote it, such as GoReleaser's own push of the Formula, and the
-project has no manifest to write a record from. The tag names publications
-only: add `.github/card.json`, and the next release publishes with its tag.
+The tap holds exactly what the run would write, the record included, but
+a commit someone else pushed wrote it. The tag names publications only:
+the next publication of the package writes its commit and its tag.
 
 ## Notices
 
 ```text
-::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.0, newer than octomation/brew-action@v0.1.0; nothing to do
+::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.1, newer than octomation/brew-action@v0.2.0; nothing to do
 ```
 
 A rerun with an older pin of the action keeps what a newer one wrote.
@@ -134,12 +333,36 @@ A rerun with an older pin of the action keeps what a newer one wrote.
 
 | Message | Fix |
 |:--|:--|
-| `the action needs the input(s): token` | pass the token of the tap |
+| `command must be one of check, publish, link, not deploy` | |
+| `describe is no command of the action any more: it fills a tap once, locally (npx … describe --hub <tap>); a project publishes again by hand instead (cd.hub.yml)` | drop the step: run `cd.hub.yml` by hand to publish again |
+| `check does not take the input(s): dry-run` | each command takes its own inputs: see [the reference](/reference/#inputs) |
+| `the action needs the input catalog-repository` | name the tap: `catalog-repository` has no default |
+| `publish needs the input token` | pass the token of the tap |
+| `link needs the input tag` | pass `tag: ${{ needs.tag.outputs.tag }}` |
 | `one of the inputs formula or cask is required, e.g. formula: dist/homebrew/Formula/<name>.rb` | pass the file |
 | `formula and cask exclude each other` | pass one |
 | `formula dist/homebrew/Formula/tool.rb: no such file; download the artifact of the release job first` | the download step, or the path |
 | `formula …: a Ruby file, <name>.rb` | pass the `.rb` file |
-| `source-tag main: release tags look like vX.Y.Z` | on a branch, pass the tag as `source-tag` |
+| `Unexpected input(s) 'source-tag'` (a warning of GitHub) | `source-tag` is `tag` since v0.2.0 and is not read: rename it, or let the skill do it |
+| `tag main: release tags look like vX.Y.Z` | pass the released tag as `tag`, or leave it empty for the latest stable one |
 | `name "Tool": kebab-case, at most 100 characters, e.g. maintainer` | the `name` input, or the file name |
 | `dry-run must be true or false, not yes` | |
-| `catalog-repository … is not owner/name` | |
+| `catalog-repository … is not owner/name: name the tap, e.g. octolab/homebrew-tap` | |
+
+## The check command
+
+`brew-action check` prints the warnings as `warning: …` and the
+refusals as `refused: …` on stderr, the verdict last, and these of its
+own:
+
+| Message | Fix |
+|:--|:--|
+| `the repository (unknown) is not owner/name`, `--repository: unknown is not owner/name` | outside a checkout of the repository, pass `--repository` |
+| `name "": kebab-case, at most 100 characters, e.g. maintainer` | pass `--name`, or a package file |
+| `--formula dist/homebrew/Formula/tool.rb: no such file`, `formula …: no such file` | the path, from the current directory or `--dir` |
+| `--tag: only with --release; check runs before the tag` | `--tag` belongs to `--release` |
+| `--catalog, --service-url: not with --release` | the card's flags don't apply to the release check |
+| `one of --formula or --cask is required`, `--formula and --cask exclude each other` | `--release` checks one file |
+| `--tag (none): release tags look like vX.Y.Z` | pass `--tag`, or a file with a `version` |
+| `no package file: neither the formula or cask input nor octolab/homebrew-tap has tool; the declared kind is not compared with it` | a warning: pass a snapshot build's file with `--formula`, or publish first |
+| `Unknown option '--card'` | the `--card` of v0.1.0 is gone: the card comes from the repository and the working copy |

@@ -2,9 +2,10 @@
 
 // The illustrations of the landing page (content/index.mdx). They show sample
 // runs: the commit hashes are made up; the Formula of octomation/maintainer
-// v0.6.2 is tests/fixtures/tap/maintainer.rb, and the checks, decisions,
-// messages, the commit and the record are the action's own
-// (scripts/package.mjs, scripts/publish.mjs and scripts/hub-kit.mjs).
+// v0.6.2 is tests/fixtures/tap/maintainer.rb, the record is the one the check
+// command prints for it, and the checks, decisions, messages, the commit and
+// the tag are the action's own (scripts/package.mjs, scripts/publish.mjs,
+// scripts/gate.mjs, scripts/record.mjs and schema/brew.cue).
 import { useState } from 'react'
 
 /* ——— A command with a copy button ——— */
@@ -29,12 +30,12 @@ export function Command({ children, label, prompt = '$' }) {
 
 // In the order the action checks them (scripts/publish.mjs).
 const CHECKS = [
-  ['PUB_MAINTAINER', 'the tap admits octomation/maintainer'],
+  ['PUB_BREW', 'the tap admits maintainer from octomation/maintainer'],
   ['v0.6.2', 'a published release, not a prerelease'],
   ['class Maintainer', 'the Formula of the name maintainer'],
   ['version "0.6.2"', 'the release, nothing else'],
   ['4 downloads', 'each an asset of v0.6.2 with its own sha256'],
-  ['.github/card.json', 'the record, its icon and preview'],
+  ['schema/brew.cue', 'the record from the repository, with thumb.png'],
 ]
 
 // Every element of the stage enters at its own beat (--d), in CSS: the page
@@ -59,7 +60,7 @@ export function ReleaseStage() {
           <div className="ba-job ba-beat" style={{ '--d': 2 }}>
             <span className="ba-job-dot" aria-hidden="true" />
             <span><b>cd</b> · Publishing the Formula</span>
-            <small>uses: octomation/brew-action@v0.1.0</small>
+            <small>uses: octomation/brew-action@v0.2.0</small>
           </div>
         </section>
 
@@ -86,7 +87,7 @@ export function ReleaseStage() {
             <p className="ba-diff-file">Formula/maintainer.rb · catalog/maintainer/</p>
             <p className="is-del">-  version "0.6.1"</p>
             <p className="is-add">+  version "0.6.2"</p>
-            <p className="is-add">+  "tagline": "Your assistant for Open Source work."</p>
+            <p className="is-add">+  "tag": "v0.6.2",</p>
           </div>
           <p className="ba-tag ba-beat" style={{ '--d': 8.4 }}><span aria-hidden="true">⌁</span> maintainer--v0.6.2</p>
         </section>
@@ -97,7 +98,7 @@ export function ReleaseStage() {
         <p className="ba-beat ba-term-out" key={`done-${run}`} style={{ '--d': 9.8 }}>==&gt; Upgrading octolab/tap/maintainer 0.6.1 -&gt; 0.6.2</p>
         <button type="button" className="ba-replay" onClick={() => setRun(run + 1)}>Run it again <span aria-hidden="true">↻</span></button>
       </div>
-      <figcaption>A sample run of octomation/maintainer v0.6.2: the commit hash and the tagline are made up; the checks, the commit and the tag are what the action does.</figcaption>
+      <figcaption>A sample run of octomation/maintainer v0.6.2: the commit hash is made up; the checks, the commit and the tag are what the action does.</figcaption>
     </figure>
   )
 }
@@ -122,9 +123,10 @@ export function JobFigure() {
         {'    '}- {c('# the Formula GoReleaser left in the release job')}{'\n'}
         {'      '}{k('uses')}: {s('actions/download-artifact@v8.0.2')}{'\n'}
         {'      '}{k('with')}: {'{'} {k('name')}: homebrew, {k('path')}: dist/homebrew {'}'}{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/brew-action@v0.1.0')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/brew-action@v0.2.0')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('token')}: {'${{ steps.tap.outputs.token }}'}</span>{'\n'}
+        <span className="hl">{'        '}{k('catalog-repository')}: octolab/homebrew-tap</span>{'\n'}
         <span className="hl">{'        '}{k('formula')}: dist/homebrew/Formula/maintainer.rb</span>
       </pre>
     </figure>
@@ -137,13 +139,13 @@ export function GateFigure() {
   return (
     <div className="ba-decide">
       <div className="ba-decide-run">
-        <p className="ba-decide-state">octolab › Settings › Variables › <b>PUB_HARNESS</b> = harness=lifeosm/harness, not opened to octolab/homebrew-tap.</p>
+        <p className="ba-decide-state">octolab › Settings › Variables › <b>PUB_BREW</b> = {'{"maintainer":325270885, …}'}, shared with octolab/homebrew-tap; no key harness.</p>
         <div className="ba-annotation is-fail">
           <b>✕ Publishing the Formula</b>
-          <code>::error::octolab/homebrew-tap does not admit harness=lifeosm/harness. The owner of octolab admits it: create the variable PUB_HARNESS = "harness=lifeosm/harness" with access for selected repositories, if it does not exist (gh api -X POST orgs/octolab/actions/variables …), then open it to the hub (gh api -X PUT orgs/octolab/actions/variables/PUB_HARNESS/repositories/…); …Then run the failed job again.</code>
+          <code>{`::error::octolab/homebrew-tap does not admit harness from lifeosm/harness. The owner admits it: id="$(gh api repos/lifeosm/harness -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" && … && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null && …. Then run the job again.`}</code>
         </div>
         <div className="ba-annotation is-log"><code>$ gh run rerun 1234567890 --failed</code></div>
-        <p className="ba-decide-result">Nothing was read from the project and nothing was written to the tap. The owner opens the variable once; the rerun publishes, and GoReleaser does not run again.</p>
+        <p className="ba-decide-result">Nothing of the release was read and nothing was written to the tap. The owner adds the name with the repository’s id once; the rerun publishes, and GoReleaser does not run again.</p>
       </div>
     </div>
   )
@@ -174,16 +176,21 @@ const CASES = [
     result: 'Nothing to write. Rerunning a finished job is safe, and a lost tag is put back on the publication that wrote these files: a tag never names a commit the action did not write.',
   },
   {
-    id: 'newer-action', label: 'A newer action', state: 'The record of v0.6.2 was written by brew-action v0.2.0; this run pins v0.1.0.',
+    id: 'newer-action', label: 'A newer action', state: 'The record of v0.6.2 was written by brew-action v0.2.1; this run pins v0.2.0.',
     decision: 'unchanged', changed: false, tone: 'note',
-    log: '::notice::catalog/maintainer/index.json of v0.6.2 was written by octomation/brew-action@v0.2.0, newer than octomation/brew-action@v0.1.0; nothing to do',
+    log: '::notice::catalog/maintainer/index.json of v0.6.2 was written by octomation/brew-action@v0.2.1, newer than octomation/brew-action@v0.2.0; nothing to do',
     result: 'A notice and a green run: a rerun with an older pin never takes the newer record back.',
   },
   {
+    id: 'legacy', label: 'A v0.1.0 record', state: 'Formula/maintainer.rb is v0.6.2, tagged maintainer--v0.6.2; catalog/maintainer/ holds the record brew-action v0.1.0 wrote, with icon.svg and og.png beside it.',
+    decision: 'publish', changed: true, tone: 'ok',
+    result: 'Writes the record of schema 2 with thumb.png and icon.svg when they pass their checks, and removes og.png, in one publication commit. The tag stays on the commit that first published v0.6.2: a tag never moves.',
+  },
+  {
     id: 'newer', label: 'A newer release', state: 'Formula/maintainer.rb says version "0.7.0".',
-    decision: 'failure', tone: 'fail',
-    log: '::error::octolab/homebrew-tap holds maintainer 0.7.0, newer than v0.6.2; refusing to downgrade it',
-    result: 'The job fails: brew would downgrade every machine. A patch of an older line stays a GitHub release.',
+    decision: 'history', changed: true, tone: 'note',
+    log: 'octolab/homebrew-tap holds a newer maintainer than v0.6.2: only history/maintainer/v0.6.2.json is written; the record, Formula/maintainer.rb and the tags stay',
+    result: 'Only the file of the version: brew never downgrades a machine, and the tap lists the older release.',
   },
   {
     id: 'other', label: 'Another repository', state: 'Formula/maintainer.rb downloads from the releases of acme/maintainer.',
@@ -193,9 +200,9 @@ const CASES = [
   },
   {
     id: 'pre', label: 'A prerelease', state: 'The tag is v0.7.0-rc.1.',
-    decision: 'failure', tone: 'fail', tag: 'v0.7.0-rc.1',
-    log: '::error::v0.7.0-rc.1 is a prerelease: the tap takes stable releases only; run the brew job on vX.Y.Z tags only',
-    result: 'The job fails before anything is read: the brew job runs on stable tags only.',
+    decision: 'skip', changed: false, tone: 'note', tag: 'v0.7.0-rc.1',
+    log: '::notice::v0.7.0-rc.1 is a prerelease: the tap publishes stable releases only; nothing to do',
+    result: 'A notice and a green run, before anything is read: the tap keeps stable releases only.',
   },
 ]
 
@@ -240,16 +247,18 @@ export function RecordFigure() {
   return (
     <figure className="ba-tile" aria-label="The catalog record a publication writes, shortened">
       <pre className="ba-yaml" tabIndex={0}>
-        {c('// catalog/reminders/index.json, from .github/card.json at v0.1.1')}{'\n'}
+        {c('// catalog/maintainer/index.json of v0.6.2, checked against schema/brew.cue')}{'\n'}
         {'{'}{'\n'}
-        {'  '}{k('"name"')}: {s('"reminders"')},{'\n'}
-        {'  '}{k('"repository"')}: {s('"tact-app/reminders"')},{'\n'}
-        {'  '}{k('"title"')}: {s('"Tact Reminders"')},{'\n'}
-        {'  '}{k('"tagline"')}: {s('"See every deadline coming."')},{'\n'}
-        {'  '}{k('"kind"')}: {s('"service"')}, {k('"status"')}: {s('"active"')},{'\n'}
-        {'  '}{k('"icon"')}: {s('"icon.svg"')}, {k('"og"')}: {s('"og.png"')},{'\n'}
-        <span className="hl">{'  '}{k('"hub"')}: {'{'} {k('"local"')}: {s('"http://reminders.localhost:17843/"')}, {k('"open"')}: true {'}'},</span>{'\n'}
-        {'  '}{k('"publisher"')}: {s('"octomation/brew-action@v0.1.0"')}{'\n'}
+        {'  '}{k('"schema"')}: 2, {k('"profile"')}: {s('"published"')}, {k('"publisher"')}: {s('"octomation/brew-action@v0.2.0"')},{'\n'}
+        {'  '}{k('"repository_id"')}: 325270885, {k('"repository"')}: {s('"octomation/maintainer"')},{'\n'}
+        {'  '}{k('"tag"')}: {s('"v0.6.2"')}, {k('"sha"')}: {s('"8b73de35…"')}, {k('"published_at"')}: {s('"2026-11-27T18:25:27Z"')},{'\n'}
+        <span className="hl">{'  '}{k('"slogan"')}: {s('"Room to breathe"')},</span>{'\n'}
+        {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/…/releases/tag/v0.6.2"')} {'}'},{'\n'}
+        <span className="hl">{'  '}{k('"project"')}: {'{'} {k('"name"')}: {s('"maintainer"')}, {k('"title"')}: {s('"I\'m a maintainer"')}, {k('"emoji"')}: {s('"👨‍🔧"')},</span>{'\n'}
+        <span className="hl">{'    '}{k('"about"')}: {s('"Contribution assistant for open-source projects."')}, {k('"url"')}: {s('"https://maintainer.octolab.org/"')},</span>{'\n'}
+        <span className="hl">{'    '}{k('"kind"')}: {s('"service"')}, {k('"theme"')}: {s('"dev-workflow"')}, {k('"family"')}: {s('"octolab"')}, {k('"status"')}: {s('"active"')}, … {'}'},</span>{'\n'}
+        {'  '}{k('"thumb"')}: {s('"thumb.png"')}, {k('"icon"')}: {s('"icon.svg"')},{'\n'}
+        {'  '}{k('"package"')}: {s('"formula"')}, {k('"service"')}: {'{'} {k('"url"')}: null, {k('"open"')}: {s('"maintainer service open"')} {'}'}{'\n'}
         {'}'}
       </pre>
     </figure>

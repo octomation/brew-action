@@ -1,6 +1,8 @@
 <!doctype html>
-<!-- The source of public/og.png: render it with scripts/og.mjs. The panes on
-     the right are the ones of the landing page (components/brew.jsx,
+<!-- The source of public/thumb.png: render it with scripts/thumb.mjs, a
+     2400×1260 PNG. It is laid out at 1733×910 CSS pixels and zoomed to the
+     1200×630 viewport, rendered at a device scale of 2. The panes on the
+     right are the ones of the landing page (components/brew.jsx,
      ReleaseStage), with the styles of app/brand.css and app/landing.css, held
      at the end of the run. -->
 <html lang="en">
@@ -9,7 +11,8 @@
 <link rel="stylesheet" href="../app/brand.css">
 <link rel="stylesheet" href="../app/landing.css">
 <style>
-  html, body { margin: 0; width: 1733px; height: 908px; overflow: hidden; }
+  html, body { margin: 0; width: 1733px; height: 910px; overflow: hidden; }
+  html { zoom: calc(1200 / 1733); }
   body {
     position: relative; display: grid; grid-template-columns: 830px 1fr; align-items: center; padding: 0 0 0 96px; box-sizing: border-box;
     background: radial-gradient(110% 90% at 8% 0%, #ffffff 0%, #fbf8f3 45%, #f4ede3 100%); color: #2a1d12;
@@ -55,10 +58,10 @@
     <section class="ba-pane is-action">
       <header><span class="ba-glyph">🍻</span><span>brew-action</span></header>
       <ol class="ba-checks">
-        <li><span class="ba-tick">✓</span><code>PUB_MAINTAINER</code><span>the tap admits it</span></li>
+        <li><span class="ba-tick">✓</span><code>PUB_BREW</code><span>the tap admits it</span></li>
         <li><span class="ba-tick">✓</span><code>v0.6.2</code><span>a published release</span></li>
         <li><span class="ba-tick">✓</span><code>4 downloads</code><span>assets, with their sums</span></li>
-        <li><span class="ba-tick">✓</span><code>.github/card.json</code><span>the record</span></li>
+        <li><span class="ba-tick">✓</span><code>schema/brew.cue</code><span>the record passes</span></li>
       </ol>
       <p class="ba-decision">decision: <b>publish</b></p>
     </section>
@@ -76,6 +79,6 @@
       <p class="ba-tag"><span>⌁</span> maintainer--v0.6.2</p>
     </section>
   </div></div>
-  <div class="version">v0.1.0</div>
+  <div class="version">v0.2.0</div>
 </body>
 </html>

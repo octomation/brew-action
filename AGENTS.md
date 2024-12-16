@@ -1,68 +1,132 @@
 # Agent guide
 
-This repository is the publisher of the
-[octolab/homebrew-tap](https://github.com/octolab/homebrew-tap) tap behind
-`brew.octolab.org`: the action that a project's release workflow calls, in
-a job of its own after the release, to write the Formula or Cask GoReleaser
-left in `dist/homebrew` with the package's catalog record, and the `check`
-command that checks a Formula for maintainers. The tap holds the packages
-in `Formula/` and `Casks/` and the records in `catalog/`, and builds its
-site from them. Read this before changing anything.
+This repository is a publisher of Homebrew taps: the action that a
+project's `cd.hub.yml` calls after the release, or by hand to publish a tag
+again, to write the Formula or Cask GoReleaser left in `dist/homebrew` with
+the package's record and the file of its version into the tap the caller
+names (`publish`); that tells the other hubs where the package is
+(`link`); and that a project's CI runs before a tag to see the card the tap
+would get (`check`). `describe` fills a tap once, locally, from the command
+line. The action owns the record format,
+`schema/brew.cue`; a tap pins it and builds its site from the packages in
+`Formula/` and `Casks/` and the records in `catalog/`. The first tap is
+[octolab/homebrew-tap](https://github.com/octolab/homebrew-tap) behind
+`brew.octolab.org`. Read this before changing anything.
 
 ## Layout
 
 ```text
 action.yml                node24 action: inputs, outputs
-scripts/action.mjs        the action's entry point: inputs, outputs, step summary
-bin/brew-action.mjs       the check command for maintainers (npx)
-scripts/cli.mjs           the check command: flags and sources
+scripts/action.mjs        the action's entry point: the command, inputs, outputs, step summary
+bin/brew-action.mjs       the command line (npx): check, link, describe
+scripts/cli.mjs           the command line: flags and sources
+scripts/core.mjs          the core every hub shares: description, homepage, topics, README, release, thumb.png, icon.svg
+scripts/source.mjs        the source repository: what the core reads at a tag, through the API
+scripts/channel.mjs       the facts of the package file: package, service, app, license; kind against fact
 scripts/package.mjs       the Formula and the Cask: what is read, every rule a package must pass
-scripts/publish.mjs       the publication through the GitHub API: gate, release, record, decision, commit, tag
+scripts/check.mjs         check: the preliminary view, refusals and warnings
+scripts/publish.mjs       publish: tag, gate, release, package, record, neighbours, decision, history, commit, tag
+scripts/link.mjs          link and link --hub: the thin link of a package, the rule of card addresses,
+                          .goreleaser.yml read at the tag, the revoke sign, the neighbours of a record
+scripts/history.mjs       history/<name>/<tag>.json: the file of a version, #Version
+scripts/describe.mjs      describe: the first filling of a working copy of a tap, records and history, checked first
+scripts/gate.mjs          PUB_BREW: parsing, decisions, the command that admits a package
+scripts/record.mjs        the record of schema 2, its path and its canonical bytes, the trailers, the tag
+scripts/catalog.mjs       the check of a tap's records: schema, files next to each, names, history, revoked packages
+scripts/catalog-check.mjs the one command a tap runs on its records
+scripts/tap.mjs           the tap through the API: head, files, the commit, retries
+scripts/offline.mjs       the mode without the network: snapshots as the API, a directory as the tap
+scripts/log.mjs           the log and the words of every diagnostic
+scripts/cue.mjs           cue v0.18.0, from PATH or downloaded and checked by sha256, and the vet of a record
 scripts/github.mjs        REST, GraphQL and release assets on fetch
-scripts/hub-kit.mjs       the hub contract, vendored byte for byte: never edit it here
-tests/                    unit tests, the publication on a fake GitHub, the action and a real GoReleaser run
+scripts/hub-kit.mjs       hub-kit, vendored byte for byte: the exact check of a record of schema 1
+scripts/dev/              dry-run.mjs and core-out.mjs: the records and cores of the end-to-end check
+schema/brew.cue           the contract: the record of a package in a tap, schema 2 and schema 1, #Version
+CONTRACT.md               the contract in prose: every field, its source, the commands, the gate, the check
+skills/brew-action/       the skill that connects a project: AGENTS.md blocks, the workflows, the check
+skills/brew-action/scripts/agents.mjs     the hub blocks of AGENTS.md, rule 8 (the old picture's name → thumb.png)
+skills/brew-action/scripts/workflows.mjs  cd.hub.yml, the job hub, hub-check or ci.hub.yml: the areas of brew
+skills/brew-action/scripts/revoke.mjs     takes packages out of the tap: PUB_BREW, then one checked commit
+skills/brew-action/workflows/             the verbatim skeletons: cd.hub.yml, cd.yml, ci.hub.yml, the jobs
+tests/                    unit tests, the hub's reference cases, the publication on a fake GitHub,
+                          the end-to-end check without the network, the skill, a real GoReleaser run
+tests/fixtures/hub/       the reference cases and snapshots of the hubs, copied as data (EDITION)
 tests/fixtures/project/   a Go project whose .goreleaser.yml writes a Formula and a Cask with skip_upload
 tests/fixtures/dist/      the Formula, the Cask and the checksums GoReleaser v2.20.3 wrote for it
 tests/fixtures/tap/       packages of the live tap: maintainer v0.6.2 (GoReleaser), sushi v0.3.1 (by hand)
-tests/fixtures/card/      a project's .github/card.json, its icon and preview, and the record they give
-tests/fixtures/hub-kit/   the fixtures of the hub contract, vendored byte for byte
+tests/fixtures/record/    the record of the fixture Formula and its picture
+tests/fixtures/records/   golden: the records and files of versions publish and describe write
+tests/fixtures/skill/     golden: what the skill writes into a new project and over the earlier layout
+tests/golden.mjs          compares output with a golden fixture; UPDATE_FIXTURES=1 rewrites it
 docs/                     the site at brew-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
+docs/public/thumb.png     the picture of the project, rendered from docs/scripts/thumb.html
 .github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
+.github/scripts/release-note.mjs  cd's check of the release note and the picture before a release
 .github/settings.json     the Pages domain, with HTTPS enforced
 ```
 
 No npm dependencies and no build: the runner runs the sources on its own
 Node.js 24, so there is no `dist/` to keep in step. The site in `docs/` has
 dependencies of its own, in `docs/package.json`; the action never loads
-them. Node 22 or later locally.
+them. The npm package, which a tap installs from a tag for the schema and
+`npx` for the check command, ships `bin/`, `scripts/` and `schema/`. Node
+22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the
+tests download it like the action does.
 
 The action publishes the file a project hands it and never renders one:
 GoReleaser's `brews` (or `homebrew_casks`) with `skip_upload: true` writes
-it, the release job uploads `dist/homebrew` as an artifact, and the brew
-job, on stable tags only, downloads it and runs the action. A rerun of the
-brew job never runs GoReleaser again. The file is read as text, never run;
+it, the release job uploads `dist/homebrew` as the artifact `homebrew`,
+and the job `hub` calls the project's `cd.hub.yml`, whose brew job
+downloads it and runs the action; a prerelease tag ends in `skip`. A rerun
+never runs GoReleaser again; a run of `cd.hub.yml` by hand has no artifact
+and takes the tap's file of the same version. The file is read as text, never run;
 `docs/content/formula.md` states what is read and every rule, and
 `tests/package.test.mjs` pins them on GoReleaser's own output and on
 packages of the live tap.
 
-## The hub contract
+## The contract
 
-`scripts/hub-kit.mjs` and `tests/fixtures/hub-kit/` are copies of the one
-implementation of the OctoLab hub contract (the gate, the manifest, the
-record, the icon and preview checks, the trailers, the tags), identical in
-every action and hub; `tests/hub-kit.test.mjs` differs from the master test
-only in its import path. Never patch the copies: a change goes to the
-master copy and then to every copy at once, and the release plan checks
-them by sha256. What the action adds around it:
+`schema/brew.cue` is the contract with every tap and every project, the
+same form as changelog-action's: the action owns it, a tap pins it.
+`README.md` holds the project's side ("What a project provides") and the
+tap's side ("What a tap provides"); change them together with the schema
+and the code. A change that a tap must follow is a new minor version
+before 1.0: a new required field, a narrower rule, a new type. What the
+action does around it:
 
-- **The gate first.** `admitted()` against the tap with `token`, before
-  anything else is read: `refused` fails with `refusal()` as the error,
-  `forbidden` (401, 403: the token can't read the variables) fails with
-  its reason, `unverified` (any other API failure) warns and goes on.
-- **One commit.** The package, `catalog/<name>/index.json` and the icon
-  and preview that pass their checks, with the trailers `Source:` and
-  `Publisher:`; the message is `chore(<name>): publish vX.Y.Z`.
+- **The repository, then the gate.** The source repository is read with
+  `github-token` for its id, then `admitted()` reads `PUB_BREW` of the tap
+  with `token`, before the release is read and anything is written. The
+  gate fails closed: a refusal, a token that can't read the variables or
+  any other failure to read them fails the run, with the reason; the
+  refusal ends with the command that admits the package. It is not an
+  access boundary: anyone who can mint a token for the tap writes past it.
+- **The schema before the write.** The record is built from the
+  repository (its metadata and topics), the release, `README.md`,
+  `docs/public/thumb.png` and `docs/public/icon.svg` at the tag, the
+  package file and the inputs, then `cue vet -c -d '#Record'` with cue
+  v0.18.0; a record that fails stops the run. What the project presents
+  never stops a release: a field that breaks its rule is `null`, with a
+  warning. Only identity, admission and the artifact refuse.
+- **One record per package, one file per version.**
+  `catalog/<name>/index.json` with `thumb.png` and `icon.svg` next to it,
+  rewritten by each publication, and `history/<name>/<tag>.json`, the
+  file of each published version (`#Version`). The record carries the
+  `neighbors` the other hubs' `link` steps passed (`links` input). The
+  bytes are canonical: two runs of one release write the same bytes,
+  which a test keeps.
+- **One commit.** The package, the record, the file of the version and
+  the picture, with the trailers `Source:` and `Publisher:`; the message
+  is `chore(<name>): publish vX.Y.Z`. It removes whatever else is in
+  `catalog/<name>/`, such as the preview picture of a v0.1.0 record. A tag older
+  than the tap's package writes only its file of the version,
+  `chore(<name>): record vX.Y.Z`, with no tag.
+- **describe** is no command of the action: the first filling of a tap,
+  run once, locally, on its working copy (`bin/brew-action.mjs describe
+  --hub`). It writes derived records and files of versions, never
+  touches a published record, checks everything before writing and
+  commits nothing.
 - **The tag.** `releaseTag(name, version)` on that commit, once; it never
   moves. It names publications only: a commit verified by GitHub with the
   publication's headline and trailers (`notPublication()`). A tag on
@@ -72,8 +136,35 @@ them by sha256. What the action adds around it:
   block, and that sum must be the release's checksum of the very file the
   url downloads.
 - **The Publisher** is `octomation/brew-action@v` + the `version` of
-  `package.json`, whatever ref a workflow pins: `cd` refuses a tag that
-  `package.json` disagrees with.
+  `package.json`, whatever ref a workflow pins (the schema takes no other):
+  `cd` refuses a tag that `package.json` disagrees with.
+- **The check of a tap** is `node scripts/catalog-check.mjs <root>`:
+  schema 2 with the schema, schema 1 with hub-kit's `checkRecord`, a newer
+  schema passed, the files next to each record, the history against its
+  record (`#Version`, the id, every field of the record for the current tag)
+  and revoked packages. A root that is not there refuses. The tap runs a
+  copy of the package pinned by commit: `homebrew-tap/contract/scripts/`
+  is that copy during the redesign, refreshed with every change here.
+- **The skill** `skills/brew-action/` ships self-contained: its
+  `scripts/agents.mjs` puts the common block `hub:presentation` word for
+  word and the block `hub:brew` into a publisher's AGENTS.md by the hubs'
+  exact algorithm, the same in every hub action. Its frontmatter follows
+  the skills hub (`metadata.tool`, `version`, `tool-version-range`,
+  `summary`, `platforms`): bump `version` and the range with every release.
+  `scripts/workflows.mjs` puts the tap's areas into `cd.hub.yml`, the job
+  `hub` and `hub-check` by the hubs' layout, and migrates the earlier
+  `brew.yml` and `source-tag`; `scripts/revoke.mjs` takes a package out
+  of the tap under the owner's `gh`.
+- **A renamed repository** keeps its id: the gate admits it, and the record
+  of its last publication names its former name, so the package in the
+  tap that downloads from that name is taken over, not refused.
+
+## A tap refused the publication
+
+The message ends with the command that admits the package to `PUB_BREW`.
+It needs an owner of the tap's organization, using their own `gh`. Print
+it, and run it only with the owner's OK in the conversation. Then rerun the
+failed job and nothing else: `gh run rerun <run-id> --failed`.
 
 ## Checks
 
@@ -83,7 +174,17 @@ actionlint
 (cd docs && npm ci && TARGET=static SITE_URL=https://brew-action.octolab.org/ npm run build)
 ```
 
-The end-to-end test needs `goreleaser`, `go` and `git` on `PATH`: it builds
+The hubs' reference cases and snapshots are data in `tests/fixtures/hub/`
+(`EDITION` names the edition of the core they follow); `HUB_FIXTURES`
+points the tests at another copy, `HUB_PRESENTATION` at the hubs'
+canonical common block, which the skill's block must equal byte for byte.
+`tests/e2e-hub.test.mjs` runs the commands without the network: the
+source API answers from the snapshots and the tap is a directory
+(`BREW_ACTION_*`, README "Without the network"); `scripts/dev/dry-run.mjs`
+and `scripts/dev/core-out.mjs` write the same records and cores to a
+directory.
+
+The GoReleaser test needs `goreleaser`, `go` and `git` on `PATH`: it builds
 `tests/fixtures/project` with GoReleaser once per run, compares its Formula
 and Cask with `tests/fixtures/dist` (the checksums aside: GoReleaser packs
 the time into its archives) and publishes both on the fake GitHub; without
@@ -91,12 +192,25 @@ GoReleaser it skips, with `CI` set it fails. A GoReleaser release that
 changes the Formula shows up there first; refresh the fixture from that
 run, and `tests/fixtures/dist/checksums.txt` with its sums.
 
-`ci` runs actionlint, the tests and, on macOS, the check command against
+The records in `tests/fixtures/records/` and the projects in
+`tests/fixtures/skill/*/out/` are golden fixtures: the tests run
+`publish`, `describe` and the skill and compare what they write with them
+byte for byte, so a fixture can't drift from the code. A change that
+moves them is refreshed in the same commit, and the diff of the fixtures
+shows what it does:
+
+```sh
+UPDATE_FIXTURES=1 node --test tests/e2e-hub.test.mjs tests/skill.test.mjs
+```
+
+`ci` runs actionlint, the tests (they download cue v0.18.0 and check its
+sha256) and, on macOS, the check command against
 two real releases (octomation/maintainer v0.6.2 and octopot/sushi v0.3.1,
 their assets and checksums included) and `brew install` of the maintainer
 Formula from a throwaway tap, on every push and pull request, and monthly.
 `cd` publishes the release of a version tag after running all of `ci` on
-the tag as a reusable workflow; see Releasing. `cd.docs` builds the site on
+the tag as a reusable workflow, then announces it with changelog-action;
+see Releasing. `cd.docs` builds the site on
 every change to `docs/`, and on `main` deploys it to GitHub Pages at
 `brew-action.octolab.org`: before the build it checks that Pages serves the
 domain of `.github/settings.json` with Enforce HTTPS on, after the deploy
@@ -143,23 +257,65 @@ record of the next publication, and of a rerun: its `publisher` changes.
 
 ## Releasing
 
+<!-- hub:presentation v2 -->
+### How the hubs present this project
+
+The OctoLab hubs (Go modules, skills, the Homebrew tap, install scripts) build this project's card from what this repository publishes. Nothing is written by hand in the hubs, so keep these in order.
+
+Once:
+
+- **Repository description** — one line, `<emoji> <what it is>.` Every hub shows it.
+- **Website** — the https address of the project's site, if it has one.
+- **Topics** — declare the axes with topics of the form `<axis>--<value>`: one `kind--<kind>` (a template repository needs none: the Template flag says it), one `theme--<theme>`, at most one `family--<family>`, and `status--<status>` when the project is not active. An archived project is declared by the Archived flag. The prefixes `kind--`, `theme--`, `family--`, `status--` are reserved. Values are open; the ones in use today are:
+  - kinds: `cli`, `app`, `action`, `service`, `library`, `research`, `catalog`, `template`, `site`
+  - themes: `agents`, `dev-workflow`, `knowledge`, `productivity`, `go-toolkit`, `platform`
+  - families: `octolab`, `tact`, `sparkle`, `hugs`, `lifeos`
+  - statuses: `experimental`, `legacy`
+- **README** — open it with `# Name` and a paragraph about the project before the first subheading. The hubs take the title from that heading and the description from that paragraph. For them to get both: the heading is a `#` line, not `<h1>` and not an underlined title, and not a generic word (`Tool`, `Service`, `Module`, `Library`, `Template`, `Project`); the paragraph stands outside a quote, is not set wholly in bold or italics, and is at most 400 characters. A quote, badges and a bold line in the header are fine, but none of them becomes the description.
+- **`docs/public/thumb.png`** — PNG, 2400×1260 or 1200×630, at most 2 MiB. Use the same file as the site's `og:image`.
+- **`docs/public/icon.svg`** — a square mark, at most 64 KiB, no scripts and no external references.
+
+For every release:
+
+- If the project publishes a GitHub release, title it `<tag> — Slogan.` with a slogan of at most 48 characters, the same as the heading of the release note. The hubs show the slogan as "what is new". A project released by a tag alone needs nothing here.
+- Before creating the tag, run `command: check` of every hub action this repository uses and fix what it refuses; read its warnings.
+- The release publishes to every hub this repository uses in one run: `cd.yml` calls `.github/workflows/cd.hub.yml` after the release is built. The `check` steps run in CI on every pull request and push to `main`.
+
+Between releases the hubs do not follow this repository: a change of the description, website or topics reaches them only when the project publishes again. To update the cards without a new release, run the `Hubs` workflow (`.github/workflows/cd.hub.yml`) by hand; an empty tag means the latest stable release.
+<!-- /hub:presentation -->
+
+<!-- hub:skills v2 -->
+### Agent skills
+
+This project's agent skills are published to the skills hub with `octomation/skills-action`: the `skills` job of `.github/workflows/cd.hub.yml` publishes the released tag, the step `Link skills` there gives the other hubs the link to the tool's card, and the `Check skills` step of the CI job `hub-check` checks every pull request. The hub serves the skills as a Claude Code plugin marketplace and shows a card per tool.
+
+- Keep the skill in `skills/<tool>/SKILL.md`, extra skills in `skills/<name>/`; `metadata.version` equals the release tag without `v`, and `metadata.tool-version-range` names the tool versions the skill works with.
+- Give every skill `metadata.summary`: one line of at most 160 characters for people, next to the description for agents; and `metadata.platforms` (`macos linux windows`, separated by spaces): the tool's platforms for the main skill, the same or fewer for an extra skill.
+- The inputs of the channel (`extra-skills`, `platforms`, `embedded` with `binary`, `mcp`, `guide`) are the same in `Check skills`, `Link skills` and the `skills` job; change them in all three.
+- A release that was published keeps its skills: to change them, release a new version. Running `Hubs` by hand with the tag of the current release writes the card again from the repository; with an older tag it adds that version to the history of the hub.
+- When `publish` is refused because the hub does not admit the name, its message carries the command for an owner of the hub's organization (`PUB_SKILLS`). Once it has run, rerun the failed job.
+<!-- /hub:skills -->
+
 Immutable releases are on for the repository: while a published release
 exists its tag can't be moved or deleted, and it gets a release attestation
 from GitHub. Deleting the release unlocks the tag, but its name can never be
 used again; our own rule is stricter: releases and tags stay.
 
 1. `ci` is green on `main`.
-2. Write `docs/content/changelog/vX.Y.Z.md`: a heading `# vX.Y.Z — Slogan.`
-   and what changes for the workflows that call the action, with no front
-   matter: `cd` reads its first line. It becomes the release body, and
-   Dependabot quotes it in its pull requests. Set `version` in
-   `package.json` to `X.Y.Z`: it is the Publisher of every commit the
-   action writes, and `cd` refuses a tag it disagrees with. Bring the site
-   along: the note's label in `docs/content/changelog/_meta.js`, a card on
-   top of `docs/content/changelog/index.mdx` (the previous one becomes
-   `STABLE`), the label of `docs/public/og.png` (see `docs/README.md`), and
-   every pin of the previous version; only old notes and changelog cards
-   may keep it:
+2. Write `docs/content/changelog/vX.Y.Z.md`: the heading
+   `# vX.Y.Z — Slogan.` (the slogan at most 48 characters), optionally
+   front matter with a one-line `description` of at most 400 characters,
+   and what changes for the workflows that call the action. What follows
+   the heading becomes the release body, Dependabot quotes it in its pull
+   requests, and the announcement takes the slogan and the description.
+   Set `version` in `package.json` to `X.Y.Z`: it is the Publisher of every
+   commit the action writes, and `cd` refuses a tag it disagrees with.
+   `npm test` checks the newest note and the picture as `cd` does. Bring
+   the site along: the note's label in `docs/content/changelog/_meta.js`, a
+   card on top of `docs/content/changelog/index.mdx` (the previous one
+   becomes `STABLE`), the label of `docs/public/thumb.png` (see
+   `docs/README.md`), and every pin of the previous version; only old
+   notes and changelog cards may keep it:
 
    ```sh
    grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components docs/scripts
@@ -174,10 +330,11 @@ used again; our own rule is stricter: releases and tags stay.
    one or two sentences, lowercase imperative bullets, and
    `Release notes: docs/content/changelog/vX.Y.Z.md`.
 4. Tag, and push the note's commit together with the tag; `cd` checks the
-   tag (signed and verified by GitHub, on `main`, with its note and the
-   version of `package.json`), runs every job of `ci` on it and publishes
-   the release, with the note's heading as the title and the rest as the
-   body:
+   tag (signed and verified by GitHub, on `main`, with the version of
+   `package.json`, and its note and picture with
+   `.github/scripts/release-note.mjs`, the rules of changelog-action), runs
+   every job of `ci` on it, publishes the release with the note's heading
+   as the title and the rest as the body, and then announces it:
 
    ```sh
    git tag -s vX.Y.Z -F "$annotation"
@@ -186,10 +343,20 @@ used again; our own rule is stricter: releases and tags stay.
    ```
 
    For a tag pushed before `cd` existed, or after it failed:
-   `gh workflow run cd.yml -f tag=vX.Y.Z`.
-5. `cd` is green: its last step checks that the release is immutable and
-   `gh release verify vX.Y.Z` passes.
-6. Update the pin in the projects' workflows, or let Dependabot do it.
+   `gh workflow run cd.yml -f tag=vX.Y.Z`. The release job checks out the
+   tag and runs its `.github/scripts/release-note.mjs`, so a dispatch works
+   for tags from v0.2.0 on; v0.1.0 has neither the script nor the picture.
+5. `cd` is green: the release job checks that the release is immutable
+   and `gh release verify vX.Y.Z` passes, and the `changelog` job has
+   written the record of the release into octopot/kamil.samigullin.info
+   with octomation/changelog-action. Nobody announces a release by hand.
+   If the announcement fails after the release is out, rerun its job alone
+   (`gh run rerun <run-id> --failed`), or dispatch `cd` with the tag
+   (`gh workflow run cd.yml -f tag=vX.Y.Z`): the announcement then runs
+   with the workflow of `main`, and `-f dry-run=true` checks it without
+   writing.
+6. Update the pin in the projects' workflows, or let Dependabot do it, and
+   the pin of the schema in the taps.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.

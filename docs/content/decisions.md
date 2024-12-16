@@ -1,6 +1,6 @@
 ---
 title: Why it works this way
-description: The decisions behind brew-action — a job after the release instead of GoReleaser's push, the file GoReleaser wrote instead of a renderer, a gate in GitHub, one commit with the record, tags that never move, the checksums, and the Publisher.
+description: The decisions behind brew-action — a job after the release instead of GoReleaser's push, the file GoReleaser wrote instead of a renderer, one variable keyed by repository id that fails closed, the tap the caller names, a schema the action owns, the card from the repository, a card that never stops a release, the promises of the catalog, one record per package and a file per version, neighbours the publisher reports, one workflow for every hub, one commit, tags that never move, the checksums, pins by SHA, and the Publisher.
 ---
 
 # Why it works this way
@@ -16,8 +16,9 @@ by running the whole release again, and an immutable release can't be
 published twice.
 
 So GoReleaser keeps the Formula (`skip_upload: true`), the release job
-uploads it as an artifact, and the brew job publishes it. A rerun of the
-brew job reads the artifact of the same run: the release is not touched.
+uploads it as an artifact, and the brew job of `cd.hub.yml` publishes it.
+A rerun of the brew job reads the artifact of the same run: the release
+is not touched.
 
 ## The file GoReleaser wrote, not one the action renders
 
@@ -29,25 +30,140 @@ v2.10; if it goes, the action can render the Formula from
 `artifacts.json`, as install-action renders its installer, behind the same
 inputs.
 
-## A gate in GitHub
+## One variable, keyed by repository id
 
-Which repository may publish which name is decided by the owner of
-octolab, in GitHub, without a commit to the tap: one organization variable
-per publisher, shared with the hubs that admit it. Adding a hub is one
-call, nothing is read first, and two edits of different variables never
-collide. The action reads the variables before anything else, with the
-token it already holds; a refusal carries the commands that fix it. A
-token that may not read the variables fails the job: a gate that can't be
-read is a misconfiguration and is never skipped silently. Any other API
-failure is a warning, not a refusal: the gate must never stop a release
-because GitHub was slow, and the hub checks every publication's
-provenance again.
+Which repository may publish which name is decided by the owner of the
+tap's organization, in GitHub, without a commit to the tap: one
+organization variable, `PUB_BREW`, a JSON object of package name to
+repository id, shared with the tap alone. One variable is the whole
+registry, read in one request and edited with one command that reads it,
+adds the pair, writes it back and reads it again to see the pair
+survived a concurrent edit. It has the form of changelog-action's
+`PUB_CHANGELOG`, so an owner learns it once.
+
+The value is the repository's id, not its name: a transferred or renamed
+repository keeps its id and stays admitted, and a new repository that
+takes an old name is not. The action reads the repository first, for its
+id, and checks it against the id of the repository the workflow runs in.
+
+## The gate fails closed
+
+Any failure to read the gate refuses: a token that may not read the
+variables, a 404, a server error, the network. The job is safe to rerun,
+and nothing unchecked reaches the tap; a release that waits a rerun for
+its Formula costs less than a package nobody admitted. The gate comes
+before the release is read and before anything is written, and a refusal
+carries the command that fixes it. It states intent and stops mistakes;
+it is not an access boundary: anyone who can mint a token for the tap
+writes past it.
+
+## The tap the caller names
+
+`catalog-repository` is required and has no default: the workflow names
+the tap it publishes to. The action holds nothing of one tap: its gate,
+its schema and its checks work for any tap that keeps `Formula/`,
+`Casks/` and `catalog/` on `main`, shares a `PUB_BREW` with itself and
+installs an App with Contents: write and Variables: read. The OctoLab tap
+is one such tap.
+
+## A schema the action owns, a tap that pins it
+
+The record is the contract between the action that writes it and the tap
+that shows it, and one side has to own it. The action does:
+`schema/brew.cue` sits beside the code that writes the record, changes
+with it in one release. A tap pins the action version it follows and
+checks every record with it, `node <brew-action>/scripts/catalog-check.mjs .`:
+the same schema, and the files beside each record that CUE cannot see. A
+record is vetted with cue itself, not with a port of its rules: v0.18.0,
+from the runner's `PATH` or downloaded and checked against its pinned
+sha256, before anything is written.
+
+## The card from the repository
+
+A project already says what it is: in the description of its repository,
+its homepage, its topics, the heading of its README, the picture of its
+site and the name of its release. Every OctoLab hub reads the same, by
+the same rules, so one repository gives one card everywhere. A manifest
+of its own in each repository would be a second place to keep in step,
+and v0.1.0's `.github/card.json` was one. What only the package knows,
+the address of a local service and the command that opens it, comes from
+the Formula's `caveats` or an input of the job.
+
+## A card never stops a release
+
+A release is out before the brew job runs; refusing it for a missing
+emoji or a picture of the wrong size would leave the tap behind the
+release for something `brew` never reads. So `publish` refuses only on
+who publishes and what is installed: the gate, the repository, the
+release, the package file. Anything wrong in the card is `null` and a
+warning, and `check` refuses on the same form errors earlier, on the pull
+request, when fixing them costs nothing.
+
+## The promises of the catalog
+
+The catalog states its contract, and the publisher decides how to meet
+it: everything the catalog shows is computed by the action on the
+publisher's side, kept in the record, and the record sits in git. The
+tap calls no API and rebuilds nothing about the world on a schedule. The
+trade-offs that follow, as every OctoLab hub states them:
+
+1. The catalog does not follow the repositories to bring its records up
+   to date: a new description, topics, site, the archived flag, a rename,
+   a release note edited after the publication do not reach it by
+   themselves. The way to bring them is in the contract: publish again.
+2. What a record says about its neighbours is what the publisher passed
+   when it published. It may disagree with the neighbouring catalog (a
+   publication passed in one channel and failed in another; a neighbour
+   was revoked). That is allowed, and publishing again fixes it.
+3. No word of a neighbour, no block of it. A missing link is no error,
+   for the record, the build or the publication.
+4. A revoked package leaves the catalog; what was already installed is
+   revoked by the means of its ecosystem: the Formula stays with
+   `disable!`, and Homebrew refuses to install it.
+5. The App token of the publication step is minted without `permission-*`
+   inputs and gets every permission of the App's installation: reading
+   `PUB_BREW` needs it. The owner accepts the risk: all of it is within
+   the owner's reach.
+
+## One record per package, and a file per version
+
+`catalog/<name>/index.json` is the record of the newest publication: each
+one replaces the record before it. `brew` installs only the Formula the
+tap holds now, and the record describes what it installs. Beside it,
+`history/<name>/<tag>.json` is one small file per version the tap has
+held, written in the commit of its publication: the tag, its commit, the
+day the tap got it, the slogan and the release note. The catalog builds
+its list of versions from these files, not from the tags of the tap or
+the history of git; no copies of cards or package files are kept, and an
+older version is listed, not installable.
+
+## Neighbours the publisher reports
+
+A project is in several hubs: the tap, the install script, the skills,
+the vanity import path, the changelog. Each hub shows what the others say
+about the project, but none reads another: `cd.hub.yml` first runs the
+`link` step of every hub, each a thin `{ url, install, facts }`, and
+hands the lot to every publication as `links`. The record keeps the
+neighbours the tap's catalog shows, cut to the fields it takes. A link is
+computed from the tag and the inputs alone, never from a hub, so a
+failed `link` costs a block on a card and nothing else.
+
+## One workflow for every hub
+
+A project's release workflow calls one reusable workflow, `cd.hub.yml`,
+in a job `hub` after the release is built: it finds the tag, collects the
+links and runs a job per hub. Each hub's skill owns its areas between the
+`# hub:` markers and nothing else, so the skills in any order give one
+file, and a project's own steps outside the markers stay. The same file
+runs by hand with a tag to publish again, without a release; a failed
+publication is a job to rerun on its own. `check` belongs to the CI,
+where a pull request shows it, not to the release.
 
 ## One commit, the package and its record
 
 The Formula and `catalog/<name>/` land in the same commit, so the tap
-never shows a package with another release's description, or a
-description of a package that isn't there. The commit is made through the
+never shows a package with another release's record, or a record of a
+package that isn't there. The commit is made through the
 API (`createCommitOnBranch`), not a clone and a push: GitHub signs it as
 the App, and it fails instead of overwriting when `main` moved since the
 action read it.
@@ -55,11 +171,12 @@ action read it.
 ## Tags that never move
 
 `<name>--vX.Y.Z` marks the commit that first published a version: the
-hub reads release dates and history from these tags, not from the record.
-A later render of the same version, by a newer action or with a newer
-record, is a new commit and keeps the tag where it was. A tag names a
-commit the action wrote, never one someone else pushed: what it marks is a
-publication, with the trailers the hub's provenance check reads.
+record is overwritten, the tag stays. The catalog reads the dates of the
+versions from the history files, not from the tags. A later publication
+of the same version, by a newer action, with a new description or by
+hand, is a new commit and keeps the tag where it was. A tag names a commit the action wrote, never
+one someone else pushed: what it marks is a publication, with the
+trailers the tap reads.
 
 ## The checksums of the release
 
@@ -75,15 +192,17 @@ platform passes beside a url.
 
 `brew upgrade` follows the version in the tap. A prerelease there would
 reach every machine that upgrades; an older version would downgrade them.
-The brew job runs on stable tags, and the action refuses both. A patch of
-an older line stays a GitHub release.
+So a prerelease tag is a `skip`, green and writing nothing, and a tag
+older than the tap's package writes only the file of its version in the
+history: the Formula, the record and the tags stay. A patch of an older
+line is listed, and stays a GitHub release.
 
 ## The source tag need not be signed
 
 skills-action and vanity-action require a signed, annotated source tag.
 brew-action does not: many projects of the tap tag without a signature,
 and what reaches brew is checked otherwise. The gate says which
-repository may publish the name, the Formula must download the assets of
+repository may publish the name, by its id, the Formula must download the assets of
 the published release with their own checksums, and the commit names the
 tagged commit in its `Source:` trailer.
 
@@ -94,7 +213,20 @@ from the action's `package.json`, not from the ref a workflow pins: a pin
 by commit SHA names the same version. `cd` refuses to release a tag that
 `package.json` disagrees with.
 
+## Pins by SHA
+
+A tag can move; a commit can't. Every `uses:` of the workflows a project
+gets, and of the action's own, is pinned by the commit SHA of a released
+tag, with the version in a comment for people and for Dependabot, which
+updates both. The skill pins brew-action by the commit of the tag of its
+own version, resolved when it connects a project (an annotated tag is
+peeled: the tag object is no pin); without the network, or before the tag
+exists, it pins the tag and says so, and a later run pins the SHA. No
+patch release is cut for a pin. Dependabot does not update the `npx
+github:octomation/brew-action#…` of the maintainer's command line.
+
 ## No dependencies
 
 The runner runs the sources on its own Node.js 24: no npm dependencies, no
-build, no `dist/` to keep in step. The site in `docs/` has its own.
+build, no `dist/` to keep in step. The one tool it needs, cue, is a pinned
+release checked by its sha256. The site in `docs/` has its own.

@@ -1,63 +1,99 @@
 ---
-title: What the action does
-description: The steps of a brew-action publication — the inputs, the gate, the release, the package, the record, the decision against the tap, the commit, the tag, a race on main, a dry run and the log.
+title: What publish does
+description: The steps of a brew-action publication — the inputs, the gate, the release, the package, the record, its neighbours and its schema, the decision against the tap, the history, the commit, the tag, a race on main, a publication by hand, a dry run and the log.
 ---
 
-# What the action does
+# What publish does
 
-One run publishes one package of one release: the Formula or Cask a
-project's release job left in `dist/homebrew`, with the package's catalog
-record, into the tap's `main`. Every check comes before the first write;
-the order below is the order of `scripts/publish.mjs`.
+One run of `command: publish` (the default) publishes one package of one
+release: the Formula or Cask a project's release job left in
+`dist/homebrew`, with the package's record and the file of its version,
+into `main` of the tap the job names. Every check comes before the first write; the order below is the
+order of `scripts/publish.mjs`.
+
+It refuses, and writes nothing, only on the identity, the admission and
+the artifact: a name `PUB_BREW` does not admit, a repository that is not
+the one the workflow runs in, a tag that is not a published stable
+release, a package file that breaks [the rules](/formula/), a service
+input for a package without a service. Anything wrong with what the
+project presents — the description, the topics, the README, the picture,
+the icon — is a warning, and the record says `null` for it; a kind the
+package contradicts and a license other than the Formula's are warnings
+too, and the record keeps the repository's values. None of it stops a
+release.
 
 ## 1. The inputs
 
 Exactly one of `formula` and `cask`, a path to a `.rb` file relative to the
-workspace; `token`; and `source-tag`, a stable `vX.Y.Z`. The name is the
-file name without `.rb` unless `name` sets it: one kebab-case word, the
-package's name in the tap and in its catalog. A usage error exits 2.
+workspace; `token`; `catalog-repository`, the tap as `owner/name`, which
+has no default; and `tag`, a stable `vX.Y.Z`. An empty `tag` is the
+latest stable `vX.Y.Z` of the repository, read from its tags: a run by
+hand publishes it again. `links` is the output of the job `links` of
+`cd.hub.yml`. The name is the file
+name without `.rb` unless `name` sets it: one kebab-case word, the
+package's name in the tap, its record and the gate. `service-url` is
+`http://<name>.localhost:<port>/`, and `service-open` one line of text. A
+usage error exits 2, before anything is read.
 
-A prerelease tag, `vX.Y.Z-…`, is refused here, before anything is read:
-the tap takes stable releases only, and the brew job of the
-[quick start](/quick-start/) runs on stable tags only.
+A prerelease tag, `vX.Y.Z-…`, is a `skip` here, before anything is read:
+the tap takes stable releases only, so the run writes nothing, says so in
+a notice and stays green. `service-url` and `service-open` for a package
+without a `service do` block are refused: a Cask runs no service.
 
 ## The gate
 
 Then the action asks the tap whether the project may publish there. It
-reads the organization variables shared with the tap,
-`GET /repos/octolab/homebrew-tap/actions/organization-variables`, with
-`token`, and looks for a value `<name>=<owner>/<repo>`, compared without
-case, in a variable whose name starts with `PUB_`. The variable's name is
-only a key: the value decides.
+reads the workflow's repository with `github-token` for its id, refused
+when the repository is not readable or its id is not the one the workflow
+runs in. Then, with `token`, it reads the organization variables shared
+with the tap,
+`GET /repos/<tap>/actions/organization-variables`, and takes `PUB_BREW`:
+a JSON object of package name to repository id, such as
+`{"tool":123456789}`.
 
-- **Admitted**: the log names the variable, and the run goes on.
-- **Refused**: the run fails with the variable and the two commands that
-  admit the project (see [troubleshooting](/troubleshooting/#the-tap-does-not-admit-the-project)).
-  Nothing else has been read, nothing has been written.
-- **Forbidden**: the token may not read the variables (401, 403). The run
-  fails with what to grant: a gate that can't be read is a
-  misconfiguration, never passed silently.
-- **Unverified**: any other failure to read them (404, 5xx, the network).
-  The action warns and goes on: an API failure is never a refusal, and the
-  hub's own build checks every publication again.
+- **Admitted**: the name maps to the id of the repository. The log says
+  `octolab/homebrew-tap admits tool from owner/tool`, and the run goes on.
+  A renamed or moved repository keeps its id and stays admitted, and takes
+  over its package in the tap.
+- **Refused**: the name is missing, or maps to another id. The run fails
+  with the command the owner runs: it reads the variable, adds the pair,
+  writes it back and reads it again (see
+  [troubleshooting](/troubleshooting/#the-tap-does-not-admit-the-package)).
+  A tap without `PUB_BREW` gets the command that creates it with the first
+  package; a variable that is not such an object is the owner's to fix.
+- **Not readable**: the token may not read the variables (401, 403), the
+  tap answers 404, or the request fails otherwise. The run fails too: the
+  gate fails closed, nothing unchecked is written, and the job is safe to
+  rerun.
 
-GitHub lists the endpoint under the repository permission **Variables:
-read**. The OctoLab Releaser App needs it, and the tap token is minted
-without `permission-*` inputs so that it inherits it, scoped to the tap by
-`owner` and `repositories`.
+Nothing of the release has been read and nothing has been written before
+the gate admits the package. GitHub lists the endpoint under the
+repository permission **Variables: read**. The App behind `token` needs
+it, and the tap token is minted without `permission-*` inputs so that it
+inherits it, scoped to the tap by `owner` and `repositories`. The gate
+states intent and stops mistakes; it is not an access boundary: anyone who
+can mint a token for the tap writes past it.
 
 ## 2. The release
 
-With `github-token`, the action reads the release of `source-tag` in the
+With `github-token`, the action reads the release of `tag` in the
 workflow's repository: it must be published, not a draft and not marked
-as a prerelease on GitHub. It reads the commit the tag names, for the
-commit's `Source:` trailer, and the release's checksums file
-(`checksums.txt`, or `<project>_<version>_checksums.txt`), when it has
-one: the sha256 of each file of the release. The tag need not be signed:
-the gate decides who publishes, and many projects of the tap tag without
-a signature.
+as a prerelease on GitHub. It reads the commit the tag names through the
+tag's own ref, an annotated tag dereferenced and never a branch of the same
+name, for the record and the commit's `Source:` trailer; when the job runs
+on the tag, that commit must be the one it runs on. Then the release's checksums
+file (`checksums.txt`, or `<project>_<version>_checksums.txt`), when it
+has one: the sha256 of each file of the release. The tag need not be
+signed: the gate decides who publishes, and many projects of the tap tag
+without a signature.
 
 ## 3. The package
+
+The file is the one the job downloaded, the artifact of the release run.
+A run by hand has no artifact: then the package is the tap's own file of
+the same version, and a tap that holds another version refuses. A file of
+the same version with other content than the tap's is refused too: the
+artifact of a version never changes.
 
 The file is read as text, never run. A Formula defines the class of its
 name, a Cask is `cask "<name>"`; every `version` is the tag's; every `url`
@@ -69,34 +105,65 @@ is refused.
 
 ## 4. The record
 
-The action reads `.github/card.json` of the project at the tag, checks it
-and builds `catalog/<name>/index.json` with `hubs.tap`, with `icon.svg` and
-`og.png` when the files the manifest names pass their checks. No manifest,
-or one that fails its check: the package is published without a record,
-with a warning, and a record already in the tap stays as it is. An icon or
-a preview that fails its check is left out with a warning, and the record
-says `null`. [The catalog record](/record/) has the details.
+The action builds `catalog/<name>/index.json`, profile `published`, from
+what it has read:
+
+- **the release**: the repository, its id, the tag, its commit, the date
+  and the page of the release, and the slogan of its name,
+  `<tag> — <Slogan>.`;
+- **the repository**: the emoji and the text of its description, its
+  homepage, the topics `kind--…`, `theme--…`, `family--…` and
+  `status--…`, the flags, the parent of a fork and the license;
+- **the files at the tag**: the heading and the first paragraph of
+  `README.md`, and `docs/public/thumb.png` and `docs/public/icon.svg`
+  when they pass their checks;
+- **the package**: `formula` or `cask`, and the service of a Formula with
+  a `service do` block, its address from `service-url` or the `caveats`
+  and its command from `service-open`;
+- **the links of the other hubs**: the input `links`, kept as
+  [`neighbors`](/record/#neighbors): the install script, the skills and
+  the vanity import path of the project, and its release note, each cut
+  to the fields the tap's catalog shows. An unknown field goes silently,
+  a bad fact goes with a warning, a link without an https `url` goes
+  whole with a warning. Without `links` the record has no `neighbors`,
+  and a warning says so: no neighbour is no error.
+
+What the project leaves out or gets wrong is a warning, and the record
+says `null` for it. A declared kind the package contradicts (a service
+block without `kind--service`, or the reverse) is a warning too, and the
+record keeps the declared kind; so is a Formula `license` other than the
+repository's, and a service without an address. Then the record must pass
+`schema/brew.cue`, the action's own schema, with
+`cue vet -c -d '#Record'`: cue v0.18.0, from the runner's `PATH` or
+downloaded and checked against its pinned sha256. A record that fails
+stops the run before anything is written. [The record](/record/) has
+every field.
 
 ## The decision
 
 Then the action reads the tap's `main`: the package's path, the other
-kind's path of the same name, the record and its files.
+kind's path of the same name, the record and the files beside it.
 
 | State of the tap | Decision |
 |:--|:--|
+| a prerelease tag | `skip`: decided before the gate, nothing read |
 | no `Formula/<name>.rb` | `publish`: the package and its record |
 | the package of an older release | `publish` |
-| the same package; the record differs or is missing | `publish`: only what differs, e.g. the record of a Formula GoReleaser pushed before |
+| a derived record, or a record of brew-action v0.1.0 | `publish`: the published record; whatever else is in `catalog/<name>/` goes, `og.png` included |
+| the same package; the record differs or is missing | `publish`: only what differs, e.g. the record of a Formula GoReleaser pushed before, or a new description |
 | the same files, the record included | `unchanged`: success, nothing written |
-| the record of this release written by a newer brew-action | `unchanged`: success, a notice, nothing written |
-| the package of a newer release | failure: refusing to downgrade it |
+| the published record of this release written by a newer brew-action | `unchanged`: success, a notice, nothing written |
+| the package of a newer release | `history`: the file of the tag's version only; the package, the record and the tags stay |
+| the package of the same version with other content than the artifact | failure: the artifact of a version never changes |
+| no artifact, and the tap holds no package of the tag's version | failure: publish from the release run |
 | a package that downloads from another repository, or a record of another repository | failure: set `name`, or a maintainer moves it |
 | `Casks/<name>.rb` beside a Formula of that name, or `Formula/<name>.rb` beside a Cask | failure: a name is either a Formula or a Cask |
 | a directory or anything else than a file at the path | failure: a maintainer has to look at it |
 
 A Formula GoReleaser pushed to the tap before the project moved to
 brew-action is the same file the brew job writes: the first run adopts it
-and writes only the record and the tag.
+and writes only the record, the file of the version and the tag. A record compares by its values:
+key order and escapes aside.
 
 ## The commit
 
@@ -107,25 +174,46 @@ The changes go to the tap in one commit made with GraphQL
 chore(tool): publish v1.2.3
 
 Source: owner/tool@3f9c2d…
-Publisher: octomation/brew-action@v0.1.0
+Publisher: octomation/brew-action@v0.2.0
 ```
 
-The hub reads the trailers: a bot commit to `Formula/` or `Casks/` without
-a `Publisher:` of an octomation action, or from a repository the tap does
-not admit, fails its provenance check. The Publisher is the action's own
-version from its `package.json`, whatever ref a workflow pins it by.
+The tap tells a publication from any other commit by these trailers. The
+Publisher is the action's own version from its `package.json`, whatever
+ref a workflow pins it by; the record says the same in its `publisher`.
 
-A record that drops its icon or preview takes the old file away in the
-same commit. The commit expects the `main` the decision was made on; when
-another publication moved it meanwhile, the action reads the tap again,
-decides again and retries, up to five times.
+The commit adds or replaces the package, `index.json`, `thumb.png`,
+`icon.svg` and `history/<name>/vX.Y.Z.json`, and deletes everything else
+in `catalog/<name>/`: a picture or an icon that no longer passes, the
+`og.png` of a record of v0.1.0. The commit expects the `main` the
+decision was made on; when another publication moved it meanwhile, the
+action reads the tap again, decides again and retries, up to five times.
+
+## The history
+
+Each version the tap has held has a file `history/<name>/<tag>.json`,
+`#Version` of `schema/brew.cue`: the repository id, the tag and its
+commit, the date and page of the release, its slogan, `listed_at` (when
+the version came to the tap), the release note of the `changelog`
+neighbour as `notes`, the profile, the publisher, and `package`,
+`formula` or `cask`. `publish` writes the file of its tag in the same
+commit as the record. `listed_at` never changes once written; a first
+file takes the date of the tap's tag `<name>--vX.Y.Z` when there is one,
+else the moment of the publication. A file whose `sha` is not the tag's
+commit, or of another repository, is refused: a version never changes
+its commit.
+
+A tag older than the tap's package writes or updates only the file of its
+version, in a commit `chore(<name>): record vX.Y.Z`; the package, the
+record and the tags of the tap stay. Homebrew installs only the current
+Formula: the history lists the publications, it does not make an older
+version installable.
 
 ## The tag
 
 After the commit, the action tags it `<name>--vX.Y.Z` in the tap. The tag
-marks a publication and never moves: a later render of the same version
-(a newer action, a new record) writes a commit and leaves the tag where
-it is.
+marks a publication and never moves: a later publication of the same
+version (a newer action, a new description, a run by hand) writes a
+commit and leaves the tag where it is.
 
 A tag names a publication only: a commit GitHub verifies, with the
 headline `chore(<name>): publish vX.Y.Z` and the trailers `Source:` of
@@ -136,11 +224,31 @@ this repository and `Publisher:` of brew-action.
 - A run that finds the files already there and the tag missing puts the
   tag on the publication that wrote the record or the package.
 - A Formula GoReleaser pushed is not a publication: the first run writes
-  the record in a publication commit and tags that. With nothing to write
-  (the same Formula and no manifest) it warns and creates no tag.
+  the record in a publication commit and tags that. When the files are all
+  there already and another commit wrote them, the run warns and creates
+  no tag.
 - When another run of the same release created the tag a moment before,
   the action keeps it if it names a publication of the release, and fails
   otherwise.
+
+## Publish again
+
+The catalog does not follow the repositories: a new description, new
+topics, a renamed or archived repository, a release note edited after
+the publication reach the tap only when the project publishes again.
+Run **Actions → Hubs → Run workflow** of `cd.hub.yml` with the tag, or
+empty for the latest stable `vX.Y.Z`:
+
+- every job checks out the tag of the input, not the branch the run
+  starts on;
+- the run has no artifact of the release run, and `publish` takes the
+  package file of that version from the tap; the package never changes;
+- the record is rewritten from the repository and the release as they
+  are now, with the links of the other hubs computed again; only what
+  changed is written, and a run with nothing new makes no commit;
+- the tap's tag of the version stays where it is, and `listed_at` of the
+  file of the version too;
+- a tag older than the tap's package writes only the file of its version.
 
 ## A dry run
 
@@ -151,18 +259,24 @@ files already.
 
 ## The log
 
-A run logs, in order: the gate, the release and its commit, the diff of
-every file it writes, the decision and the tag:
+A run logs, in order: the gate, the release and its commit, the warnings
+about the record, the diff of every file it writes and the size of the
+picture and the icon, the commit, the tag and the decision:
 
 ```text
-octolab/homebrew-tap admits tool=owner/tool (PUB_TOOL)
+octolab/homebrew-tap admits tool from owner/tool
 owner/tool v1.2.3 (3f9c2d1a0b4e) → octolab/homebrew-tap Formula/tool.rb
+::warning::tool: slogan: warning, the name of the release does not read "<tag> — <Slogan>."; the field is null
 Formula/tool.rb:
 …
 -   version "1.2.2"
 +   version "1.2.3"
 catalog/tool/index.json:
 …
+-   "tag": "v1.2.2",
++   "tag": "v1.2.3",
+…
+catalog/tool/thumb.png: replaced, 412803 bytes
 published https://github.com/octolab/homebrew-tap/commit/…
 tagged … tool--v1.2.3
 decision: publish

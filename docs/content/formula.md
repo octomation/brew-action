@@ -21,8 +21,8 @@ follow, it refuses. `scripts/package.mjs` implements this page.
 The name is the file name without `.rb`, or the `name` input: one
 kebab-case word of at most 100 characters, the package's name in the tap,
 its catalog folder `catalog/<name>/`, its tag `<name>--vX.Y.Z` and its
-variable `PUB_<NAME>`. A name is either a Formula or a Cask: the tap never
-holds both.
+key in the tap's `PUB_BREW`. A name is either a Formula or a Cask: the
+tap never holds both.
 
 ## What is read
 

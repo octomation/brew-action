@@ -1,6 +1,6 @@
 ---
 title: Get started
-description: Publish the Formula of a GoReleaser release to octolab/homebrew-tap with brew-action, step by step — the GoReleaser setting, the artifact, the secrets, the gate, the job and the first release.
+description: Publish the Formula of a GoReleaser release to a Homebrew tap such as octolab/homebrew-tap with brew-action, step by step — the GoReleaser setting, the card from the repository, the gate and the secrets, cd.hub.yml and the job that calls it, the check in CI, and the first release.
 ---
 
 # Get started
@@ -8,8 +8,25 @@ description: Publish the Formula of a GoReleaser release to octolab/homebrew-tap
 A project releases with GoReleaser in its own repository; the tap
 [octolab/homebrew-tap](https://github.com/octolab/homebrew-tap) holds what
 `brew` reads. brew-action is the job in between: after the release, it
-checks the Formula GoReleaser wrote and commits it to the tap with the
-package's catalog record. Six steps get a project there.
+checks the Formula GoReleaser wrote and commits it to the tap the job
+names, with the package's record built from the repository. The steps
+below publish to octolab/homebrew-tap; another tap takes its own name in
+the same places. Six steps get a project there.
+
+## The skill does most of it
+
+`skills/brew-action/` is an agent skill that connects a project: it puts
+the hub blocks into the project's `AGENTS.md`, adds the workflows of steps
+4 and 5 with `scripts/workflows.mjs`, names what the owner of the tap does
+and runs the check of step 6.
+The skills hub serves it as a plugin once a release of the action
+publishes it there; until then copy it from a tag:
+
+```bash
+gh api repos/octomation/brew-action/tarball/v0.2.0 | tar -xz --strip-components=2 --wildcards '*/skills/brew-action'
+```
+
+The steps below are what it does, and what it leaves to you.
 
 ## 1. Let GoReleaser keep the Formula
 
@@ -18,7 +35,8 @@ In `.goreleaser.yml`, `brews` writes the Formula and no longer pushes it:
 ```yaml
 brews:
   - name: tool
-    # the brew job publishes dist/homebrew/Formula/tool.rb
+    # the brew job publishes dist/homebrew/Formula/tool.rb; GoReleaser never
+    # touches the tap, so a rerun of the brew job never runs it again
     skip_upload: true
     directory: Formula
     repository:
@@ -37,18 +55,137 @@ brews:
   altogether. Its `token` and `commit_author` go, and so does the
   `HOMEBREW_TAP_TOKEN` of the release step.
 - `directory: Formula` puts the file under `dist/homebrew/Formula/`.
+- A service: a `service do` block, and its address
+  `http://<name>.localhost:<port>/` in `caveats`; the record takes it from
+  there.
 
 A Cask works the same way: `homebrew_casks` with `skip_upload: true` writes
 `dist/homebrew/Casks/<name>.rb`, and the job passes it as `cask`.
 
-## 2. Keep it as an artifact of the release job
+## 2. Describe the project
 
-Right after GoReleaser, upload `dist/homebrew` for a stable tag:
+The tap shows a card for each package, and the action builds it from the
+repository, not from a file of its own:
+
+- the description of the repository, `<emoji> <what it is>.`, and an
+  https homepage:
+
+  ```bash
+  gh repo edit owner/tool --description "🧰 What the tool does." --homepage https://tool.octolab.org/
+  ```
+
+- the topics `kind--…` and `theme--…`, such as `kind--cli` and
+  `theme--dev-workflow`, and `family--…` and `status--…` where they apply;
+- a `README.md` that opens with `# Name` and a paragraph saying what it
+  is;
+- `docs/public/thumb.png`, a PNG of 2400×1260 or 1200×630 of at most
+  2 MiB, the `og:image` of the project's site too, and
+  `docs/public/icon.svg`, an SVG of at most 64 KiB;
+- releases titled `<tag> — Slogan.`, such as `v1.2.3 — Room to breathe.`.
+
+Without any of it the Formula is published all the same: the record says
+`null` for what is missing, and a warning names it. [The record](/record/)
+has every field and every rule.
+
+## 3. Admit the project in GitHub
+
+The tap admits a package with one organization variable, `PUB_BREW`: a
+JSON object of package name to repository id, such as
+`{"tool":123456789}`, shared with the tap alone. The owner of octolab adds
+the pair: the command reads the variable, adds the name with the id of the
+repository, writes it back and reads it again:
+
+```bash
+id="$(gh api repos/owner/tool -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" \
+  && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" \
+  && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null \
+  && gh variable get PUB_BREW --org octolab | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
+```
+
+Skip it and the first `publish` fails with this command in its error,
+written for the project and the tap. For a tap without `PUB_BREW` yet, the
+error names the command that shares an existing variable with the tap and
+the one that creates it with the first package; the latter never
+overwrites a variable the organization has. Nothing is written until the
+pair is there, and a renamed or moved repository keeps its id. See
+[the gate](/publish/#the-gate).
+
+The workflow also needs the secrets of the OctoLab Releaser App,
+`OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY`, as organization or
+repository secrets, and the App installed on octolab/homebrew-tap with the
+repository permissions **Contents: write** and **Variables: read**. The
+token step asks for no `permission-*` input, so that the token inherits
+both: a token that can't read the variable fails the job.
+
+## 4. Add cd.hub.yml
+
+`.github/workflows/cd.hub.yml` publishes to every hub the project is
+connected to. Its skeleton is shared by the skills of the hub actions;
+each skill puts only its own areas between the `# hub:` markers, in the
+order of the channels, and never touches text outside them. The skill
+writes it from the
+[skeleton](https://github.com/octomation/brew-action/blob/v0.2.0/skills/brew-action/workflows/cd.hub.yml)
+and puts the tap's areas into it;
+[the result for a new project](https://github.com/octomation/brew-action/blob/v0.2.0/tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml)
+is a fixture the tests compare with the skill's output. It has three jobs:
+
+- **tag**: the tag of the call, or of the run by hand; empty, the latest
+  stable `vX.Y.Z` of the repository;
+- **links**: checks out the tag and runs the `link` step of every hub,
+  each with `continue-on-error`: what the tap tells the other hubs about
+  the package, and they about theirs. A step that fails or gives nothing
+  stops no publication;
+
+  ```yaml
+        # hub:link:brew v1
+        - name: Link brew
+          continue-on-error: true
+          uses: octomation/brew-action@v0.2.0
+          with:
+            command: link
+            tag: ${{ needs.tag.outputs.tag }}
+            link-file: .hub-links/brew.json
+            catalog-repository: octolab/homebrew-tap
+            name: tool
+            formula: dist/homebrew/Formula/tool.rb
+        # /hub:link:brew
+  ```
+
+- **brew**: checks out the tag, downloads the artifact `homebrew` of the
+  release run (a run by hand has none, and `publish` takes the file of the
+  same version from the tap), mints the tap token and publishes, with the
+  links of the other hubs:
+
+  ```yaml
+        - uses: octomation/brew-action@v0.2.0
+          with:
+            command: publish
+            tag: ${{ needs.tag.outputs.tag }}
+            links: ${{ needs.links.outputs.links }}
+            token: ${{ steps.token.outputs.token }}
+            catalog-repository: octolab/homebrew-tap
+            name: tool
+            formula: dist/homebrew/Formula/tool.rb
+            # cask: dist/homebrew/Casks/tool.rb  # a Cask instead
+            # service-open: tool service open    # when the address alone shows nothing
+  ```
+
+Inputs are only for what the repository can't tell: `service-open` when
+the service's address alone shows nothing, `service-url` when `caveats`
+do not name the address. `catalog-repository` names the tap and has no
+default. Every `uses:` is pinned by its commit SHA with the version in a
+comment, `@<sha> # vX.Y.Z`; the skill resolves brew-action's tag to its
+commit; the snippets here show the version.
+
+## 5. Call it from the release workflow
+
+Right after GoReleaser, in the release job, keep `dist/homebrew` of a
+stable tag as an artifact:
 
 ```yaml
       - name: Keep the Formula for the brew job
         if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-        uses: actions/upload-artifact@v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: homebrew
           path: dist/homebrew/
@@ -56,131 +193,75 @@ Right after GoReleaser, upload `dist/homebrew` for a stable tag:
           retention-days: 30
 ```
 
-The brew job runs on another machine: the artifact carries the Formula
-there, and a rerun of the brew job finds it again without running
-GoReleaser.
-
-## 3. Admit the project in GitHub
-
-The tap admits a publisher with one organization variable, `PUB_<NAME>`,
-whose value is `<name>=<owner>/<repo>`, shared with the tap. The owner of
-octolab creates it once and opens it to each hub that admits the project:
-
-```bash
-gh api -X POST orgs/octolab/actions/variables -f name=PUB_TOOL -f value=tool=owner/tool -f visibility=selected
-gh api -X PUT orgs/octolab/actions/variables/PUB_TOOL/repositories/$(gh api repos/octolab/homebrew-tap -q .id)
-```
-
-Skip it and the first run fails with these two commands in its error;
-nothing is written until the variable is there. See
-[the gate](/publish/#the-gate).
-
-The job also needs the secrets of the OctoLab Releaser App,
-`OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY`, as organization or
-repository secrets, and the App installed on octolab/homebrew-tap with the
-repository permissions **Contents: write** and **Variables: read**. The
-token step below asks for no `permission-*` input, so that the token
-inherits both: a token that can't read the variables fails the job.
-
-## 4. Add the brew job
-
-In the workflow that runs on the release tag, after the release job:
+and after the release job, call `cd.hub.yml` in the same run, whose
+artifact it downloads:
 
 ```yaml
-  # a job of its own: if publishing fails after the release is out, rerun
-  # only this job; GoReleaser does not run again, and the tap takes stable
-  # releases only
-  brew:
-    name: Publishing the Formula
+  hub:
     needs: [ release ]
-    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-
-    steps:
-      # without the Releaser credentials (a project generated from a template,
-      # a private repository on the Free plan) warn and end successfully
-      - name: Check the Releaser credentials
-        id: preflight
-        env:
-          OCTOLAB_RELEASER_CLIENT_ID: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          OCTOLAB_RELEASER_KEY: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-        run: |
-          if [ -n "${OCTOLAB_RELEASER_CLIENT_ID}" ] && [ -n "${OCTOLAB_RELEASER_KEY}" ]; then
-            echo 'ready=true' >> "${GITHUB_OUTPUT}"
-          else
-            echo '::warning title=Brew::OCTOLAB_RELEASER_CLIENT_ID and OCTOLAB_RELEASER_KEY are not available to this repository; set them as organization or repository secrets to publish the Formula to octolab/homebrew-tap. Nothing was published.'
-            echo 'ready=false' >> "${GITHUB_OUTPUT}"
-          fi
-      # no permission-* inputs: the token inherits the App's permissions on
-      # the tap, Contents: write for the commit and the tag and Variables:
-      # read for the gate; owner and repositories scope it to the tap
-      - name: Mint the tap token
-        if: steps.preflight.outputs.ready == 'true'
-        id: tap
-        uses: actions/create-github-app-token@v3.4.0
-        with:
-          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
-          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-          owner: octolab
-          repositories: homebrew-tap
-      - name: Download the Formula
-        if: steps.preflight.outputs.ready == 'true'
-        uses: actions/download-artifact@v8.0.2
-        with:
-          name: homebrew
-          path: dist/homebrew
-      - name: Publish the Formula to octolab/homebrew-tap
-        if: steps.preflight.outputs.ready == 'true'
-        uses: octomation/brew-action@v0.1.0
-        with:
-          token: ${{ steps.tap.outputs.token }}
-          formula: dist/homebrew/Formula/tool.rb
+    if: ${{ !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/') }}
+    uses: ./.github/workflows/cd.hub.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit
 ```
 
-The job that publishes the installer to install.octolab.org lists `brew` in
-its `needs`: the installer's site names `brew install` only once the
-Formula is in the tap.
+The condition on the ref keeps a run of the release workflow on a branch
+(a snapshot) from publishing. A project without a release workflow, such
+as a library released by its tags, gets a minimal
+[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.0/skills/brew-action/workflows/cd.yml)
+with the one job `hub`. A failed publication is a job of its own: rerun
+only it; GoReleaser does not run again, and the links are not computed
+again.
 
-## 5. Describe the package
+The publish job runs on another machine: the artifact carries the Formula
+there. It needs no Go and no Ruby: it reads the repository, the release,
+the commit of the tag and the files at the tag through the API. A Formula
+from another GoReleaser run of the tag is refused, since its archives
+carry other checksums.
 
-Add `.github/card.json` to the project: what every OctoLab hub shows about
-it, with a section per hub. The action reads it at the release tag and
-writes `catalog/<name>/` with the Formula:
+A job that announces the release (a notice to a chat, the installer's
+site) lists `hub` in its `needs`: `brew install` works once the Formula
+is in the tap.
 
-```json
-{
-  "schema": 1,
-  "title": "Tool",
-  "tagline": "What it does, in one line.",
-  "summary": "What it does, for whom, in two or three sentences.",
-  "site": "https://tool.octolab.org/",
-  "changelog": "https://tool.octolab.org/changelog/v{version}/",
-  "kind": "tool",
-  "status": "active",
-  "icon": "docs/public/icon.svg",
-  "og": "docs/public/og.png",
-  "hubs": { "tap": {} }
-}
+## 6. Check in CI, then release
+
+The CI checks the card on every pull request and push to `main`: the job
+`hub-check` in the project's CI workflow, or
+[`ci.hub.yml`](https://github.com/octomation/brew-action/blob/v0.2.0/skills/brew-action/workflows/ci.hub.yml)
+when the project has none, with a step per hub:
+
+```yaml
+      # hub:check:brew v1
+      - name: Check brew
+        if: ${{ !cancelled() }}
+        uses: octomation/brew-action@v0.2.0
+        with:
+          command: check
+          catalog-repository: octolab/homebrew-tap
+          name: tool
+      # /hub:check:brew
 ```
 
-Without it the Formula is published all the same and the tap shows the
-package from the Formula alone. [The catalog record](/record/) has every
-field.
+It prints the card and fails on what would be a form error of the
+record, so it is fixed before the tag. The same check runs on your
+machine:
 
-## 6. Release
+```bash
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.0 check --name tool
+```
 
-Tag and push as usual. The release job publishes the release and uploads
-the Formula; the brew job writes `Formula/tool.rb` and `catalog/tool/` to
-the tap in one commit, `chore(tool): publish vX.Y.Z`, and tags it
-`tool--vX.Y.Z`. Its step summary says what it did:
+See [Check before a tag](/check-command/). Then tag and push as usual. The
+release job publishes the release and uploads the Formula; the brew job
+writes `Formula/tool.rb`, `catalog/tool/` and `history/tool/v1.2.3.json`
+to the tap in one commit, `chore(tool): publish v1.2.3`, and tags it
+`tool--v1.2.3`. Its step summary says what it did:
 
 | Package | Release | Decision | Tag | Install |
 |:--|:--|:--|:--|:--|
 | Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 | brew install octolab/tap/tool |
 
-A rerun of the job is safe: the same files write nothing. Before the first
-release, `dry-run: true` decides and logs the commit without writing it,
-and [the check command](/check-command/) checks the Formula on your
-machine.
+A rerun of the job is safe: the same files write nothing. A prerelease tag
+is a `skip`: the job stays green and writes nothing. To bring the card up
+to date without a release, [publish again](/publish/#publish-again):
+**Actions → Hubs → Run workflow**, with the tag or empty for the latest.
