@@ -24,7 +24,7 @@ The sources: 1 is the artifact and the release, 2 the repository metadata, 4 the
 | `publisher` | `octomation/brew-action@v` + `version` from the package's `package.json` | the same; only `profile` tells the profiles apart |
 | `repository_id` | 1: the repository `id` from the API, checked against `GITHUB_REPOSITORY_ID` | 1: `id`; the repository is found by the `repository_id` of the previous record, and without one by `owner/name` from the URLs of the package file |
 | `repository` | 1: `full_name` | 1: `full_name` |
-| `tag` | 1: the input `tag`, a stable `vX.Y.Z`; empty, the latest stable tag of the repository (§4) | 1: the tag from the package file's URLs `…/releases/download/<tag>/` (`#{version}` substituted); it must be `v<version>` |
+| `tag` | 1: the input `tag`, a stable `vX.Y.Z`; empty, the tag of the latest stable release of the repository (§4) | 1: the tag from the package file's URLs `…/releases/download/<tag>/` (`#{version}` substituted); it must be `v<version>` |
 | `sha` | 1: the commit of the tag, dereferenced | the same |
 | `published_at`, `links.release`, `slogan` | 1: the release of the tag, by the core rule | the same; a tag without a release gives `null` in all three |
 | `project.name` | 1: the package file's name without `.rb`; the input `name` overrides it | 1: the package file's name in the tap |
@@ -53,7 +53,7 @@ Only what is specific to the channel.
 | `token` | `publish`; `check` optionally | the tap token: writes the commit and the tag, reads `PUB_BREW` |
 | `formula`, `cask` | `publish`, `link`: one of the two; `check` optionally | the path of the package file in the working copy; for `link`, only the kind and the name |
 | `name` | all | the name in the tap; the file's name by default |
-| `tag` | `publish`, `link` | the release tag; empty for `publish`, the latest stable one (§4); required for `link` |
+| `tag` | `publish`, `link` | the release tag; empty for `publish`, the latest stable release (§4); required for `link` |
 | `links` | `publish` | the output of the `links` job of the `cd.hub.yml` skeleton: `{ "<channel>": <link> }` (§12) |
 | `link-file` | `link` | where to write the link |
 | `service-url` | `publish`, `link` | the service URL, when `caveats` doesn't name it |
@@ -61,7 +61,7 @@ Only what is specific to the channel.
 | `github-token` | all | reads the source repository |
 | `dry-run` | `publish` | decide and print, write nothing |
 
-**A breaking change from v0.1.x.** The input `source-tag` is renamed to `tag`. A workflow with `source-tag` on the v0.2.0 pin gets the runner's warning about an unknown input and an empty `tag`: `publish` then takes the latest stable tag, not the tag of the run. The v0.2.0 skill (`workflows.mjs`), once the `hub` job is in place, rewrites `source-tag:` to `tag:` in the brew-action steps, moves such a step to the v0.2.0 pin, and removes the old `brew.yml` together with the job that calls it (`needs:` names `hub` in both forms). When the job that makes the release can't be found unambiguously, the old layout stays as it is and keeps publishing. The input `gate` and the output `skipped` went away with `describe` from the action.
+**A breaking change from v0.1.x.** The input `source-tag` is renamed to `tag`. A workflow with `source-tag` on a pin of v0.2.0 or later gets the runner's warning about an unknown input and an empty `tag`: `publish` then takes the latest stable release, not the tag of the run. The v0.2.0 skill (`workflows.mjs`), once the `hub` job is in place, rewrites `source-tag:` to `tag:` in the brew-action steps, moves such a step to the v0.2.0 pin, and removes the old `brew.yml` together with the job that calls it (`needs:` names `hub` in both forms). When the job that makes the release can't be found unambiguously, the old layout stays as it is and keeps publishing. The input `gate` and the output `skipped` went away with `describe` from the action.
 
 ## 4. Commands
 
@@ -80,7 +80,7 @@ An axis topic is `<axis>--<value>`, the value `^[a-z0-9]+(-[a-z0-9]+)*$`, the ax
 
 ### `publish`: at the publisher, in `cd.hub.yml`, after the release or by hand
 
-- **The tag.** The input `tag`; empty (a manual run without a tag), the latest stable `vX.Y.Z` of the repository by `GET /repos/<repo>/tags`. A prerelease (`vX.Y.Z-…`) gives the decision `skip`, a notice and a green step; nothing is read or written.
+- **The tag.** The input `tag`; empty (a manual run without a tag), the tag of the latest stable `vX.Y.Z` release of the repository by `GET /repos/<repo>/releases`, neither a draft nor a prerelease; a tag without its release, as after a release workflow that failed, is passed over. A prerelease (`vX.Y.Z-…`) gives the decision `skip`, a notice and a green step; nothing is read or written.
 - **Refused, nothing written:** a name `PUB_BREW` doesn't admit; a `repository_id` other than `GITHUB_REPOSITORY_ID`; no GitHub release for the tag; a package file that fails the rules of `docs/content/formula.md` (URLs, sums, version = the tag without `v`); the tap holds a package file of the same version with other content (the artifact of a version never changes); the tap's version file names another `sha` for the tag.
 - **The package file.** From the input `formula`/`cask` (the `homebrew` artifact of the release run). When the working copy has no file (a manual run: there is no artifact, the download has `continue-on-error`), the tap's file of the same version is taken; another version in the tap is a refusal.
 - **A tag older than the tap's package** needs a `schema: 2` record (else a refusal: the current version is published first); only `history/<name>/<tag>.json` is written or updated; the record, the package file and the tap's tags don't change; the commit is `chore(<name>): record <tag>`; the decision is `history`. The package file of that version isn't needed for it: Homebrew installs only the current one, and the version file is a list of publications. When the record lags behind the package and is itself of this tag, the version file repeats the record; the next publication of the current version updates both. A record of this tag with another `sha` is a refusal, with no version file.
@@ -90,7 +90,7 @@ An axis topic is `<axis>--<value>`, the value `^[a-z0-9]+(-[a-z0-9]+)*$`, the ax
 
 ### Publishing again
 
-A manual run of `cd.hub.yml` (`workflow_dispatch`, the input `tag`, empty for the latest stable one). Every job checks out the tag. The artifact doesn't change: the package file is the tap's file of the same version. The repository metadata, the release, the files at the tag and the neighbours are read again; the record changes only where the data changed, and a repeat with no change makes no commit (`unchanged`). The tap's tag is not set again and never moves. The version file's `listed_at` doesn't change; `publisher`, `notes`, `published_at`, `slogan`, `links.release` are updated.
+A manual run of `cd.hub.yml` (`workflow_dispatch`, the input `tag`, empty for the latest stable release). Every job checks out the tag. The artifact doesn't change: the package file is the tap's file of the same version. The repository metadata, the release, the files at the tag and the neighbours are read again; the record changes only where the data changed, and a repeat with no change makes no commit (`unchanged`). The tap's tag is not set again and never moves. The version file's `listed_at` doesn't change; `publisher`, `notes`, `published_at`, `slogan`, `links.release` are updated.
 
 ### `link`: in the `links` job of the `cd.hub.yml` skeleton
 

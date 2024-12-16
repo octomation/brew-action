@@ -89,8 +89,8 @@ export async function publish(opts, deps = {}) {
   const src = deps.sourceClient
   if (!tag) {
     tag = await latestStable(src.rest, caller)
-    if (!tag) refuse(`${caller} has no stable vX.Y.Z tag to publish again`)
-    log(`tag: empty input, the latest stable tag of ${caller} is ${tag}`)
+    if (!tag) refuse(`${caller} has no stable vX.Y.Z release to publish again`)
+    log(`tag: empty input, the latest stable release of ${caller} is ${tag}`)
   }
   if (!parseVersion(tag) && !isPrerelease(tag)) throw new UsageError(`tag ${tag}: release tags look like vX.Y.Z`)
   const label = KINDS[kind].label

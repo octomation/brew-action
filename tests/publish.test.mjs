@@ -330,15 +330,18 @@ test('without the package file the tap’s of the same version is taken; another
   assert.equal(gh.commits.length, commits)
 })
 
-test('an empty tag is the latest stable tag of the repository', async () => {
+test('an empty tag is the latest stable release of the repository, not the highest tag', async () => {
   gh.release(SOURCE, 'v1.2.2')
-  gh.sourceTags.set(SOURCE.toLowerCase(), ['v1.10.0-rc.1', 'v1.2.10-beta', 'nightly', 'v0.9.9'])
+  gh.release(SOURCE, 'v1.4.0', { prerelease: true })
+  gh.release(SOURCE, 'v1.5.0', { draft: true })
+  // a tag whose release workflow failed: no release, so not the one
+  gh.sourceTags.set(SOURCE.toLowerCase(), ['v1.3.0', 'v1.10.0-rc.1', 'v1.2.10-beta', 'nightly', 'v0.9.9'])
   const out = await run({ sourceTag: '' })
   assert.equal(out.version, TAG)
-  assert.ok(logs.includes('tag: empty input, the latest stable tag of octomation/hello is v1.2.3'))
+  assert.ok(logs.includes('tag: empty input, the latest stable release of octomation/hello is v1.2.3'))
   gh.releases.clear()
-  gh.sourceTags.set(SOURCE.toLowerCase(), ['nightly', 'v2.0.0-rc.1'])
-  await assert.rejects(run({ sourceTag: '' }), (err) => err instanceof RefusedError && /octomation\/hello has no stable vX\.Y\.Z tag to publish again/.test(err.message))
+  gh.sourceTags.set(SOURCE.toLowerCase(), ['nightly', 'v2.0.0-rc.1', 'v3.0.0'])
+  await assert.rejects(run({ sourceTag: '' }), (err) => err instanceof RefusedError && /octomation\/hello has no stable vX\.Y\.Z release to publish again/.test(err.message))
   gh.sourceTags.clear()
 })
 

@@ -109,14 +109,17 @@ export const REREAD_DIAGNOSTICS = new Set([...REREAD.map((f) => `project.${f}`),
 
 const STABLE = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/
 
-// latestStable is the highest stable vX.Y.Z tag of a repository (the tag
-// of a run by hand with an empty input), or null.
+// latestStable is the tag of the highest stable vX.Y.Z release of a
+// repository, published and neither a draft nor a prerelease (the tag of a
+// run by hand with an empty input), or null. A tag without its release, as
+// after a release workflow that failed, is not one: publish needs the
+// release.
 export async function latestStable(rest, repository) {
   const names = []
   for (let page = 1; page <= 20; page++) {
-    const got = await rest('GET', `/repos/${repository}/tags?per_page=100&page=${page}`)
+    const got = await rest('GET', `/repos/${repository}/releases?per_page=100&page=${page}`)
     if (!Array.isArray(got) || !got.length) break
-    names.push(...got.map((t) => t.name))
+    names.push(...got.filter((r) => !r.draft && !r.prerelease).map((r) => r.tag_name))
     if (got.length < 100) break
   }
   const key = (t) => STABLE.exec(t).slice(1).map(Number)

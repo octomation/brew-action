@@ -133,6 +133,11 @@ export function replayClient(dir, { assets = null, overlay = null, variant = nul
       if ((url.searchParams.get('page') ?? '1') !== '1' || !existsSync(f)) return []
       return (json(f).names ?? []).map((name) => ({ name }))
     }
+    if (rest === '/releases') {
+      // the published releases the snapshots recorded, one page
+      if ((url.searchParams.get('page') ?? '1') !== '1') return []
+      return r.variants.filter((v) => v.kind !== 'head' && v.release?.published_at).map((v) => ({ tag_name: v.release.tag_name, draft: false, prerelease: v.release.prerelease === true }))
+    }
     if ((m = /^\/releases\/tags\/(.+)$/.exec(rest))) {
       const v = tagged(r, m[1])
       if (!v || !v.release.published_at) return null

@@ -19,7 +19,7 @@ release.
 | The card | `.github/card.json` at the tag, with its icon and preview | the repository: description, homepage, topics `kind--…`, README, `docs/public/thumb.png`, `docs/public/icon.svg`, the release's name |
 | The record | `"schema": 1`, with `icon.svg` and `og.png` | `"schema": 2`, profile `published` or `derived`, with `thumb.png`, `icon.svg` and `neighbors`; a file per version in `history/<name>/` |
 | The commands | publish | `check`, `publish`, `link` |
-| The tag input | `source-tag` | `tag`; empty is the latest stable tag |
+| The tag input | `source-tag` | `tag`; empty is the latest stable release |
 | A prerelease | refused | `skip`, green |
 | The workflows | a brew job in the release workflow | the job `hub` of the release workflow calls `cd.hub.yml`; `hub-check` in CI, or `ci.hub.yml` |
 | Bringing a card up to date | — | publish again: `cd.hub.yml` by hand |

@@ -327,7 +327,7 @@ test('publish keeps the links input as the neighbors and writes the history file
   assert.ok(gh.head().changed.has('history/hello/v1.2.3.json') && gh.head().changed.has('catalog/hello/index.json'), 'one commit')
 })
 
-test('a run by hand: the latest stable tag, the tap’s file when the artifact is not there, an older tag writes its history only', async () => {
+test('a run by hand: the latest stable release, the tap’s file when the artifact is not there, an older tag writes its history only', async () => {
   // nothing published yet, no artifact: refused, nothing written
   let r = await action({ formula: 'dist/homebrew/Formula/hello.rb', tag: '' })
   assert.equal(r.status, 1)
@@ -339,7 +339,7 @@ test('a run by hand: the latest stable tag, the tap’s file when the artifact i
   gh.sourceTags.set(SOURCE.toLowerCase(), ['v1.2.4-rc.1', 'v0.9.0', 'nightly'])
   r = await action({ formula: 'dist/homebrew/Formula/hello.rb', tag: '' })
   assert.equal(r.status, 0, r.stdout)
-  assert.match(r.stdout, /tag: empty input, the latest stable tag of octomation\/hello is v1\.2\.3/)
+  assert.match(r.stdout, /tag: empty input, the latest stable release of octomation\/hello is v1\.2\.3/)
   assert.match(r.stdout, /not in the workspace; the Formula of v1\.2\.3 is the tap's Formula\/hello\.rb/)
   assert.equal(r.outputs.decision, 'unchanged')
   assert.equal(gh.commits.length, commits)

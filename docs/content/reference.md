@@ -40,7 +40,7 @@ package.
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, relative to the workspace, e.g. `dist/homebrew/Formula/<name>.rb`. `publish` reads it when the artifact is there, else takes the tap's file of the version; `link` reads only its path, for the kind and the name; `check` compares the declared kind with it, else with the tap's file of the name |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
 | `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the key in `PUB_BREW`, the tag `<name>--vX.Y.Z`; one kebab-case word of at most 100 characters |
-| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`, of the workflow's repository. `publish` with it empty takes the latest stable `vX.Y.Z` (a run by hand); `link` needs it. Replaces `source-tag` of v0.1.0 |
+| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`, of the workflow's repository. `publish` with it empty takes the latest stable `vX.Y.Z` release (a run by hand); `link` needs it. Replaces `source-tag` of v0.1.0 |
 | `links` | `publish` | | the output `links` of the job `links` of `cd.hub.yml`, `{ "<channel>": <link> }`; the record keeps the declared neighbours as `neighbors`. Empty or not JSON: no `neighbors`, a warning |
 | `link-file` | `link` | | the file to write the link to, e.g. `.hub-links/brew.json`; no file when there is no link |
 | `service-url` | `publish`, `check`, `link` | | the address of the local service, `http://<name>.localhost:<port>/`, when the `caveats` of the Formula do not name it; it overrides the one in `caveats`. A Formula with a `service do` block only |

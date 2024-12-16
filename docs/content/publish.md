@@ -27,8 +27,9 @@ release.
 Exactly one of `formula` and `cask`, a path to a `.rb` file relative to the
 workspace; `token`; `catalog-repository`, the tap as `owner/name`, which
 has no default; and `tag`, a stable `vX.Y.Z`. An empty `tag` is the
-latest stable `vX.Y.Z` of the repository, read from its tags: a run by
-hand publishes it again. `links` is the output of the job `links` of
+latest stable `vX.Y.Z` release of the repository, neither a draft nor a
+prerelease: a run by hand publishes it again. A tag whose release
+workflow failed has no release and is passed over. `links` is the output of the job `links` of
 `cd.hub.yml`. The name is the file
 name without `.rb` unless `name` sets it: one kebab-case word, the
 package's name in the tap, its record and the gate. `service-url` is
@@ -237,7 +238,7 @@ The catalog does not follow the repositories: a new description, new
 topics, a renamed or archived repository, a release note edited after
 the publication reach the tap only when the project publishes again.
 Run **Actions → Hubs → Run workflow** of `cd.hub.yml` with the tag, or
-empty for the latest stable `vX.Y.Z`:
+empty for the latest stable `vX.Y.Z` release:
 
 - every job checks out the tag of the input, not the branch the run
   starts on;

@@ -56,8 +56,8 @@ inputs:
   tag:
     description: >-
       publish and link: the released tag, vX.Y.Z; checked out by the job.
-      publish with it empty publishes the latest stable vX.Y.Z of the
-      repository again (a run by hand); link needs it.
+      publish with it empty publishes the latest stable vX.Y.Z release of
+      the repository again (a run by hand); link needs it.
     required: false
   links:
     description: >-

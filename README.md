@@ -101,7 +101,7 @@ The skill writes `cd.hub.yml` from its
 [skeleton](skills/brew-action/workflows/cd.hub.yml) with the tap's areas
 ([the result for a new project](tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml),
 a fixture the tests keep equal to the skill's output): the job `tag`
-finds the tag, empty meaning the latest stable `vX.Y.Z`; the job `links`
+finds the tag, empty meaning the latest stable `vX.Y.Z` release; the job `links`
 checks it out and runs the `link` step of every hub the project is in; the
 job `brew` downloads the artifact, mints a token of the tap with the
 organization's Releaser App (`OCTOLAB_RELEASER_CLIENT_ID`,
@@ -128,7 +128,7 @@ checksums.
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, e.g. `dist/homebrew/Formula/<name>.rb` |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
 | `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the key in `PUB_BREW` |
-| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`; empty for `publish`: the latest stable one. It was `source-tag` |
+| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`; empty for `publish`: the latest stable release. It was `source-tag` |
 | `links` | `publish` | | the output `links` of the job `links`; kept as `neighbors` |
 | `link-file` | `link` | | the file to write the link to |
 | `service-url` | `publish`, `check`, `link` | | the service's address when `caveats` do not name it; it overrides the one in `caveats` |

@@ -79,7 +79,7 @@ a rate limit passes with time.
 | Message | Fix |
 |:--|:--|
 | `owner/tool v1.2.3: GitHub marks the release as a prerelease; the tap takes stable releases only` | the tag is stable, the release is marked as a prerelease: unmark it, or publish the next stable release |
-| `owner/tool has no stable vX.Y.Z tag to publish again` | a run by hand with an empty `tag`, in a repository without a stable tag |
+| `owner/tool has no stable vX.Y.Z release to publish again` | a run by hand with an empty `tag`, in a repository without a published stable release |
 | `no Formula of v1.2.3: the artifact of the release run is not here and octolab/homebrew-tap has no Formula/tool.rb; publish from the release run` | a run by hand publishes again only a version the tap holds; rerun the release run's `hub` job while its artifact lives |
 | `octolab/homebrew-tap holds Formula/tool.rb of v1.2.3 with other content: the artifact of a version never changes; a maintainer has to look at it` | the artifact of another GoReleaser run of the tag, or a Formula edited in the tap: a version is published once |
 | `octolab/homebrew-tap: tool v1.2.4 was published meanwhile, newer than v1.2.3; run it again to write the file of v1.2.3 only` | a newer release came first: rerun, and the run writes only the history file of v1.2.3 |
@@ -344,7 +344,7 @@ A rerun with an older pin of the action keeps what a newer one wrote.
 | `formula dist/homebrew/Formula/tool.rb: no such file; download the artifact of the release job first` | the download step, or the path |
 | `formula …: a Ruby file, <name>.rb` | pass the `.rb` file |
 | `Unexpected input(s) 'source-tag'` (a warning of GitHub) | `source-tag` is `tag` since v0.2.0 and is not read: rename it, or let the skill do it |
-| `tag main: release tags look like vX.Y.Z` | pass the released tag as `tag`, or leave it empty for the latest stable one |
+| `tag main: release tags look like vX.Y.Z` | pass the released tag as `tag`, or leave it empty for the latest stable release |
 | `name "Tool": kebab-case, at most 100 characters, e.g. maintainer` | the `name` input, or the file name |
 | `dry-run must be true or false, not yes` | |
 | `catalog-repository … is not owner/name: name the tap, e.g. octolab/homebrew-tap` | |

@@ -229,6 +229,14 @@ export class FakeGitHub {
       if (req.headers.authorization) return json(400, { message: 'authorization sent to storage' })
       return { status: 200, headers: { 'Content-Type': 'application/octet-stream' }, body: this.assets.get(Number(m[1])) }
     }
+    // the releases of a source repository, newest first as the API gives them
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/releases$/)) && m[1] !== CATALOG) {
+      const repo = m[1].toLowerCase()
+      const all = [...this.releases.entries()].filter(([k]) => k.startsWith(`${repo}@`)).map(([k, r]) => ({ tag_name: k.slice(repo.length + 1), draft: r.draft, prerelease: r.prerelease, published_at: r.published_at })).reverse()
+      const page = Number(url.searchParams.get('page') || 1)
+      const per = Number(url.searchParams.get('per_page') || 30)
+      return json(200, all.slice((page - 1) * per, page * per))
+    }
     // the tags of a source repository: those of its releases, and extra ones
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/tags$/)) && m[1] !== CATALOG) {
       const repo = m[1].toLowerCase()
