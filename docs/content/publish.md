@@ -175,7 +175,7 @@ The changes go to the tap in one commit made with GraphQL
 chore(tool): publish v1.2.3
 
 Source: owner/tool@3f9c2d…
-Publisher: octomation/brew-action@v0.2.0
+Publisher: octomation/brew-action@v0.2.1
 ```
 
 The tap tells a publication from any other commit by these trailers. The

@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action. Before 1.0 every `0.Y.*` release is compatible; a change that asks callers to edit their workflow is the next minor.
 
+<Link href="/changelog/v0.2.1/" className="release-entry">
+  <span className="release-label">v0.2.1 · LATEST</span>
+  <h2>An empty tag is the latest stable release.</h2>
+  <p>A run by hand with an empty tag publishes the tag of the latest stable release, neither a draft nor a pre-release, instead of the highest tag, so a tag whose release failed no longer stops it.</p>
+  <p>The step tag of the cd.hub.yml skeleton picks it the same way; workflows that call the action change nothing.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.2.0/" className="release-entry">
-  <span className="release-label">v0.2.0 · LATEST</span>
+  <span className="release-label">v0.2.0 · STABLE</span>
   <h2>One variable, one schema, the tap you name.</h2>
   <p>The workflow names the tap, one organization variable, PUB_BREW, admits a package by the id of its repository, and the record follows a schema the action owns: the card every hub builds from the repository, the neighbours, the fields of the tap, and a file per version.</p>
   <p>Three commands: check in CI, publish after a release or by hand, link for the other hubs; source-tag is now tag, and .github/card.json is not read any more.</p>

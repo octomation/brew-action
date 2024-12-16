@@ -10,6 +10,6 @@
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.0",
+  "publisher": "octomation/brew-action@v0.2.1",
   "package": "formula"
 }

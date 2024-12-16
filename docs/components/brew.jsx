@@ -60,7 +60,7 @@ export function ReleaseStage() {
           <div className="ba-job ba-beat" style={{ '--d': 2 }}>
             <span className="ba-job-dot" aria-hidden="true" />
             <span><b>cd</b> · Publishing the Formula</span>
-            <small>uses: octomation/brew-action@v0.2.0</small>
+            <small>uses: octomation/brew-action@v0.2.1</small>
           </div>
         </section>
 
@@ -123,7 +123,7 @@ export function JobFigure() {
         {'    '}- {c('# the Formula GoReleaser left in the release job')}{'\n'}
         {'      '}{k('uses')}: {s('actions/download-artifact@v8.0.2')}{'\n'}
         {'      '}{k('with')}: {'{'} {k('name')}: homebrew, {k('path')}: dist/homebrew {'}'}{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/brew-action@v0.2.0')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/brew-action@v0.2.1')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('token')}: {'${{ steps.tap.outputs.token }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('catalog-repository')}: octolab/homebrew-tap</span>{'\n'}
@@ -176,9 +176,9 @@ const CASES = [
     result: 'Nothing to write. Rerunning a finished job is safe, and a lost tag is put back on the publication that wrote these files: a tag never names a commit the action did not write.',
   },
   {
-    id: 'newer-action', label: 'A newer action', state: 'The record of v0.6.2 was written by brew-action v0.2.1; this run pins v0.2.0.',
+    id: 'newer-action', label: 'A newer action', state: 'The record of v0.6.2 was written by brew-action v0.2.2; this run pins v0.2.1.',
     decision: 'unchanged', changed: false, tone: 'note',
-    log: '::notice::catalog/maintainer/index.json of v0.6.2 was written by octomation/brew-action@v0.2.1, newer than octomation/brew-action@v0.2.0; nothing to do',
+    log: '::notice::catalog/maintainer/index.json of v0.6.2 was written by octomation/brew-action@v0.2.2, newer than octomation/brew-action@v0.2.1; nothing to do',
     result: 'A notice and a green run: a rerun with an older pin never takes the newer record back.',
   },
   {
@@ -249,7 +249,7 @@ export function RecordFigure() {
       <pre className="ba-yaml" tabIndex={0}>
         {c('// catalog/maintainer/index.json of v0.6.2, checked against schema/brew.cue')}{'\n'}
         {'{'}{'\n'}
-        {'  '}{k('"schema"')}: 2, {k('"profile"')}: {s('"published"')}, {k('"publisher"')}: {s('"octomation/brew-action@v0.2.0"')},{'\n'}
+        {'  '}{k('"schema"')}: 2, {k('"profile"')}: {s('"published"')}, {k('"publisher"')}: {s('"octomation/brew-action@v0.2.1"')},{'\n'}
         {'  '}{k('"repository_id"')}: 325270885, {k('"repository"')}: {s('"octomation/maintainer"')},{'\n'}
         {'  '}{k('"tag"')}: {s('"v0.6.2"')}, {k('"sha"')}: {s('"8b73de35…"')}, {k('"published_at"')}: {s('"2026-11-27T18:25:27Z"')},{'\n'}
         <span className="hl">{'  '}{k('"slogan"')}: {s('"Room to breathe"')},</span>{'\n'}

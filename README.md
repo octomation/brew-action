@@ -43,7 +43,7 @@ the owner's request. The skills hub serves it as a plugin once a release
 of the action publishes it there; until then copy it from a tag:
 
 ```bash
-mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.2.0.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.2.0/skills/brew-action
+mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.2.1.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.2.1/skills/brew-action
 ```
 
 ## 🚀 Publish from a project
@@ -261,7 +261,7 @@ and the fields of the tap, `package` and `service`:
 {
   "schema": 2,
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.0",
+  "publisher": "octomation/brew-action@v0.2.1",
   "repository_id": 325270885,
   "repository": "octomation/maintainer",
   "tag": "v0.6.2",
@@ -337,7 +337,7 @@ the workflows above.
   `#Version` and its record, no history without a record, nothing left of
   a revoked package.
 - **The first filling**, once and locally:
-  `npx --yes github:octomation/brew-action#v0.2.0 describe --hub <tap> [--links <channel>=<file>]…`
+  `npx --yes github:octomation/brew-action#v0.2.1 describe --hub <tap> [--links <channel>=<file>]…`
   writes a derived record for every package
   without a published one, with the neighbours of the other hubs'
   `link --hub` files, and the history of the versions the tap has held;
@@ -369,12 +369,12 @@ the workflows above.
 ## 🧑‍🔧 Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.0 check [--name NAME] [--formula FILE | --cask FILE] \
+npx --yes github:octomation/brew-action#v0.2.1 check [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.0 check --release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.2.1 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
-npx --yes github:octomation/brew-action#v0.2.0 link (--formula FILE | --cask FILE) --tag TAG [--name NAME] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.0 link --hub DIR
+npx --yes github:octomation/brew-action#v0.2.1 link (--formula FILE | --cask FILE) --tag TAG [--name NAME] [--dir DIR]
+npx --yes github:octomation/brew-action#v0.2.1 link --hub DIR
 ```
 
 The first form is `command: check` on a working copy: the card the tap

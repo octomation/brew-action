@@ -1,6 +1,6 @@
 ---
 title: Ship the release. brew upgrade picks it up.
-description: brew-action publishes the Formula or Cask of a GoReleaser release to a Homebrew tap, such as the OctoLab tap. After the release, one job of the project’s release workflow checks the file GoReleaser wrote and commits it to the tap it names with the package’s record, checked against the action’s schema, in one commit signed by GitHub, then tags the release. Documentation for brew-action v0.2.0.
+description: brew-action publishes the Formula or Cask of a GoReleaser release to a Homebrew tap, such as the OctoLab tap. After the release, one job of the project’s release workflow checks the file GoReleaser wrote and commits it to the tap it names with the package’s record, checked against the action’s schema, in one commit signed by GitHub, then tags the release. Documentation for brew-action v0.2.1.
 ---
 
 import Link from 'next/link'
@@ -9,7 +9,7 @@ import { Reveal } from '../components/reveal'
 
 <div className="ba-home">
   <section className="ba-hero">
-    <Link className="release-pill" href="/changelog/v0.2.0/">Latest release · v0.2.0 <span aria-hidden="true">↗</span></Link>
+    <Link className="release-pill" href="/changelog/v0.2.1/">Latest release · v0.2.1 <span aria-hidden="true">↗</span></Link>
     <h1>Ship the release. <em>brew upgrade picks it up.</em></h1>
     <p className="ba-lead">brew-action is the GitHub Action that keeps a Homebrew tap, such as the OctoLab tap, up to date. GoReleaser writes the Formula and leaves it on the runner; one job after the release checks it, asks GitHub whether the project may publish to the tap, and commits the Formula with the package’s record to the tap the job names. A rerun of that job never builds the release again.</p>
     <div className="ba-hero-actions">
@@ -91,7 +91,7 @@ import { Reveal } from '../components/reveal'
     </div>
   </section>
 
-  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.0 — One variable, one schema, the tap you name.</h2><p>The workflow names the tap, one organization variable, <code>PUB_BREW</code>, admits a package by the id of its repository, and the record follows a schema the action owns, with the card built from the repository; <code>check</code>, <code>publish</code> and <code>link</code> share it.</p></div><Link className="button-primary" href="/changelog/v0.2.0/">Read the release <span aria-hidden="true">→</span></Link></section>
+  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.1 — An empty tag is the latest stable release.</h2><p>A run by hand with an empty tag publishes the tag of the latest stable release, neither a draft nor a pre-release, instead of the highest tag; the step <code>tag</code> of the <code>cd.hub.yml</code> skeleton picks it the same way.</p></div><Link className="button-primary" href="/changelog/v0.2.1/">Read the release <span aria-hidden="true">→</span></Link></section>
 
   <section className="ba-install">
     <div>
@@ -100,9 +100,9 @@ import { Reveal } from '../components/reveal'
       <p>Let GoReleaser keep the Formula, upload it from the release job, call <code>cd.hub.yml</code> after it, then release as usual. The CI checks the card on every pull request, before the tag.</p>
     </div>
     <div className="install">
-      <Command label="the action" prompt="">{'uses: octomation/brew-action@v0.2.0'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/brew-action@v0.2.1'}</Command>
       <Command label="the GoReleaser setting" prompt="">{'brews: [ { name: <name>, skip_upload: true } ]'}</Command>
-      <Command label="check before a tag">{'npx --yes github:octomation/brew-action#v0.2.0 check --name <name>'}</Command>
+      <Command label="check before a tag">{'npx --yes github:octomation/brew-action#v0.2.1 check --name <name>'}</Command>
     </div>
     <p className="ba-install-note">The <Link href="/quick-start/">quick start</Link> walks through the setting, the card, the workflow and the first release; <Link href="/migration/">From v0.1.0</Link> moves a project and a tap.</p>
   </section>

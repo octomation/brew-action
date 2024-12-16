@@ -20,7 +20,7 @@ is first filled.
 {
   "schema": 2,
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.0",
+  "publisher": "octomation/brew-action@v0.2.1",
   "repository_id": 325270885,
   "repository": "octomation/maintainer",
   "tag": "v0.6.2",
@@ -229,7 +229,7 @@ per version the tap has held, `#Version` of `schema/brew.cue`:
   "slogan": "Room to breathe",
   "links": { "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2" },
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.0",
+  "publisher": "octomation/brew-action@v0.2.1",
   "package": "formula"
 }
 ```
@@ -271,7 +271,7 @@ a history is a problem of the check.
 ## The schema
 
 `schema/brew.cue` is the contract of the record, and the action owns it;
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.0/CONTRACT.md)
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.1/CONTRACT.md)
 says where each field comes from and what each command does with it.
 
 ```bash

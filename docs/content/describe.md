@@ -13,7 +13,7 @@ asks, on a working copy of the tap; the result is committed as an
 ordinary change of the tap.
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.0 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.1 \
   describe --hub ../homebrew-tap \
   --links install=install.links.json --links skills=skills.links.json --links vanity=vanity.links.json
 ```
@@ -63,7 +63,7 @@ packages, keyed by repository id, with its action's `link --hub`; the
 tap's own is
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.0 link --hub ../homebrew-tap > brew.links.json
+npx --yes github:octomation/brew-action#v0.2.1 link --hub ../homebrew-tap > brew.links.json
 ```
 
 `--links <channel>=<file>` hands `describe` the file of a neighbour,
@@ -103,7 +103,7 @@ maintainer: kept
 sushi: written, 6 file(s)
 warning: sushi: thumb: warning, no docs/public/thumb.png; the field is null
 the records pass the check of the tap: 11 record(s)
-wrote 12 and deleted 1 file(s); commit them as a change of the tap, with the trailer Publisher: octomation/brew-action@v0.2.0
+wrote 12 and deleted 1 file(s); commit them as a change of the tap, with the trailer Publisher: octomation/brew-action@v0.2.1
 ```
 
 `--name` describes one package; `--catalog` names the tap, by default

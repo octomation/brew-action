@@ -10,6 +10,6 @@
     "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.0"
   },
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.0",
+  "publisher": "octomation/brew-action@v0.2.1",
   "package": "formula"
 }
