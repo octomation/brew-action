@@ -1,3 +1,3 @@
-core: edition 6, 2026-12-05
-source: the shared reference data of the OctoLab hubs (rules/, snapshots/)
-copied: 2026-12-05 (rules/ again after the reference was completed: describe.json, check-preview.json, the JavaScript traps)
+edition: 2026-12-07, English notes of the shared core of the OctoLab hubs; rules/ and snapshots/, copied as is, 554 files
+checksum: 63d171741e715824b6c0827e740159a71dc3698fa9a54d19a571b30518922ac7 (cd tests/fixtures/hub && find rules snapshots -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256)
+copied: 2026-12-07, rsync -a --delete of rules/ and snapshots/; target/overlay-target.json as is

@@ -1,8 +1,8 @@
 {
-  "rule": "core.md 2.6: docs/public/thumb.png \u0438 docs/public/icon.svg \u2192 thumb, icon",
+  "rule": "docs/public/thumb.png and docs/public/icon.svg \u2192 thumb, icon (the picture and the icon)",
   "function": "core.thumb(bytes), core.icon(bytes)",
-  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class; code \u0438 detail \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438, \u043d\u0435 \u0447\u0430\u0441\u0442\u044c \u0441\u043f\u0435\u0446\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438. \u041f\u0430\u0440\u044b \u043e thumb \u0438 icon \u2014 \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f, \u0438 \u043e\u0448\u0438\u0431\u043a\u0438 \u0444\u043e\u0440\u043c\u044b \u2014 \u0432\u044b\u0434\u0430\u044e\u0442 \u0442\u043e\u043b\u044c\u043a\u043e \u043a\u0430\u043d\u0430\u043b\u044b, \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u043f\u043e\u043b\u0435 \u043d\u0435\u0441\u0443\u0442 (channels.json).",
-  "padding": "pad_to \u2014 \u0434\u043e\u0432\u0435\u0441\u0442\u0438 \u0444\u0430\u0439\u043b \u0434\u043e \u044d\u0442\u043e\u0433\u043e \u0447\u0438\u0441\u043b\u0430 \u0431\u0430\u0439\u0442 \u043f\u0435\u0440\u0435\u0434 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u043e\u0439: PNG \u2014 \u043d\u0443\u043b\u0435\u0432\u044b\u043c\u0438 \u0431\u0430\u0439\u0442\u0430\u043c\u0438 \u043f\u043e\u0441\u043b\u0435 IEND, SVG \u2014 \u043f\u0440\u043e\u0431\u0435\u043b\u0430\u043c\u0438 \u043f\u043e\u0441\u043b\u0435 \u043a\u043e\u0440\u043d\u0435\u0432\u043e\u0433\u043e \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430. \u0422\u0430\u043a \u0441\u043b\u0443\u0447\u0430\u0438 \u043f\u0440\u0435\u0434\u0435\u043b\u0430 \u043f\u043e \u0432\u0435\u0441\u0443 \u043d\u0435 \u0442\u0440\u0435\u0431\u0443\u044e\u0442 \u0444\u0430\u0439\u043b\u043e\u0432 \u043f\u043e 2 \u041c\u0438\u0411 \u0432 \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u0438.",
+  "diagnostics": "diagnostics are pairs \"field + class\" of the diagnostics. Implementations are compared by field and class; code and detail are free labels of the reference implementation, not part of the specification. Pairs about thumb and icon, both warnings and form errors, come only from channels that carry the field (channels.json).",
+  "padding": "pad_to: pad the file to this number of bytes before the check: PNG with zero bytes after IEND, SVG with spaces after the root element. So the cases of the size limit need no 2 MiB files in the repository.",
   "thumb": [
     {
       "name": "2400x1260",
@@ -11,7 +11,7 @@
         "thumb": "thumb.png",
         "diagnostics": []
       },
-      "note": "\u041e\u0441\u043d\u043e\u0432\u043d\u043e\u0439 \u0440\u0430\u0437\u043c\u0435\u0440."
+      "note": "The main size."
     },
     {
       "name": "1200x630",
@@ -20,7 +20,7 @@
         "thumb": "thumb.png",
         "diagnostics": []
       },
-      "note": "\u0414\u043e\u043f\u0443\u0441\u0442\u0438\u043c\u044b\u0439 \u043f\u043e\u043b\u043e\u0432\u0438\u043d\u043d\u044b\u0439 \u0440\u0430\u0437\u043c\u0435\u0440."
+      "note": "The allowed half size."
     },
     {
       "name": "missing",
@@ -35,7 +35,7 @@
           }
         ]
       },
-      "note": "\u0424\u0430\u0439\u043b\u0430 \u043d\u0435\u0442: null \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435."
+      "note": "No file: null and a warning."
     },
     {
       "name": "og-size",
@@ -51,7 +51,7 @@
           }
         ]
       },
-      "note": "\u0420\u0430\u0437\u043c\u0435\u0440 \u0441\u0435\u0433\u043e\u0434\u043d\u044f\u0448\u043d\u0438\u0445 og.png \u0443 maintainer, indexit, pulse \u0438 sushi: \u0444\u0430\u0439\u043b \u0435\u0441\u0442\u044c \u0438 \u043d\u0435\u0433\u043e\u0434\u0435\u043d \u2014 \u043e\u0448\u0438\u0431\u043a\u0430 \u0444\u043e\u0440\u043c\u044b."
+      "note": "The size of today's og.png of maintainer, indexit, pulse and sushi: the file exists and is not fit, a form error."
     },
     {
       "name": "portrait",
@@ -67,7 +67,7 @@
           }
         ]
       },
-      "note": "\u0421\u0442\u043e\u0440\u043e\u043d\u044b \u043f\u0435\u0440\u0435\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u044b."
+      "note": "The sides are swapped."
     },
     {
       "name": "not-png",
@@ -82,7 +82,7 @@
           }
         ]
       },
-      "note": "JPEG \u043f\u043e\u0434 \u0438\u043c\u0435\u043d\u0435\u043c thumb.png."
+      "note": "A JPEG named thumb.png."
     },
     {
       "name": "first-chunk-not-ihdr",
@@ -97,7 +97,7 @@
           }
         ]
       },
-      "note": "\u0421\u0438\u0433\u043d\u0430\u0442\u0443\u0440\u0430 PNG \u0435\u0441\u0442\u044c, \u043d\u043e \u043f\u0435\u0440\u0432\u044b\u0439 \u0431\u043b\u043e\u043a \u2014 \u043d\u0435 IHDR."
+      "note": "The PNG signature is present, but the first chunk is not IHDR."
     },
     {
       "name": "exactly-2-mib",
@@ -106,7 +106,7 @@
         "thumb": "thumb.png",
         "diagnostics": []
       },
-      "note": "\u0420\u043e\u0432\u043d\u043e 2 097 152 \u0431\u0430\u0439\u0442\u0430 \u2014 \u0432 \u043f\u0440\u0435\u0434\u0435\u043b\u0435. \u0424\u0430\u0439\u043b \u0434\u043e\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f \u043d\u0443\u043b\u044f\u043c\u0438 \u0434\u043e pad_to \u043f\u0440\u0438 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0435.",
+      "note": "Exactly 2 097 152 bytes, within the limit. The file is padded with zeros to pad_to at the check.",
       "pad_to": 2097152
     },
     {
@@ -123,7 +123,7 @@
           }
         ]
       },
-      "note": "\u041d\u0430 \u0431\u0430\u0439\u0442 \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u0440\u0435\u0434\u0435\u043b\u0430.",
+      "note": "One byte over the limit.",
       "pad_to": 2097153
     }
   ],
@@ -135,7 +135,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0413\u0440\u0430\u0434\u0438\u0435\u043d\u0442, \u0441\u0442\u0438\u043b\u044c \u0438 use \u0441\u0441\u044b\u043b\u0430\u044e\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0432\u043d\u0443\u0442\u0440\u044c \u0444\u0430\u0439\u043b\u0430; \u043f\u043e\u0441\u043b\u0435 `url(` \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c\u044b \u043f\u0440\u043e\u0431\u0435\u043b\u044b \u0438 \u043e\u0434\u043d\u0430 \u043a\u0430\u0432\u044b\u0447\u043a\u0430; \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u0431\u0435\u0437\u043e\u0431\u0438\u0434\u043d\u043e\u0433\u043e \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043d\u0430."
+      "note": "The gradient, the style and use refer only inside the file; after `url(` spaces and one quote are allowed; an animation of a harmless attribute is allowed."
     },
     {
       "name": "missing",
@@ -150,7 +150,7 @@
           }
         ]
       },
-      "note": "\u0424\u0430\u0439\u043b\u0430 \u043d\u0435\u0442: null \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435."
+      "note": "No file: null and a warning."
     },
     {
       "name": "xml-declaration",
@@ -159,7 +159,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 `<?xml \u2026?>` \u2014 \u043d\u0435 \u0438\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438."
+      "note": "The `<?xml \u2026?>` declaration is not a processing instruction."
     },
     {
       "name": "script",
@@ -175,7 +175,7 @@
           }
         ]
       },
-      "note": "\u042d\u043b\u0435\u043c\u0435\u043d\u0442 script."
+      "note": "A script element."
     },
     {
       "name": "script-uppercase",
@@ -191,7 +191,7 @@
           }
         ]
       },
-      "note": "\u0418\u043c\u044f \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430."
+      "note": "The element name is compared case-insensitively."
     },
     {
       "name": "script-prefixed",
@@ -207,7 +207,7 @@
           }
         ]
       },
-      "note": "\u0418\u043c\u0435\u043d\u0430 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u044e\u0442\u0441\u044f \u043f\u043e \u043b\u043e\u043a\u0430\u043b\u044c\u043d\u043e\u043c\u0443 \u0438\u043c\u0435\u043d\u0438: \u043f\u0440\u0435\u0444\u0438\u043a\u0441 \u043d\u0435 \u0441\u043f\u0430\u0441\u0430\u0435\u0442 \u043d\u0438 \u043a\u043e\u0440\u0435\u043d\u044c, \u043d\u0438 script."
+      "note": "Names are compared by local name: a prefix saves neither the root nor script."
     },
     {
       "name": "foreign-object",
@@ -223,7 +223,7 @@
           }
         ]
       },
-      "note": "\u042d\u043b\u0435\u043c\u0435\u043d\u0442 foreignObject."
+      "note": "A foreignObject element."
     },
     {
       "name": "onload-on-root",
@@ -239,7 +239,7 @@
           }
         ]
       },
-      "note": "\u041e\u0431\u0440\u0430\u0431\u043e\u0442\u0447\u0438\u043a \u043d\u0430 \u043a\u043e\u0440\u043d\u0435\u0432\u043e\u043c \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0435."
+      "note": "An event handler on the root element."
     },
     {
       "name": "onclick-on-child",
@@ -255,7 +255,7 @@
           }
         ]
       },
-      "note": "\u0418\u043c\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430."
+      "note": "The attribute name is compared case-insensitively."
     },
     {
       "name": "external-href",
@@ -271,7 +271,7 @@
           }
         ]
       },
-      "note": "href \u043d\u0430\u0440\u0443\u0436\u0443."
+      "note": "An external href."
     },
     {
       "name": "external-xlink-href",
@@ -287,7 +287,7 @@
           }
         ]
       },
-      "note": "xlink:href \u043d\u0430 \u0434\u0440\u0443\u0433\u043e\u0439 \u0444\u0430\u0439\u043b."
+      "note": "xlink:href to another file."
     },
     {
       "name": "external-src",
@@ -303,7 +303,7 @@
           }
         ]
       },
-      "note": "src \u043d\u0430\u0440\u0443\u0436\u0443."
+      "note": "An external src."
     },
     {
       "name": "data-uri",
@@ -319,7 +319,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 href \u0432\u043f\u0440\u0430\u0432\u0435 \u043d\u0430\u0447\u0438\u043d\u0430\u0442\u044c\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0441 `#`: \u0432\u0441\u0442\u0440\u043e\u0435\u043d\u043d\u0430\u044f \u043a\u0430\u0440\u0442\u0438\u043d\u043a\u0430 data: \u0442\u043e\u0436\u0435 \u043d\u0435\u0433\u043e\u0434\u043d\u0430."
+      "note": "An href value may only start with `#`: an embedded data: picture is not fit either."
     },
     {
       "name": "style-url",
@@ -335,7 +335,7 @@
           }
         ]
       },
-      "note": "url() \u043d\u0430\u0440\u0443\u0436\u0443 \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style."
+      "note": "An external url() in the text of a style element."
     },
     {
       "name": "style-url-cdata",
@@ -351,7 +351,7 @@
           }
         ]
       },
-      "note": "\u0422\u0435\u043a\u0441\u0442 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style \u0432 \u0441\u0435\u043a\u0446\u0438\u0438 CDATA \u2014 \u0442\u043e\u0442 \u0436\u0435 \u0442\u0435\u043a\u0441\u0442; \u043f\u043e\u0441\u043b\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0438\u0434\u0451\u0442 \u043d\u0435 `#`."
+      "note": "The text of a style element in a CDATA section is the same text; the quote is followed by something other than `#`."
     },
     {
       "name": "attribute-url",
@@ -367,7 +367,7 @@
           }
         ]
       },
-      "note": "url() \u043d\u0430\u0440\u0443\u0436\u0443 \u0432 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0435 \u043f\u0440\u0435\u0434\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u0438\u044f."
+      "note": "An external url() in a presentation attribute."
     },
     {
       "name": "style-attribute-url",
@@ -383,7 +383,7 @@
           }
         ]
       },
-      "note": "url() \u043d\u0430\u0440\u0443\u0436\u0443 \u0432 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0435 style."
+      "note": "An external url() in a style attribute."
     },
     {
       "name": "url-character-reference",
@@ -399,7 +399,7 @@
           }
         ]
       },
-      "note": "\u0421\u0443\u0434\u0438\u0442 \u0440\u0430\u0437\u0431\u043e\u0440: \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0431\u0435\u0440\u0451\u0442\u0441\u044f \u043f\u043e\u0441\u043b\u0435 \u0440\u0430\u0441\u043a\u0440\u044b\u0442\u0438\u044f \u0441\u0441\u044b\u043b\u043e\u043a \u043d\u0430 \u0437\u043d\u0430\u043a\u0438, `&#117;rl(` \u2014 \u044d\u0442\u043e `url(`."
+      "note": "The parse decides: the attribute value is taken after character references are expanded, `&#117;rl(` is `url(`."
     },
     {
       "name": "url-spaces-and-quote",
@@ -408,7 +408,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u041f\u043e\u0441\u043b\u0435 `url(` \u0438\u0434\u0443\u0442 \u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0440\u043e\u0431\u0435\u043b\u044b U+0020, \u043d\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043e\u0434\u043d\u043e\u0439 \u043a\u0430\u0432\u044b\u0447\u043a\u0438, \u043d\u0435\u043e\u0431\u044f\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u044b\u0435 \u043f\u0440\u043e\u0431\u0435\u043b\u044b \u0438 \u0437\u043d\u0430\u043a `#`: `url( ' #g')` \u0433\u043e\u0434\u0435\u043d."
+      "note": "`url(` is followed by optional spaces U+0020, at most one quote, optional spaces and the `#` sign: `url( ' #g')` is fit."
     },
     {
       "name": "url-two-quotes",
@@ -424,7 +424,7 @@
           }
         ]
       },
-      "note": "\u041f\u0435\u0440\u0435\u0434 `#` \u0441\u0442\u043e\u044f\u0442 \u0434\u0432\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0438: \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c\u043e \u043d\u0435 \u0431\u043e\u043b\u044c\u0448\u0435 \u043e\u0434\u043d\u043e\u0439."
+      "note": "Two quotes stand before `#`: at most one is allowed."
     },
     {
       "name": "text-mentions-url",
@@ -433,7 +433,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "`url(` \u0438 `@import` \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 text: \u043f\u0440\u043e\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u043e\u0432 \u0438 \u0442\u0435\u043a\u0441\u0442 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u043e\u0432 style."
+      "note": "`url(` and `@import` in the text of a text element: only attribute values and the text of style elements are checked."
     },
     {
       "name": "css-import",
@@ -449,7 +449,7 @@
           }
         ]
       },
-      "note": "@import \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style."
+      "note": "@import in the text of a style element."
     },
     {
       "name": "css-import-in-attribute",
@@ -465,7 +465,7 @@
           }
         ]
       },
-      "note": "@import \u0432 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0435 style."
+      "note": "@import in a style attribute."
     },
     {
       "name": "css-import-uppercase",
@@ -481,7 +481,7 @@
           }
         ]
       },
-      "note": "\u041f\u043e\u0438\u0441\u043a \u0438\u0434\u0451\u0442 \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430: `@Import`."
+      "note": "The search is case-insensitive: `@Import`."
     },
     {
       "name": "image-set",
@@ -497,7 +497,7 @@
           }
         ]
       },
-      "note": "`image-set(` \u043d\u0435\u0441\u0451\u0442 \u0430\u0434\u0440\u0435\u0441 \u0431\u0435\u0437 `url(`."
+      "note": "`image-set(` carries an address without `url(`."
     },
     {
       "name": "image-set-long-s",
@@ -506,7 +506,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u00ab\u0411\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u00bb \u2014 \u043f\u0440\u0438\u0432\u0435\u0434\u0435\u043d\u0438\u0435 \u0442\u043e\u043b\u044c\u043a\u043e \u0431\u0443\u043a\u0432 ASCII (\u0440\u0430\u0437\u0434\u0435\u043b 1): `image-\u017fet(` \u0441\u043e \u0437\u043d\u0430\u043a\u043e\u043c U+017F \u2014 \u043d\u0435 `image-set(`, \u0444\u0430\u0439\u043b \u0433\u043e\u0434\u0435\u043d."
+      "note": "\"Case-insensitive\" folds only ASCII letters (see the definitions): `image-\u017fet(` with the sign U+017F is not `image-set(`, the file is fit."
     },
     {
       "name": "image-set-in-attribute",
@@ -522,7 +522,7 @@
           }
         ]
       },
-      "note": "`image-set(` \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430, \u043f\u0440\u043e\u043f\u0438\u0441\u043d\u044b\u043c\u0438 \u0438 \u0441 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u043e\u043c \u043f\u0440\u043e\u0438\u0437\u0432\u043e\u0434\u0438\u0442\u0435\u043b\u044f: \u0438\u0449\u0435\u0442\u0441\u044f \u043f\u043e\u0434\u0441\u0442\u0440\u043e\u043a\u0430."
+      "note": "`image-set(` in an attribute value, in capitals and with a vendor prefix: a substring is searched."
     },
     {
       "name": "css-escape",
@@ -538,7 +538,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u043a `\\` \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430: escape-\u043f\u043e\u0441\u043b\u0435\u0434\u043e\u0432\u0430\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u044c CSS `u\\72l(` \u043f\u0440\u044f\u0447\u0435\u0442 `url(`."
+      "note": "The `\\` sign in an attribute value: the CSS escape sequence `u\\72l(` hides `url(`."
     },
     {
       "name": "backslash-in-style",
@@ -554,7 +554,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u043a `\\` \u0432 \u0442\u0435\u043a\u0441\u0442\u0435 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430 style."
+      "note": "The `\\` sign in the text of a style element."
     },
     {
       "name": "backslash-in-plain-attribute",
@@ -570,7 +570,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u043a `\\` \u043d\u0435\u0433\u043e\u0434\u0435\u043d \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u043b\u044e\u0431\u043e\u0433\u043e \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0431\u0435\u0437 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u0430 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0430 \u0438\u043c\u0451\u043d, \u0430 \u043d\u0435 \u0442\u043e\u043b\u044c\u043a\u043e \u0442\u0430\u043c, \u0433\u0434\u0435 \u0436\u0434\u0443\u0442 CSS."
+      "note": "The `\\` sign is not fit in the value of any attribute without a namespace prefix, not only where CSS is expected."
     },
     {
       "name": "backslash-in-prefixed-attribute",
@@ -579,7 +579,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0423 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430 \u0441 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u043e\u043c \u0437\u043d\u0430\u043a `\\` \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c: \u043f\u0443\u0442\u044c Windows \u0432 `inkscape:export-filename`, \u043a\u0430\u043a\u0438\u043c \u0435\u0433\u043e \u043e\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440, \u0444\u0430\u0439\u043b \u043d\u0435 \u043f\u043e\u0440\u0442\u0438\u0442."
+      "note": "In an attribute with a prefix the `\\` sign is allowed: a Windows path in `inkscape:export-filename`, as the editor leaves it, does not spoil the file."
     },
     {
       "name": "url-in-prefixed-attribute",
@@ -595,7 +595,7 @@
           }
         ]
       },
-      "note": "\u041f\u043e\u0441\u043b\u0430\u0431\u043b\u0435\u043d\u0438\u0435 \u0434\u043b\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u043e\u0432 \u0441 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u043e\u043c \u043a\u0430\u0441\u0430\u0435\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0437\u043d\u0430\u043a\u0430 `\\`: `url(` \u043d\u0430\u0440\u0443\u0436\u0443 \u043d\u0435\u0433\u043e\u0434\u0435\u043d \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0438 \u043b\u044e\u0431\u043e\u0433\u043e \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430."
+      "note": "The relaxation for attributes with a prefix covers only the `\\` sign: an external `url(` is not fit in the value of any attribute."
     },
     {
       "name": "doctype",
@@ -610,7 +610,7 @@
           }
         ]
       },
-      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 DOCTYPE, \u043a\u0430\u043a\u0438\u043c \u0435\u0433\u043e \u043f\u0438\u0448\u0443\u0442 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440\u044b \u0433\u0440\u0430\u0444\u0438\u043a\u0438."
+      "note": "A DOCTYPE declaration, as graphics editors write it."
     },
     {
       "name": "doctype-in-comment",
@@ -619,7 +619,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0417\u043d\u0430\u043a\u0438 `<!DOCTYPE` \u0441\u0442\u043e\u044f\u0442 \u0432\u043d\u0443\u0442\u0440\u0438 \u043a\u043e\u043c\u043c\u0435\u043d\u0442\u0430\u0440\u0438\u044f: \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u044f \u0442\u0438\u043f\u0430 \u0434\u043e\u043a\u0443\u043c\u0435\u043d\u0442\u0430 \u0432 \u0444\u0430\u0439\u043b\u0435 \u043d\u0435\u0442. \u0421\u0443\u0434\u0438\u0442 \u0440\u0430\u0437\u0431\u043e\u0440, \u0430 \u043d\u0435 \u043f\u043e\u0438\u0441\u043a \u043f\u043e\u0434\u0441\u0442\u0440\u043e\u043a\u0438."
+      "note": "The characters `<!DOCTYPE` stand inside a comment: the file has no document type declaration. The parse decides, not a substring search."
     },
     {
       "name": "processing-instruction",
@@ -635,7 +635,7 @@
           }
         ]
       },
-      "note": "\u0418\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438 xml-stylesheet \u043f\u043e\u0441\u043b\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u044f XML."
+      "note": "An xml-stylesheet processing instruction after the XML declaration."
     },
     {
       "name": "processing-instruction-inside",
@@ -651,7 +651,7 @@
           }
         ]
       },
-      "note": "\u0418\u043d\u0441\u0442\u0440\u0443\u043a\u0446\u0438\u044f \u043e\u0431\u0440\u0430\u0431\u043e\u0442\u043a\u0438 \u0432\u043d\u0443\u0442\u0440\u0438 \u043a\u043e\u0440\u043d\u0435\u0432\u043e\u0433\u043e \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430."
+      "note": "A processing instruction inside the root element."
     },
     {
       "name": "animate-href",
@@ -667,7 +667,7 @@
           }
         ]
       },
-      "note": "\u0410\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u043f\u043e\u0434\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442 \u0430\u0434\u0440\u0435\u0441: attributeName \u0441\u043e \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435\u043c href."
+      "note": "An animation substitutes an address: attributeName with the value href."
     },
     {
       "name": "animate-xlink-href",
@@ -683,7 +683,7 @@
           }
         ]
       },
-      "note": "attributeName \u0441\u043e \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435\u043c xlink:href."
+      "note": "attributeName with the value xlink:href."
     },
     {
       "name": "animate-href-other-prefix",
@@ -699,7 +699,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0430 XLink \u043c\u043e\u0436\u0435\u0442 \u0431\u044b\u0442\u044c \u043b\u044e\u0431\u044b\u043c: attributeName, \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u043a\u043e\u0442\u043e\u0440\u043e\u0433\u043e \u043a\u043e\u043d\u0447\u0430\u0435\u0442\u0441\u044f \u043d\u0430 `:href`."
+      "note": "The XLink namespace prefix may be any: attributeName whose value ends with `:href`."
     },
     {
       "name": "animate-data-href",
@@ -708,7 +708,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 `data-href` \u043d\u0435 \u0440\u0430\u0432\u043d\u043e `href` \u0438 \u043d\u0435 \u043a\u043e\u043d\u0447\u0430\u0435\u0442\u0441\u044f \u043d\u0430 `:href`: \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u0430\u0434\u0440\u0435\u0441\u0430 \u043d\u0435 \u043f\u043e\u0434\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442."
+      "note": "The value `data-href` is not `href` and does not end with `:href`: the animation substitutes no address."
     },
     {
       "name": "attribute-name-uppercase-value",
@@ -717,7 +717,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 `attributeName` \u0441\u0440\u0430\u0432\u043d\u0438\u0432\u0430\u0435\u0442\u0441\u044f \u0441 `href` \u0438 \u0441 \u043e\u043a\u043e\u043d\u0447\u0430\u043d\u0438\u0435\u043c `:href` \u0441 \u0443\u0447\u0451\u0442\u043e\u043c \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430: `HREF` \u2014 \u0434\u0440\u0443\u0433\u043e\u0435 \u0438\u043c\u044f \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u0430, \u0430\u0434\u0440\u0435\u0441\u0430 \u0430\u043d\u0438\u043c\u0430\u0446\u0438\u044f \u043d\u0435 \u043f\u043e\u0434\u0441\u0442\u0430\u0432\u043b\u044f\u0435\u0442. \u00ab\u0411\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u00bb \u0432 2.6 \u043e\u0442\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u043a \u0438\u043c\u0435\u043d\u0430\u043c \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u043e\u0432 \u0438 \u0430\u0442\u0440\u0438\u0431\u0443\u0442\u043e\u0432, \u043d\u0435 \u043a \u044d\u0442\u043e\u043c\u0443 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044e."
+      "note": "The value of `attributeName` is compared with `href` and with the ending `:href` case-sensitively: `HREF` is another attribute name, the animation substitutes no address. \"Case-insensitive\" in the rules of the picture and the icon applies to element and attribute names, not to this value."
     },
     {
       "name": "xml-version-2",
@@ -733,7 +733,7 @@
           }
         ]
       },
-      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0441\u0438\u044e 2.0: \u0444\u0430\u0439\u043b \u2014 \u043d\u0435 XML 1.0."
+      "note": "The declaration names version 2.0: the file is not XML 1.0."
     },
     {
       "name": "xml-version-1-1",
@@ -749,7 +749,7 @@
           }
         ]
       },
-      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u0432\u0435\u0440\u0441\u0438\u044e 1.1."
+      "note": "The declaration names version 1.1."
     },
     {
       "name": "several-reasons-one-pair",
@@ -765,7 +765,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0438\u0447\u0438\u043d \u0442\u0440\u0438: \u0430\u0442\u0440\u0438\u0431\u0443\u0442 \u0441\u043e\u0431\u044b\u0442\u0438\u044f, \u044d\u043b\u0435\u043c\u0435\u043d\u0442 script, \u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430\u0440\u0443\u0436\u0443. \u041f\u0430\u0440\u0430 \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u043e\u0434\u043d\u0430 (2.7); \u043a\u043e\u0434 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u043f\u0435\u0440\u0432\u0443\u044e \u043d\u0430\u0439\u0434\u0435\u043d\u043d\u0443\u044e."
+      "note": "There are three reasons: an event attribute, a script element, an external reference. There is one pair \"field + class\"; the code names the first one found."
     },
     {
       "name": "undeclared-prefix",
@@ -781,7 +781,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 xlink \u043d\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d: \u0444\u0430\u0439\u043b \u043f\u0440\u0430\u0432\u0438\u043b\u0435\u043d \u043f\u043e XML 1.0, \u043d\u043e \u043a\u0430\u0436\u0434\u044b\u0439 \u043f\u0440\u0435\u0444\u0438\u043a\u0441 \u043f\u0440\u043e\u0441\u0442\u0440\u0430\u043d\u0441\u0442\u0432\u0430 \u0438\u043c\u0451\u043d \u043e\u0431\u044f\u0437\u0430\u043d \u0431\u044b\u0442\u044c \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d."
+      "note": "The xlink prefix is not declared: the file is well-formed XML 1.0, but every namespace prefix must be declared."
     },
     {
       "name": "prefix-out-of-scope",
@@ -797,7 +797,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d \u043d\u0430 \u0441\u043e\u0441\u0435\u0434\u043d\u0435\u043c \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0435: \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u0435\u0442 \u043d\u0430 \u044d\u043b\u0435\u043c\u0435\u043d\u0442 \u0438 \u0435\u0433\u043e \u043f\u043e\u0442\u043e\u043c\u043a\u043e\u0432."
+      "note": "The prefix is declared on a sibling element: a declaration applies to the element and its descendants."
     },
     {
       "name": "undeclared-element-prefix",
@@ -813,7 +813,7 @@
           }
         ]
       },
-      "note": "\u041d\u0435\u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u043d\u044b\u0439 \u043f\u0440\u0435\u0444\u0438\u043a\u0441 \u0432 \u0438\u043c\u0435\u043d\u0438 \u044d\u043b\u0435\u043c\u0435\u043d\u0442\u0430."
+      "note": "An undeclared prefix in an element name."
     },
     {
       "name": "xml-prefix",
@@ -822,7 +822,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u041f\u0440\u0435\u0444\u0438\u043a\u0441 xml \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d \u043f\u043e \u043e\u043f\u0440\u0435\u0434\u0435\u043b\u0435\u043d\u0438\u044e, \u0432 \u0444\u0430\u0439\u043b\u0435 \u0435\u0433\u043e \u043d\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u044f\u044e\u0442: `xml:space` \u0438 `xml:lang`, \u043a\u0430\u043a\u0438\u0435 \u043e\u0441\u0442\u0430\u0432\u043b\u044f\u044e\u0442 \u0440\u0435\u0434\u0430\u043a\u0442\u043e\u0440\u044b \u0433\u0440\u0430\u0444\u0438\u043a\u0438, \u0444\u0430\u0439\u043b \u043d\u0435 \u043f\u043e\u0440\u0442\u044f\u0442."
+      "note": "The xml prefix is declared by definition, a file does not declare it: `xml:space` and `xml:lang`, as graphics editors leave them, do not spoil the file."
     },
     {
       "name": "uppercase-url",
@@ -838,7 +838,7 @@
           }
         ]
       },
-      "note": "\u041f\u043e\u0438\u0441\u043a `url(` \u0438\u0434\u0451\u0442 \u0431\u0435\u0437 \u0443\u0447\u0451\u0442\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430: `URL(` \u0441 \u0432\u043d\u0435\u0448\u043d\u0438\u043c \u0430\u0434\u0440\u0435\u0441\u043e\u043c \u043d\u0435\u0433\u043e\u0434\u0435\u043d."
+      "note": "The search for `url(` is case-insensitive: `URL(` with an external address is not fit."
     },
     {
       "name": "utf-8-bom",
@@ -847,7 +847,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0424\u0430\u0439\u043b \u0432 UTF-8 \u0441 \u043c\u0435\u0442\u043a\u043e\u0439 \u043f\u043e\u0440\u044f\u0434\u043a\u0430 \u0431\u0430\u0439\u0442\u043e\u0432 \u0432 \u043d\u0430\u0447\u0430\u043b\u0435 \u2014 \u043f\u0440\u0430\u0432\u0438\u043b\u044c\u043d\u044b\u0439 XML."
+      "note": "A UTF-8 file with a byte order mark at the start is well-formed XML."
     },
     {
       "name": "encoding-lowercase",
@@ -856,7 +856,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0418\u043c\u044f \u043a\u043e\u0434\u0438\u0440\u043e\u0432\u043a\u0438 \u0432 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0438 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430 \u043d\u0435 \u0440\u0430\u0437\u043b\u0438\u0447\u0430\u0435\u0442."
+      "note": "The encoding name in the declaration is case-insensitive."
     },
     {
       "name": "latin-1",
@@ -872,7 +872,7 @@
           }
         ]
       },
-      "note": "\u0424\u0430\u0439\u043b \u0432 ISO-8859-1: \u0431\u0430\u0439\u0442 E9 \u2014 \u043d\u0435 UTF-8."
+      "note": "An ISO-8859-1 file: the byte E9 is not UTF-8."
     },
     {
       "name": "latin-1-declared",
@@ -888,7 +888,7 @@
           }
         ]
       },
-      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442 ISO-8859-1, \u0430 \u0432\u0441\u0435 \u0431\u0430\u0439\u0442\u044b \u0444\u0430\u0439\u043b\u0430 \u2014 ASCII, \u0442\u043e \u0435\u0441\u0442\u044c \u0433\u043e\u0434\u043d\u044b\u0439 UTF-8. \u041d\u0443\u0436\u043d\u044b \u043e\u0431\u0430 \u043f\u0440\u0438\u0437\u043d\u0430\u043a\u0430: \u0431\u0430\u0439\u0442\u044b \u2014 \u0433\u043e\u0434\u043d\u044b\u0439 UTF-8, \u0438 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0434\u0440\u0443\u0433\u043e\u0439 \u043a\u043e\u0434\u0438\u0440\u043e\u0432\u043a\u0438 \u043d\u0435 \u043d\u0430\u0437\u044b\u0432\u0430\u0435\u0442."
+      "note": "The declaration names ISO-8859-1, and all bytes of the file are ASCII, that is, valid UTF-8. Both conditions are needed: the bytes are valid UTF-8, and the declaration names no other encoding."
     },
     {
       "name": "utf-16",
@@ -904,7 +904,7 @@
           }
         ]
       },
-      "note": "\u0424\u0430\u0439\u043b \u0432 UTF-16 \u0441 \u043c\u0435\u0442\u043a\u043e\u0439 \u043f\u043e\u0440\u044f\u0434\u043a\u0430 \u0431\u0430\u0439\u0442\u043e\u0432."
+      "note": "A UTF-16 file with a byte order mark."
     },
     {
       "name": "root-not-svg",
@@ -920,7 +920,7 @@
           }
         ]
       },
-      "note": "\u041a\u043e\u0440\u043d\u0435\u0432\u043e\u0439 \u044d\u043b\u0435\u043c\u0435\u043d\u0442 \u2014 html."
+      "note": "The root element is html."
     },
     {
       "name": "not-xml",
@@ -935,7 +935,7 @@
           }
         ]
       },
-      "note": "\u0424\u0430\u0439\u043b \u043d\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a XML."
+      "note": "The file does not parse as XML."
     },
     {
       "name": "exactly-64-kib",
@@ -944,7 +944,7 @@
         "icon": "icon.svg",
         "diagnostics": []
       },
-      "note": "\u0420\u043e\u0432\u043d\u043e 65 536 \u0431\u0430\u0439\u0442 \u2014 \u0432 \u043f\u0440\u0435\u0434\u0435\u043b\u0435. \u0424\u0430\u0439\u043b \u0434\u043e\u043f\u043e\u043b\u043d\u044f\u0435\u0442\u0441\u044f \u043f\u0440\u043e\u0431\u0435\u043b\u0430\u043c\u0438 \u0434\u043e pad_to \u043f\u0440\u0438 \u043f\u0440\u043e\u0432\u0435\u0440\u043a\u0435.",
+      "note": "Exactly 65 536 bytes, within the limit. The file is padded with spaces to pad_to at the check.",
       "pad_to": 65536
     },
     {
@@ -961,7 +961,7 @@
           }
         ]
       },
-      "note": "\u041d\u0430 \u0431\u0430\u0439\u0442 \u0431\u043e\u043b\u044c\u0448\u0435 \u043f\u0440\u0435\u0434\u0435\u043b\u0430.",
+      "note": "One byte over the limit.",
       "pad_to": 65537
     }
   ]

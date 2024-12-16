@@ -1,7 +1,7 @@
 {
-  "rule": "core.md 2.4 (\u0441 \u043f\u043e\u043f\u0440\u0430\u0432\u043a\u043e\u0439 \u04145, stage-7/delta.md): topics \u0438 is_template \u2192 project.kind, theme, family, status",
+  "rule": "topics and is_template \u2192 project.kind, theme, family, status",
   "function": "core.axes(topics, is_template)",
-  "diagnostics": "diagnostics \u2014 \u043f\u0430\u0440\u044b \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u0438\u0437 core.md 2.7. \u041c\u0435\u0436\u0434\u0443 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u044f\u043c\u0438 \u0441\u0432\u0435\u0440\u044f\u044e\u0442\u0441\u044f field \u0438 class, \u043f\u043e\u0440\u044f\u0434\u043e\u043a \u043d\u0435 \u0432\u0430\u0436\u0435\u043d; code \u0438 detail \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438, \u043d\u0435 \u0447\u0430\u0441\u0442\u044c \u0441\u043f\u0435\u0446\u0438\u0444\u0438\u043a\u0430\u0446\u0438\u0438.",
+  "diagnostics": "diagnostics are pairs \"field + class\" of the diagnostics (warnings and form errors). Implementations are compared on field and class; order does not matter. code and detail are free labels of the reference implementation, not part of the specification.",
   "cases": [
     {
       "name": "nothing-declared",
@@ -34,7 +34,7 @@
           }
         ]
       },
-      "note": "\u0421\u0435\u0433\u043e\u0434\u043d\u044f\u0448\u043d\u0438\u0435 topics octomation/maintainer: \u0433\u043e\u043b\u044b\u0435 \u0441\u043b\u043e\u0432\u0430 \u043d\u0435 \u0447\u0438\u0442\u0430\u044e\u0442\u0441\u044f. \u041d\u0435\u0442 \u043d\u0438 \u0432\u0438\u0434\u0430, \u043d\u0438 \u0444\u043b\u0430\u0433\u0430, \u043d\u0438 \u0442\u0435\u043c\u044b \u2014 \u0434\u0432\u0430 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f."
+      "note": "The current topics of octomation/maintainer: bare words are not read. No kind, no flag, no theme: two warnings."
     },
     {
       "name": "no-topics",
@@ -91,7 +91,7 @@
           }
         ]
       },
-      "note": "\u0421\u043b\u043e\u0432\u0430 \u0441\u043b\u043e\u0432\u0430\u0440\u0435\u0439 \u0431\u0435\u0437 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u0430 \u043e\u0441\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0439 \u043d\u0435 \u0434\u0430\u044e\u0442."
+      "note": "Dictionary words without an axis prefix give no values."
     },
     {
       "name": "look-alike-prefixes",
@@ -124,7 +124,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0438\u0441\u0442\u0430\u0432\u043a\u0430 \u2014 \u0438\u043c\u044f \u043e\u0441\u0438 \u0438 \u0434\u0432\u0430 \u0434\u0435\u0444\u0438\u0441\u0430, \u0440\u043e\u0432\u043d\u043e."
+      "note": "The prefix is the axis name and exactly two hyphens."
     },
     {
       "name": "kind-none-template-flag",
@@ -148,7 +148,7 @@
           }
         ]
       },
-      "note": "\u0412\u0438\u0434 template \u043f\u0440\u0438\u0445\u043e\u0434\u0438\u0442 \u043e\u0442 \u0444\u043b\u0430\u0433\u0430 is_template; \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f \u043e \u0432\u0438\u0434\u0435 \u043d\u0435\u0442."
+      "note": "The kind template comes from the flag is_template; no warning about the kind."
     },
     {
       "name": "template-flag-without-topics",
@@ -228,7 +228,7 @@
         "status": "active",
         "diagnostics": []
       },
-      "note": "\u0421\u043b\u043e\u0432\u0430\u0440\u0438 \u043e\u0442\u043a\u0440\u044b\u0442\u044b (\u04145): \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432\u043d\u0435 \u0441\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u043e\u0433\u043e \u0441\u043b\u043e\u0432\u0430\u0440\u044f \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a \u0435\u0441\u0442\u044c, \u0431\u0435\u0437 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f."
+      "note": "The dictionaries are open: a value outside the reference dictionary is accepted as is, without a warning."
     },
     {
       "name": "kind-open-value",
@@ -246,7 +246,7 @@
         "status": "active",
         "diagnostics": []
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u043f\u043e \u0432\u044b\u0440\u0430\u0436\u0435\u043d\u0438\u044e, \u0441\u043b\u043e\u0432\u0430\u0440\u044f \u043d\u0435\u0442: \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a \u0435\u0441\u0442\u044c; `check` \u043e\u0442\u043c\u0435\u0447\u0430\u0435\u0442 \u0435\u0433\u043e \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0441\u0432\u0435\u0434\u0435\u043d\u0438\u0439."
+      "note": "The value matches the pattern, there is no dictionary: accepted as is; `check` marks it with an info line."
     },
     {
       "name": "kind-uppercase",
@@ -271,7 +271,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u043d\u0435 \u043f\u043e \u0432\u044b\u0440\u0430\u0436\u0435\u043d\u0438\u044e `[a-z0-9]+(-[a-z0-9]+)*`."
+      "note": "The value does not match the pattern `[a-z0-9]+(-[a-z0-9]+)*`."
     },
     {
       "name": "kind-underscore",
@@ -296,7 +296,7 @@
           }
         ]
       },
-      "note": "\u041f\u043e\u0434\u0447\u0451\u0440\u043a\u0438\u0432\u0430\u043d\u0438\u0435 \u0432 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u043d\u0435 \u0432\u0445\u043e\u0434\u0438\u0442."
+      "note": "An underscore is not allowed in a value."
     },
     {
       "name": "hyphens-in-value",
@@ -334,7 +334,7 @@
           }
         ]
       },
-      "note": "\u0414\u0435\u0444\u0438\u0441 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u2014 \u043e\u0434\u0438\u043d\u043e\u0447\u043d\u044b\u0439 \u0438 \u043d\u0435 \u043f\u043e \u043a\u0440\u0430\u044f\u043c."
+      "note": "A hyphen inside a value is single and not at the ends."
     },
     {
       "name": "kind-empty-value",
@@ -358,7 +358,7 @@
           }
         ]
       },
-      "note": "\u041f\u0443\u0441\u0442\u043e\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 (`kind--`) \u2014 \u043e\u0448\u0438\u0431\u043a\u0430 \u0444\u043e\u0440\u043c\u044b."
+      "note": "An empty value (`kind--`) is a form error."
     },
     {
       "name": "kind-empty-value-with-flag",
@@ -382,7 +382,7 @@
           }
         ]
       },
-      "note": "\u041e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0435\u0441\u0442\u044c \u0438 \u043e\u043d\u043e \u043d\u0435\u0433\u043e\u0434\u043d\u043e: \u0444\u043b\u0430\u0433 \u0448\u0430\u0431\u043b\u043e\u043d\u0430 \u0432\u0438\u0434 \u043d\u0435 \u0432\u043e\u0437\u0432\u0440\u0430\u0449\u0430\u0435\u0442."
+      "note": "There is a declaration and it is invalid: the template flag does not restore the kind."
     },
     {
       "name": "kind-template-without-flag",
@@ -423,7 +423,7 @@
         "status": "active",
         "diagnostics": []
       },
-      "note": "Topic \u0440\u044f\u0434\u043e\u043c \u0441 \u0444\u043b\u0430\u0433\u043e\u043c \u0434\u043e\u043f\u0443\u0441\u0442\u0438\u043c."
+      "note": "A topic next to the flag is allowed."
     },
     {
       "name": "kind-other-with-flag",
@@ -495,7 +495,7 @@
           }
         ]
       },
-      "note": "\u0422\u0435\u043c\u044b \u043d\u0435\u0442 \u2014 null \u0438 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435."
+      "note": "No theme: null and a warning."
     },
     {
       "name": "theme-one-with-hyphen",
@@ -518,7 +518,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0441\u0430\u043c\u043e \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 \u0434\u0435\u0444\u0438\u0441: \u043e\u0442\u0431\u0440\u0430\u0441\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u0440\u0435\u0444\u0438\u043a\u0441 \u043e\u0441\u0438."
+      "note": "The value itself contains a hyphen: only the axis prefix is removed."
     },
     {
       "name": "theme-two",
@@ -548,7 +548,7 @@
           }
         ]
       },
-      "note": "\u041e\u0448\u0438\u0431\u043a\u0430 \u0444\u043e\u0440\u043c\u044b, \u0430 \u043d\u0435 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u0435 \u043e\u0431 \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0438\u0438."
+      "note": "A form error, not a warning about a missing value."
     },
     {
       "name": "theme-outside-dictionary",
@@ -571,7 +571,7 @@
           }
         ]
       },
-      "note": "\u0422\u0435\u043c\u0430 automation \u0432\u043d\u0435 \u0441\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u043e\u0433\u043e \u0441\u043b\u043e\u0432\u0430\u0440\u044f: \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a \u0435\u0441\u0442\u044c (\u04145)."
+      "note": "The theme automation is outside the reference dictionary: accepted as is."
     },
     {
       "name": "theme-empty-value",
@@ -599,7 +599,7 @@
           }
         ]
       },
-      "note": "\u041f\u0443\u0441\u0442\u043e\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u2014 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 (2.4)."
+      "note": "An empty value is a declaration."
     },
     {
       "name": "family-none",
@@ -622,7 +622,7 @@
           }
         ]
       },
-      "note": "\u0421\u0435\u043c\u0435\u0439\u0441\u0442\u0432\u0430 \u043d\u0435\u0442 \u2014 null \u0431\u0435\u0437 \u043f\u0440\u0435\u0434\u0443\u043f\u0440\u0435\u0436\u0434\u0435\u043d\u0438\u044f."
+      "note": "No family: null without a warning."
     },
     {
       "name": "family-one",
@@ -676,7 +676,7 @@
           }
         ]
       },
-      "note": "\u0421\u0435\u0433\u043e\u0434\u043d\u044f\u0448\u043d\u0438\u0435 \u0433\u043e\u043b\u044b\u0435 topics octopot/fiddle \u2014 octolab \u0438 sparkle \u2014 \u0441 \u043f\u0440\u0435\u0444\u0438\u043a\u0441\u043e\u043c \u0434\u0430\u043b\u0438 \u0431\u044b \u044d\u0442\u0443 \u043e\u0448\u0438\u0431\u043a\u0443."
+      "note": "The current bare topics of octopot/fiddle, octolab and sparkle, would give this error with the prefix."
     },
     {
       "name": "family-outside-dictionary",
@@ -700,7 +700,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432\u043d\u0435 \u0441\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u043e\u0433\u043e \u0441\u043b\u043e\u0432\u0430\u0440\u044f \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a \u0435\u0441\u0442\u044c (\u04145)."
+      "note": "A value outside the reference dictionary is accepted as is."
     },
     {
       "name": "status-none",
@@ -723,7 +723,7 @@
           }
         ]
       },
-      "note": "\u0411\u0435\u0437 topic \u0441\u0442\u0430\u0442\u0443\u0441 \u2014 active."
+      "note": "Without a topic the status is active."
     },
     {
       "name": "status-experimental",
@@ -793,7 +793,7 @@
           }
         ]
       },
-      "note": "\u0414\u043e\u043f\u0443\u0441\u0442\u0438\u043c \u0438 \u0440\u0430\u0432\u0435\u043d \u0443\u043c\u043e\u043b\u0447\u0430\u043d\u0438\u044e."
+      "note": "Allowed, and equal to the default."
     },
     {
       "name": "status-archived",
@@ -822,7 +822,7 @@
           }
         ]
       },
-      "note": "\u0410\u0440\u0445\u0438\u0432 \u043e\u0431\u044a\u044f\u0432\u043b\u044f\u0435\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0444\u043b\u0430\u0433\u043e\u043c GitHub; \u043f\u043e\u043b\u0435 \u2014 null, \u0430 \u043d\u0435 active."
+      "note": "The archive is declared only by the GitHub flag; the field is null, not active."
     },
     {
       "name": "status-two",
@@ -881,7 +881,7 @@
           }
         ]
       },
-      "note": "\u041f\u0443\u0441\u0442\u043e\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u2014 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0441 \u043e\u0448\u0438\u0431\u043a\u043e\u0439: \u043f\u043e\u043b\u0435 null, \u0430 \u043d\u0435 active."
+      "note": "An empty value is a declaration with an error: the field is null, not active."
     },
     {
       "name": "status-empty-and-value",
@@ -912,7 +912,7 @@
           }
         ]
       },
-      "note": "\u041f\u0443\u0441\u0442\u043e\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0441\u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f: \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0439 \u0434\u0432\u0430."
+      "note": "An empty value counts: there are two values."
     },
     {
       "name": "status-outside-dictionary",
@@ -936,7 +936,7 @@
           }
         ]
       },
-      "note": "\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432\u043d\u0435 \u0441\u043f\u0440\u0430\u0432\u043e\u0447\u043d\u043e\u0433\u043e \u0441\u043b\u043e\u0432\u0430\u0440\u044f \u043f\u0440\u0438\u043d\u0438\u043c\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a \u0435\u0441\u0442\u044c (\u04145)."
+      "note": "A value outside the reference dictionary is accepted as is."
     },
     {
       "name": "ordinary-topic-with-axis-prefix",
@@ -961,7 +961,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0438\u0441\u0442\u0430\u0432\u043a\u0430 \u043e\u0441\u0438 \u2014 \u0441 \u0434\u0432\u0443\u043c\u044f \u0434\u0435\u0444\u0438\u0441\u0430\u043c\u0438 (\u04145): `status-page` \u2014 \u043e\u0431\u044b\u0447\u043d\u044b\u0439 topic, \u043d\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0441\u0442\u0430\u0442\u0443\u0441\u0430."
+      "note": "The axis prefix has two hyphens: `status-page` is an ordinary topic, not a status declaration."
     },
     {
       "name": "all-declared",
@@ -983,7 +983,7 @@
         "status": "experimental",
         "diagnostics": []
       },
-      "note": "\u041f\u043e\u043b\u043d\u043e\u0435 \u043e\u0431\u044a\u044f\u0432\u043b\u0435\u043d\u0438\u0435 \u0440\u044f\u0434\u043e\u043c \u0441 \u0433\u043e\u043b\u044b\u043c\u0438 topics."
+      "note": "A full declaration next to bare topics."
     },
     {
       "name": "old-form-ignored",
@@ -1014,7 +1014,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0435\u0436\u043d\u044f\u044f \u0444\u043e\u0440\u043c\u0430 \u0441 \u043e\u0434\u043d\u0438\u043c \u0434\u0435\u0444\u0438\u0441\u043e\u043c \u043e\u0441\u044c\u044e \u043d\u0435 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f (\u04145): \u044d\u0442\u043e \u043e\u0431\u044b\u0447\u043d\u044b\u0435 topics."
+      "note": "The old form with one hyphen is not read as an axis: these are ordinary topics."
     },
     {
       "name": "several-reasons-one-pair",
@@ -1040,7 +1040,7 @@
           }
         ]
       },
-      "note": "\u041f\u0440\u0438\u0447\u0438\u043d \u0442\u0440\u0438: \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0439 \u0434\u0432\u0430, `Tool` \u043d\u0435 \u043f\u043e \u0432\u044b\u0440\u0430\u0436\u0435\u043d\u0438\u044e, `kind--template` \u0431\u0435\u0437 \u0444\u043b\u0430\u0433\u0430. \u041f\u0430\u0440\u0430 \u00ab\u043f\u043e\u043b\u0435 + \u043a\u043b\u0430\u0441\u0441\u00bb \u043e\u0434\u043d\u0430 (2.7)."
+      "note": "Three causes: two values, `Tool` does not match the pattern, `kind--template` without the flag. There is one pair \"field + class\"."
     },
     {
       "name": "several-errors",
@@ -1079,7 +1079,7 @@
           }
         ]
       },
-      "note": "\u041e\u0448\u0438\u0431\u043a\u0438 \u043e\u0441\u0435\u0439 \u043d\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043c\u044b; \u0433\u043e\u0434\u043d\u0430\u044f \u043e\u0441\u044c \u0441\u043e\u0445\u0440\u0430\u043d\u044f\u0435\u0442 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435."
+      "note": "Axis errors are independent; a valid axis keeps its value."
     }
   ]
 }

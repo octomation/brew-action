@@ -1,8 +1,8 @@
 {
-  "rule": "core.md 4: \u043f\u0440\u0430\u0432\u0438\u043b\u0430 \u043f\u043e\u043a\u0430\u0437\u0430 1\u20136 \u2014 \u0447\u0442\u043e \u043a\u0430\u0442\u0430\u043b\u043e\u0433 \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442 \u043f\u043e \u0437\u0430\u043f\u0438\u0441\u0438 \u0438 \u0438\u043d\u0434\u0435\u043a\u0441\u0443 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438",
-  "function": "conformance.display(record, chronology)",
-  "input": "record \u2014 \u0437\u0430\u043f\u0438\u0441\u044c \u043a\u0430\u043d\u0430\u043b\u0430 \u0438\u043b\u0438 \u0431\u043b\u043e\u043a \u044f\u0434\u0440\u0430; \u0437\u0434\u0435\u0441\u044c \u043e\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u044b \u0442\u043e\u043b\u044c\u043a\u043e \u043f\u043e\u043b\u044f, \u043d\u0430 \u043a\u043e\u0442\u043e\u0440\u044b\u0435 \u0441\u043c\u043e\u0442\u0440\u044f\u0442 \u043f\u0440\u0430\u0432\u0438\u043b\u0430. \u0417\u0430\u043f\u0438\u0441\u044c \u0441\u0442\u0430\u0440\u0448\u0435\u0439 \u0441\u0445\u0435\u043c\u044b \u043d\u0435\u0441\u0451\u0442 \u043d\u0435 \u0432\u0441\u0435 \u043f\u043e\u043b\u044f \u044f\u0434\u0440\u0430: \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u044e\u0449\u0435\u0435 \u043f\u043e\u043b\u0435 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a null. chronology \u2014 \u0438\u043d\u0434\u0435\u043a\u0441 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u0438\u043b\u0438 null, \u043a\u043e\u0433\u0434\u0430 \u0435\u0433\u043e \u043d\u0435\u0442.",
-  "expected": "description.hidden_by \u2014 \u043d\u043e\u043c\u0435\u0440\u0430 \u0441\u0440\u0430\u0431\u043e\u0442\u0430\u0432\u0448\u0438\u0445 \u043f\u0440\u0430\u0432\u0438\u043b 1\u20133; reason, \u043a\u0430\u043a \u0438 source \u0443 whats_new \u0438 notes_link, \u2014 \u0441\u0432\u043e\u0431\u043e\u0434\u043d\u044b\u0435 \u043e\u0431\u043e\u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u044d\u0442\u0430\u043b\u043e\u043d\u043d\u043e\u0439 \u0440\u0435\u0430\u043b\u0438\u0437\u0430\u0446\u0438\u0438. state \u2014 \u043f\u0440\u0430\u0432\u0438\u043b\u043e 4, whats_new \u2014 \u043f\u0440\u0430\u0432\u0438\u043b\u043e 5, notes_link \u2014 \u043f\u0440\u0430\u0432\u0438\u043b\u043e 6.",
+  "rule": "The display rules: rules 1\u20133 hide a record, rule 4 gives its state; \"what's new\", \"release note\" and \"GitHub release\" come only from the record itself and its field neighbors.",
+  "function": "conformance.display(record)",
+  "input": "record is a record of a channel or the core block; only the fields the rules look at are kept here. A record of an older schema does not carry all fields of the core: a missing field reads as null. The catalog takes the neighbors only from neighbors of its own record; the input has no chronology index.",
+  "expected": "description.hidden_by holds the numbers of the rules 1\u20133 that fired; reason, like source of whats_new, notes_link and release_link, is a free label of the reference implementation. state is rule 4. whats_new is \"what's new\": the slogan of the record, else neighbors.changelog.slogan. notes_link is \"release note\": neighbors.changelog.url, only when neighbors.changelog is present. release_link is \"GitHub release\": links.release of the record. The three blocks do not depend on each other.",
   "cases": [
     {
       "name": "description-shown",
@@ -24,8 +24,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -42,11 +41,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 \u043d\u0435 \u0440\u0430\u0432\u043d\u043e about, \u043d\u0430\u0437\u0432\u0430\u043d\u0438\u0435 \u0435\u0441\u0442\u044c, \u043d\u0435 \u0444\u043e\u0440\u043a: \u043f\u043e\u043a\u0430\u0437\u0430\u043d\u043e. \u0418\u043d\u0434\u0435\u043a\u0441\u0430 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u043d\u0435\u0442: \u00ab\u0447\u0442\u043e \u043d\u043e\u0432\u043e\u0433\u043e\u00bb \u2014 \u0441\u043b\u043e\u0433\u0430\u043d \u0437\u0430\u043f\u0438\u0441\u0438, \u0441\u0441\u044b\u043b\u043a\u0430 \u2014 \u0440\u0435\u043b\u0438\u0437 \u0437\u0430\u043f\u0438\u0441\u0438."
+      "note": "The description is not equal to about, there is a title, not a fork: shown. There is no chronology index: \"what's new\" is the slogan of the record, the link is the release of the record."
     },
     {
       "name": "no-description",
@@ -68,8 +71,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -86,11 +88,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041e\u043f\u0438\u0441\u0430\u043d\u0438\u044f \u0432 \u0437\u0430\u043f\u0438\u0441\u0438 \u043d\u0435\u0442: \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0442\u044c \u043d\u0435\u0447\u0435\u0433\u043e, \u0441\u043f\u0438\u0441\u043e\u043a \u043f\u0440\u0430\u0432\u0438\u043b \u043f\u0443\u0441\u0442."
+      "note": "The record has no description: nothing to show, the list of rules is empty."
     },
     {
       "name": "rule-1-example-of-the-specification",
@@ -112,8 +118,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -135,11 +140,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041f\u0440\u0438\u043c\u0435\u0440 \u0438\u0437 \u0442\u0435\u043a\u0441\u0442\u0430 \u043f\u0440\u0430\u0432\u0438\u043b\u0430 1: \u0440\u0435\u0433\u0438\u0441\u0442\u0440, \u0442\u0438\u0440\u0435, \u0437\u0430\u043f\u044f\u0442\u0430\u044f \u0438 \u0442\u043e\u0447\u043a\u0430 \u0432 \u0441\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u0435 \u043d\u0435 \u0432\u0445\u043e\u0434\u044f\u0442."
+      "note": "The example from the text of rule 1: case, dash, comma and period are not part of the comparison."
     },
     {
       "name": "rule-1-about-is-null",
@@ -161,8 +170,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -179,11 +187,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041f\u0440\u0438 about, \u0440\u0430\u0432\u043d\u043e\u043c null, \u043f\u0440\u0430\u0432\u0438\u043b\u043e 1 \u043d\u0435 \u0441\u0440\u0430\u0431\u0430\u0442\u044b\u0432\u0430\u0435\u0442."
+      "note": "When about is null, rule 1 does not fire."
     },
     {
       "name": "rule-1-symbols-do-not-count",
@@ -205,8 +217,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -228,11 +239,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u042d\u043c\u043e\u0434\u0437\u0438 (\u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u044f So), \u0430\u043c\u043f\u0435\u0440\u0441\u0430\u043d\u0434 \u0438 \u043f\u0440\u043e\u0431\u0435\u043b\u044b \u0443\u0431\u0438\u0440\u0430\u044e\u0442\u0441\u044f: \u043e\u0441\u0442\u0430\u0451\u0442\u0441\u044f fastsmall \u0441 \u043e\u0431\u0435\u0438\u0445 \u0441\u0442\u043e\u0440\u043e\u043d."
+      "note": "The emoji (category So), the ampersand and the spaces are removed: fastsmall is left on both sides."
     },
     {
       "name": "rule-1-digits-count",
@@ -254,8 +269,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -272,11 +286,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u0426\u0438\u0444\u0440\u044b \u0432 \u0441\u0440\u0430\u0432\u043d\u0435\u043d\u0438\u0435 \u0432\u0445\u043e\u0434\u044f\u0442: \u0441\u0442\u0440\u043e\u043a\u0438 \u0440\u0430\u0437\u043b\u0438\u0447\u0430\u044e\u0442\u0441\u044f."
+      "note": "Digits are part of the comparison: the strings differ."
     },
     {
       "name": "rule-1-superscript-is-a-digit",
@@ -298,8 +316,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -316,11 +333,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u0417\u043d\u0430\u043a U+00B2 \u043e\u0442\u043d\u043e\u0441\u0438\u0442\u0441\u044f \u043a \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0438\u0438 No, \u0442\u043e \u0435\u0441\u0442\u044c \u0446\u0438\u0444\u0440\u0430 \u043f\u043e \u0440\u0430\u0437\u0434\u0435\u043b\u0443 1, \u0438 \u043e\u043d \u043d\u0435 \u0440\u0430\u0432\u0435\u043d \u0446\u0438\u0444\u0440\u0435 2: \u0441\u0442\u0440\u043e\u043a\u0438 \u0440\u0430\u0437\u043b\u0438\u0447\u0430\u044e\u0442\u0441\u044f."
+      "note": "The character U+00B2 is in category No, so it is a digit by the definitions, and it is not equal to the digit 2: the strings differ."
     },
     {
       "name": "rule-1-simple-lowercase-final-sigma",
@@ -342,8 +363,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -360,11 +380,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041d\u0438\u0436\u043d\u0438\u0439 \u0440\u0435\u0433\u0438\u0441\u0442\u0440 \u2014 \u043f\u0440\u043e\u0441\u0442\u043e\u0435 \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u0435 \u043f\u043e \u043a\u043e\u0434\u043e\u0432\u044b\u043c \u0442\u043e\u0447\u043a\u0430\u043c: \u043f\u0440\u043e\u043f\u0438\u0441\u043d\u0430\u044f \u0441\u0438\u0433\u043c\u0430 U+03A3 \u0434\u0430\u0451\u0442 U+03C3, \u0430 \u0432 \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0438 \u0441\u0442\u043e\u0438\u0442 \u043a\u043e\u043d\u0435\u0447\u043d\u0430\u044f \u0441\u0438\u0433\u043c\u0430 U+03C2. \u0421\u0442\u0440\u043e\u043a\u0438 \u043d\u0435 \u0440\u0430\u0432\u043d\u044b, \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435 \u043f\u043e\u043a\u0430\u0437\u0430\u043d\u043e. \u041f\u043e\u043b\u043d\u043e\u0435 \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u0435 \u0441\u0442\u0440\u043e\u043a\u0438 (toLowerCase, str.lower) \u0434\u0430\u043b\u043e \u0431\u044b \u043a\u043e\u043d\u0435\u0447\u043d\u0443\u044e \u0441\u0438\u0433\u043c\u0443 \u0438 \u0441\u043a\u0440\u044b\u043b\u043e \u043e\u043f\u0438\u0441\u0430\u043d\u0438\u0435."
+      "note": "Lower case is the simple mapping by code points: capital sigma U+03A3 gives U+03C3, and the description has final sigma U+03C2. The strings are not equal, the description is shown. A full mapping of the string (toLowerCase, str.lower) would give final sigma and hide the description."
     },
     {
       "name": "rule-1-simple-lowercase-dotted-i",
@@ -386,8 +410,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -409,11 +432,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041f\u0440\u043e\u0441\u0442\u043e\u0435 \u043e\u0442\u043e\u0431\u0440\u0430\u0436\u0435\u043d\u0438\u0435 U+0130 \u2014 U+0069: \u0441\u0442\u0440\u043e\u043a\u0438 \u0440\u0430\u0432\u043d\u044b."
+      "note": "The simple mapping of U+0130 is U+0069: the strings are equal."
     },
     {
       "name": "rule-2-untouched-copy-of-a-template",
@@ -435,8 +462,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -458,11 +484,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041d\u0430\u0437\u0432\u0430\u043d\u0438\u044f \u043d\u0435\u0442, \u0432\u0438\u0434 \u043d\u0435 template: \u043d\u0435\u0442\u0440\u043e\u043d\u0443\u0442\u0430\u044f \u043a\u043e\u043f\u0438\u044f \u0448\u0430\u0431\u043b\u043e\u043d\u0430."
+      "note": "No title, and the kind is not template: an untouched copy of a template."
     },
     {
       "name": "rule-2-kind-is-null",
@@ -484,8 +514,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -507,11 +536,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u0412\u0438\u0434 null \u2014 \u0442\u043e\u0436\u0435 \u043d\u0435 template."
+      "note": "Kind null is not template either."
     },
     {
       "name": "rule-2-the-template-itself",
@@ -533,8 +566,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -551,11 +583,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u0423 \u0441\u0430\u043c\u043e\u0433\u043e \u0448\u0430\u0431\u043b\u043e\u043d\u0430 \u043f\u0440\u0430\u0432\u0438\u043b\u043e 2 \u043d\u0435 \u0441\u0440\u0430\u0431\u0430\u0442\u044b\u0432\u0430\u0435\u0442."
+      "note": "Rule 2 does not fire for the template itself."
     },
     {
       "name": "rule-3-fork",
@@ -577,8 +613,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -600,11 +635,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "README \u0444\u043e\u0440\u043a\u0430 \u043e\u043f\u0438\u0441\u044b\u0432\u0430\u0435\u0442 \u0430\u043f\u0441\u0442\u0440\u0438\u043c."
+      "note": "The README of a fork describes the upstream."
     },
     {
       "name": "several-rules",
@@ -626,8 +665,7 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -657,11 +695,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u041f\u0440\u0430\u0432\u0438\u043b\u0430 \u043d\u0435\u0437\u0430\u0432\u0438\u0441\u0438\u043c\u044b: \u043d\u0430\u0437\u0432\u0430\u043d\u044b \u0432\u0441\u0435 \u0441\u0440\u0430\u0431\u043e\u0442\u0430\u0432\u0448\u0438\u0435."
+      "note": "The rules are independent: all rules that fired are named."
     },
     {
       "name": "rule-4-archived-flag",
@@ -683,8 +725,7 @@
             "archived": true,
             "status": "legacy"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -701,11 +742,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u0424\u043b\u0430\u0433 \u0430\u0440\u0445\u0438\u0432\u0430 \u0441\u0442\u0430\u0440\u0448\u0435 \u0441\u0442\u0430\u0442\u0443\u0441\u0430."
+      "note": "The archive flag takes precedence over the status."
     },
     {
       "name": "rule-4-status",
@@ -727,8 +772,7 @@
             "archived": false,
             "status": "experimental"
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -745,6 +789,10 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
@@ -770,8 +818,7 @@
             "archived": false,
             "status": null
           }
-        },
-        "chronology": null
+        }
       },
       "expected": {
         "repository": "octolab/x",
@@ -788,11 +835,15 @@
           "source": "record"
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "null \u0441\u0442\u0430\u0442\u0443\u0441\u0430 \u043f\u043e\u043a\u0430\u0437\u044b\u0432\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a active."
+      "note": "A null status shows as active."
     },
     {
       "name": "rule-5-own-slogan-wins",
@@ -813,25 +864,13 @@
             "fork": false,
             "archived": false,
             "status": "active"
-          }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
-                "notes": "https://x.octolab.org/changelog/v1.0.0/"
-              }
+          },
+          "neighbors": {
+            "changelog": {
+              "url": "https://x.octolab.org/changelog/v1.0.0/",
+              "slogan": "The first release"
             }
-          ]
+          }
         }
       },
       "expected": {
@@ -850,13 +889,17 @@
         },
         "notes_link": {
           "url": "https://x.octolab.org/changelog/v1.0.0/",
-          "source": "chronology.links.notes"
+          "source": "neighbors.changelog.url"
+        },
+        "release_link": {
+          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
+          "source": "record.links.release"
         }
       },
-      "note": "\u0421\u043b\u043e\u0433\u0430\u043d \u0437\u0430\u043f\u0438\u0441\u0438 \u043d\u0435 null: \u0441\u043b\u043e\u0433\u0430\u043d \u0441\u0442\u0440\u043e\u043a\u0438 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u043d\u0435 \u0431\u0435\u0440\u0451\u0442\u0441\u044f. \u0421\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u0437\u0430\u043c\u0435\u0442\u043a\u0443 \u2014 \u0438\u0437 \u0442\u043e\u0439 \u0436\u0435 \u0441\u0442\u0440\u043e\u043a\u0438."
+      "note": "The slogan of the record is not null: the slogan of neighbors.changelog is not taken. The release note is neighbors.changelog.url, the GitHub release is links.release of the record: two different blocks."
     },
     {
-      "name": "rule-5-slogan-of-the-chronology",
+      "name": "rule-5-slogan-of-the-neighbor",
       "input": {
         "record": {
           "repository_id": 1,
@@ -874,36 +917,13 @@
             "fork": false,
             "archived": false,
             "status": "active"
-          }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v0.9.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "Earlier",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v0.9.0",
-                "notes": null
-              }
-            },
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
-                "notes": null
-              }
+          },
+          "neighbors": {
+            "changelog": {
+              "url": "https://x.octolab.org/changelog/v1.0.0/",
+              "slogan": "The first release"
             }
-          ]
+          }
         }
       },
       "expected": {
@@ -918,197 +938,194 @@
         "whats_new": {
           "shown": true,
           "value": "The first release",
-          "source": "chronology"
-        },
-        "notes_link": {
-          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
-          "source": "record.links.release"
-        }
-      },
-      "note": "\u0421\u043b\u043e\u0433\u0430\u043d\u0430 \u0432 \u0437\u0430\u043f\u0438\u0441\u0438 \u043d\u0435\u0442: \u0431\u0435\u0440\u0451\u0442\u0441\u044f \u0441\u043b\u043e\u0433\u0430\u043d \u0441\u0442\u0440\u043e\u043a\u0438 \u0441 \u0442\u0435\u043c \u0436\u0435 repository_id \u0438 tag. \u0423 \u0441\u0442\u0440\u043e\u043a\u0438 \u043d\u0435\u0442 \u0437\u0430\u043c\u0435\u0442\u043a\u0438 \u2014 \u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0430 \u0440\u0435\u043b\u0438\u0437 \u0438\u0437 \u0437\u0430\u043f\u0438\u0441\u0438."
-    },
-    {
-      "name": "rule-5-another-tag",
-      "input": {
-        "record": {
-          "repository_id": 1,
-          "repository": "octolab/x",
-          "tag": "v1.0.0",
-          "slogan": null,
-          "links": {
-            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
-          },
-          "project": {
-            "title": "X",
-            "about": "Dead simple harness for Claude Code and Codex.",
-            "description": "X keeps every session under your verdict.",
-            "kind": "cli",
-            "fork": false,
-            "archived": false,
-            "status": "active"
-          }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v0.9.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v0.9.0",
-                "notes": "https://x.octolab.org/changelog/v0.9.0/"
-              }
-            }
-          ]
-        }
-      },
-      "expected": {
-        "repository": "octolab/x",
-        "tag": "v1.0.0",
-        "description": {
-          "shown": true,
-          "value": "X keeps every session under your verdict.",
-          "hidden_by": []
-        },
-        "state": "active",
-        "whats_new": {
-          "shown": false,
-          "value": null,
-          "source": null
-        },
-        "notes_link": {
-          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
-          "source": "record.links.release"
-        }
-      },
-      "note": "\u0421\u0442\u0440\u043e\u043a\u0430 \u0442\u043e\u0433\u043e \u0436\u0435 \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u044f, \u043d\u043e \u0434\u0440\u0443\u0433\u043e\u0433\u043e \u0442\u0435\u0433\u0430 \u043d\u0435 \u043f\u043e\u0434\u0445\u043e\u0434\u0438\u0442: \u0431\u043b\u043e\u043a\u0430 \u00ab\u0447\u0442\u043e \u043d\u043e\u0432\u043e\u0433\u043e\u00bb \u043d\u0435\u0442, \u0437\u0430\u043c\u0435\u0442\u043a\u0430 \u0447\u0443\u0436\u043e\u0433\u043e \u0442\u0435\u0433\u0430 \u043d\u0435 \u0431\u0435\u0440\u0451\u0442\u0441\u044f."
-    },
-    {
-      "name": "rule-5-another-repository-id",
-      "input": {
-        "record": {
-          "repository_id": 1,
-          "repository": "octolab/x",
-          "tag": "v1.0.0",
-          "slogan": null,
-          "links": {
-            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
-          },
-          "project": {
-            "title": "X",
-            "about": "Dead simple harness for Claude Code and Codex.",
-            "description": "X keeps every session under your verdict.",
-            "kind": "cli",
-            "fork": false,
-            "archived": false,
-            "status": "active"
-          }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 2,
-              "repository": "octolab/x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
-                "notes": "https://x.octolab.org/changelog/v1.0.0/"
-              }
-            }
-          ]
-        }
-      },
-      "expected": {
-        "repository": "octolab/x",
-        "tag": "v1.0.0",
-        "description": {
-          "shown": true,
-          "value": "X keeps every session under your verdict.",
-          "hidden_by": []
-        },
-        "state": "active",
-        "whats_new": {
-          "shown": false,
-          "value": null,
-          "source": null
-        },
-        "notes_link": {
-          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
-          "source": "record.links.release"
-        }
-      },
-      "note": "\u0418\u043c\u044f \u0438 \u0442\u0435\u0433 \u0441\u043e\u0432\u043f\u0430\u043b\u0438, repository_id \u2014 \u043d\u0435\u0442: \u0441\u0442\u0440\u043e\u043a\u0430 \u043d\u0435 \u043f\u043e\u0434\u0445\u043e\u0434\u0438\u0442."
-    },
-    {
-      "name": "rule-5-renamed-repository",
-      "input": {
-        "record": {
-          "repository_id": 1,
-          "repository": "octolab/x",
-          "tag": "v1.0.0",
-          "slogan": null,
-          "links": {
-            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
-          },
-          "project": {
-            "title": "X",
-            "about": "Dead simple harness for Claude Code and Codex.",
-            "description": "X keeps every session under your verdict.",
-            "kind": "cli",
-            "fork": false,
-            "archived": false,
-            "status": "active"
-          }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/old-x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/old-x/releases/tag/v1.0.0",
-                "notes": "https://x.octolab.org/changelog/v1.0.0/"
-              }
-            }
-          ]
-        }
-      },
-      "expected": {
-        "repository": "octolab/x",
-        "tag": "v1.0.0",
-        "description": {
-          "shown": true,
-          "value": "X keeps every session under your verdict.",
-          "hidden_by": []
-        },
-        "state": "active",
-        "whats_new": {
-          "shown": true,
-          "value": "The first release",
-          "source": "chronology"
+          "source": "neighbors.changelog.slogan"
         },
         "notes_link": {
           "url": "https://x.octolab.org/changelog/v1.0.0/",
-          "source": "chronology.links.notes"
+          "source": "neighbors.changelog.url"
+        },
+        "release_link": {
+          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
+          "source": "record.links.release"
         }
       },
-      "note": "\u0412 \u0441\u0442\u0440\u043e\u043a\u0435 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u0438\u043c\u044f \u043d\u0430 \u043c\u043e\u043c\u0435\u043d\u0442 \u0440\u0435\u043b\u0438\u0437\u0430; \u0441\u043e\u043f\u043e\u0441\u0442\u0430\u0432\u043b\u0435\u043d\u0438\u0435 \u0438\u0434\u0451\u0442 \u043f\u043e repository_id \u0438 tag."
+      "note": "The record has no slogan: \"what's new\" is neighbors.changelog.slogan."
+    },
+    {
+      "name": "rule-5-no-neighbors",
+      "input": {
+        "record": {
+          "repository_id": 1,
+          "repository": "octolab/x",
+          "tag": "v1.0.0",
+          "slogan": null,
+          "links": {
+            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
+          },
+          "project": {
+            "title": "X",
+            "about": "Dead simple harness for Claude Code and Codex.",
+            "description": "X keeps every session under your verdict.",
+            "kind": "cli",
+            "fork": false,
+            "archived": false,
+            "status": "active"
+          }
+        }
+      },
+      "expected": {
+        "repository": "octolab/x",
+        "tag": "v1.0.0",
+        "description": {
+          "shown": true,
+          "value": "X keeps every session under your verdict.",
+          "hidden_by": []
+        },
+        "state": "active",
+        "whats_new": {
+          "shown": false,
+          "value": null,
+          "source": null
+        },
+        "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
+          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
+          "source": "record.links.release"
+        }
+      },
+      "note": "The record has no neighbors: no fallback slogan and no release note. The catalog does not read the chronology index, even if it has a row of this tag. The GitHub release comes from the record."
+    },
+    {
+      "name": "rule-5-other-neighbors-only",
+      "input": {
+        "record": {
+          "repository_id": 1,
+          "repository": "octolab/x",
+          "tag": "v1.0.0",
+          "slogan": null,
+          "links": {
+            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
+          },
+          "project": {
+            "title": "X",
+            "about": "Dead simple harness for Claude Code and Codex.",
+            "description": "X keeps every session under your verdict.",
+            "kind": "cli",
+            "fork": false,
+            "archived": false,
+            "status": "active"
+          },
+          "neighbors": {
+            "brew": {
+              "url": "https://brew.octolab.org/x/",
+              "install": [
+                {
+                  "id": "brew",
+                  "command": "brew install octolab/tap/x"
+                }
+              ],
+              "service": false
+            },
+            "install": {
+              "url": "https://install.octolab.org/x/",
+              "install": [
+                {
+                  "id": "curl",
+                  "command": "curl -fsSL https://install.octolab.org/x/install.sh | sh"
+                }
+              ],
+              "since": "v0.9.0"
+            }
+          }
+        }
+      },
+      "expected": {
+        "repository": "octolab/x",
+        "tag": "v1.0.0",
+        "description": {
+          "shown": true,
+          "value": "X keeps every session under your verdict.",
+          "hidden_by": []
+        },
+        "state": "active",
+        "whats_new": {
+          "shown": false,
+          "value": null,
+          "source": null
+        },
+        "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
+          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
+          "source": "record.links.release"
+        }
+      },
+      "note": "neighbors is present, but without changelog: the neighbors brew and install do not affect \"what's new\" or the note."
+    },
+    {
+      "name": "rule-5-changelog-without-url",
+      "input": {
+        "record": {
+          "repository_id": 1,
+          "repository": "octolab/x",
+          "tag": "v1.0.0",
+          "slogan": null,
+          "links": {
+            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
+          },
+          "project": {
+            "title": "X",
+            "about": "Dead simple harness for Claude Code and Codex.",
+            "description": "X keeps every session under your verdict.",
+            "kind": "cli",
+            "fork": false,
+            "archived": false,
+            "status": "active"
+          },
+          "neighbors": {
+            "changelog": {
+              "repository_id": 1,
+              "repository": "octolab/x",
+              "tag": "v1.0.0",
+              "published_at": "2026-12-01T10:00:00Z",
+              "slogan": "The first release",
+              "links": {
+                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
+                "notes": "https://x.octolab.org/changelog/v1.0.0/"
+              }
+            }
+          }
+        }
+      },
+      "expected": {
+        "repository": "octolab/x",
+        "tag": "v1.0.0",
+        "description": {
+          "shown": true,
+          "value": "X keeps every session under your verdict.",
+          "hidden_by": []
+        },
+        "state": "active",
+        "whats_new": {
+          "shown": false,
+          "value": null,
+          "source": null
+        },
+        "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
+          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
+          "source": "record.links.release"
+        }
+      },
+      "note": "neighbors.changelog holds a row of the chronology index, not a neighbor link: it has no url. A link without url is dropped whole: no note and no fallback slogan."
     },
     {
       "name": "rule-6-note-without-news",
@@ -1129,25 +1146,12 @@
             "fork": false,
             "archived": false,
             "status": "active"
-          }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": null,
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
-                "notes": "https://x.octolab.org/changelog/v1.0.0/"
-              }
+          },
+          "neighbors": {
+            "changelog": {
+              "url": "https://x.octolab.org/changelog/v1.0.0/"
             }
-          ]
+          }
         }
       },
       "expected": {
@@ -1166,13 +1170,17 @@
         },
         "notes_link": {
           "url": "https://x.octolab.org/changelog/v1.0.0/",
-          "source": "chronology.links.notes"
+          "source": "neighbors.changelog.url"
+        },
+        "release_link": {
+          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
+          "source": "record.links.release"
         }
       },
-      "note": "\u0421\u043b\u043e\u0433\u0430\u043d\u0430 \u043d\u0435\u0442 \u043d\u0438 \u0432 \u0437\u0430\u043f\u0438\u0441\u0438, \u043d\u0438 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435, \u0430 \u0437\u0430\u043c\u0435\u0442\u043a\u0430 \u0443 \u0441\u0442\u0440\u043e\u043a\u0438 \u0435\u0441\u0442\u044c: \u0441\u0441\u044b\u043b\u043a\u0430 \u043d\u0435 \u0437\u0430\u0432\u0438\u0441\u0438\u0442 \u043e\u0442 \u0442\u043e\u0433\u043e, \u043f\u043e\u043a\u0430\u0437\u0430\u043d \u043b\u0438 \u0431\u043b\u043e\u043a \u00ab\u0447\u0442\u043e \u043d\u043e\u0432\u043e\u0433\u043e\u00bb."
+      "note": "The changelog link has no slogan, and the record has no slogan: there is no \"what's new\" block, but there is a release note: it does not depend on the block."
     },
     {
-      "name": "rule-6-release-of-the-record",
+      "name": "rule-6-note-without-release",
       "input": {
         "record": {
           "repository_id": 1,
@@ -1180,7 +1188,7 @@
           "tag": "v1.0.0",
           "slogan": null,
           "links": {
-            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
+            "release": null
           },
           "project": {
             "title": "X",
@@ -1190,25 +1198,13 @@
             "fork": false,
             "archived": false,
             "status": "active"
-          }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/old-x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/old-x/releases/tag/v1.0.0",
-                "notes": null
-              }
+          },
+          "neighbors": {
+            "changelog": {
+              "url": "https://x.octolab.org/changelog/v1.0.0/",
+              "slogan": "The first release"
             }
-          ]
+          }
         }
       },
       "expected": {
@@ -1223,58 +1219,18 @@
         "whats_new": {
           "shown": true,
           "value": "The first release",
-          "source": "chronology"
+          "source": "neighbors.changelog.slogan"
         },
         "notes_link": {
-          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
-          "source": "record.links.release"
-        }
-      },
-      "note": "\u0417\u0430\u043c\u0435\u0442\u043a\u0438 \u0443 \u0441\u0442\u0440\u043e\u043a\u0438 \u043d\u0435\u0442: \u0441\u0441\u044b\u043b\u043a\u0430 \u2014 links.release \u0437\u0430\u043f\u0438\u0441\u0438, \u0430 \u043d\u0435 \u0441\u0442\u0440\u043e\u043a\u0438 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438, \u0433\u0434\u0435 \u0430\u0434\u0440\u0435\u0441 \u043d\u0435\u0441\u0451\u0442 \u0441\u0442\u0430\u0440\u043e\u0435 \u0438\u043c\u044f \u0440\u0435\u043f\u043e\u0437\u0438\u0442\u043e\u0440\u0438\u044f."
-    },
-    {
-      "name": "rule-6-no-index",
-      "input": {
-        "record": {
-          "repository_id": 1,
-          "repository": "octolab/x",
-          "tag": "v1.0.0",
-          "slogan": null,
-          "links": {
-            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
-          },
-          "project": {
-            "title": "X",
-            "about": "Dead simple harness for Claude Code and Codex.",
-            "description": "X keeps every session under your verdict.",
-            "kind": "cli",
-            "fork": false,
-            "archived": false,
-            "status": "active"
-          }
+          "url": "https://x.octolab.org/changelog/v1.0.0/",
+          "source": "neighbors.changelog.url"
         },
-        "chronology": null
-      },
-      "expected": {
-        "repository": "octolab/x",
-        "tag": "v1.0.0",
-        "description": {
-          "shown": true,
-          "value": "X keeps every session under your verdict.",
-          "hidden_by": []
-        },
-        "state": "active",
-        "whats_new": {
-          "shown": false,
-          "value": null,
+        "release_link": {
+          "url": null,
           "source": null
-        },
-        "notes_link": {
-          "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
-          "source": "record.links.release"
         }
       },
-      "note": "\u0418\u043d\u0434\u0435\u043a\u0441\u0430 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u043d\u0435\u0442 \u0438\u043b\u0438 \u043e\u043d \u043d\u0435 \u043f\u0440\u043e\u0448\u0451\u043b \u0441\u0445\u0435\u043c\u0443: \u0431\u043b\u043e\u043a\u0430 \u00ab\u0447\u0442\u043e \u043d\u043e\u0432\u043e\u0433\u043e\u00bb \u043d\u0435\u0442, \u0441\u0441\u044b\u043b\u043a\u0430 \u2014 \u0440\u0435\u043b\u0438\u0437 \u0437\u0430\u043f\u0438\u0441\u0438."
+      "note": "The tag has no GitHub release (links.release is null): no \"GitHub release\" link; the release note from neighbors is there."
     },
     {
       "name": "rule-6-tag-without-release",
@@ -1296,12 +1252,6 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": []
         }
       },
       "expected": {
@@ -1321,9 +1271,13 @@
         "notes_link": {
           "url": null,
           "source": null
+        },
+        "release_link": {
+          "url": null,
+          "source": null
         }
       },
-      "note": "\u0422\u0435\u0433 \u0431\u0435\u0437 \u0440\u0435\u043b\u0438\u0437\u0430 GitHub \u0438 \u0431\u0435\u0437 \u0441\u0442\u0440\u043e\u043a\u0438 \u0432 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438: \u043d\u0438 \u0431\u043b\u043e\u043a\u0430, \u043d\u0438 \u0441\u0441\u044b\u043b\u043a\u0438."
+      "note": "A tag without a GitHub release and no neighbors: no block and no links."
     },
     {
       "name": "rule-6-no-version",
@@ -1345,24 +1299,6 @@
             "archived": false,
             "status": "active"
           }
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
-                "notes": "https://x.octolab.org/changelog/v1.0.0/"
-              }
-            }
-          ]
         }
       },
       "expected": {
@@ -1382,12 +1318,16 @@
         "notes_link": {
           "url": null,
           "source": null
+        },
+        "release_link": {
+          "url": null,
+          "source": null
         }
       },
-      "note": "\u0412\u0435\u0440\u0441\u0438\u0438 \u043d\u0435\u0442: \u0441\u0442\u0440\u043e\u043a\u0438 \u0441 \u0442\u0430\u043a\u0438\u043c \u0442\u0435\u0433\u043e\u043c \u0432 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u0431\u044b\u0442\u044c \u043d\u0435 \u043c\u043e\u0436\u0435\u0442."
+      "note": "No version and no neighbors: no block and no links."
     },
     {
-      "name": "older-schema-news-of-the-chronology",
+      "name": "older-schema-no-neighbors",
       "input": {
         "record": {
           "schema": 1,
@@ -1413,87 +1353,7 @@
             "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
           },
           "publisher": "octomation/install-action@v0.3.0"
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v0.9.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "Earlier",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v0.9.0",
-                "notes": null
-              }
-            },
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
-                "notes": "https://x.octolab.org/changelog/v1.0.0/"
-              }
-            }
-          ]
         }
-      },
-      "expected": {
-        "repository": "octolab/x",
-        "tag": "v1.0.0",
-        "description": {
-          "shown": false,
-          "value": null,
-          "hidden_by": []
-        },
-        "state": "active",
-        "whats_new": {
-          "shown": true,
-          "value": "The first release",
-          "source": "chronology"
-        },
-        "notes_link": {
-          "url": "https://x.octolab.org/changelog/v1.0.0/",
-          "source": "chronology.links.notes"
-        }
-      },
-      "note": "\u0417\u0430\u043f\u0438\u0441\u044c \u0441\u0442\u0430\u0440\u0448\u0435\u0439 \u0441\u0445\u0435\u043c\u044b (install `schema: 1`): \u043f\u043e\u043b\u0435\u0439 slogan, project.description, \u043e\u0441\u0435\u0439 \u0438 \u0444\u043b\u0430\u0433\u043e\u0432 \u0432 \u043d\u0435\u0439 \u043d\u0435\u0442, \u043e\u0442\u0441\u0443\u0442\u0441\u0442\u0432\u0443\u044e\u0449\u0435\u0435 \u043f\u043e\u043b\u0435 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u043a\u0430\u043a null. \u00ab\u0427\u0442\u043e \u043d\u043e\u0432\u043e\u0433\u043e\u00bb \u0438 \u0437\u0430\u043c\u0435\u0442\u043a\u0430 \u0431\u0435\u0440\u0443\u0442\u0441\u044f \u0438\u0437 \u0441\u0442\u0440\u043e\u043a\u0438 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u043f\u043e repository_id \u0438 tag; \u0441\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u0435 \u2014 active."
-    },
-    {
-      "name": "older-schema-no-index",
-      "input": {
-        "record": {
-          "schema": 1,
-          "name": "x",
-          "project": {
-            "title": null,
-            "emoji": "\ud83d\ude80",
-            "about": "Dead simple harness for Claude Code and Codex.",
-            "url": "https://x.octolab.org/"
-          },
-          "repository": "octolab/x",
-          "repository_id": 1,
-          "tag": "v1.0.0",
-          "since": "v1.0.0",
-          "sha": "8b73de35768ff20dada7cd4930983e92c0513ba4",
-          "published_at": "2026-12-01T10:00:00Z",
-          "platforms": [
-            "darwin/arm64",
-            "linux/amd64"
-          ],
-          "script": "install.sh",
-          "links": {
-            "release": "https://github.com/octolab/x/releases/tag/v1.0.0"
-          },
-          "publisher": "octomation/install-action@v0.3.0"
-        },
-        "chronology": null
       },
       "expected": {
         "repository": "octolab/x",
@@ -1510,11 +1370,15 @@
           "source": null
         },
         "notes_link": {
+          "url": null,
+          "source": null
+        },
+        "release_link": {
           "url": "https://github.com/octolab/x/releases/tag/v1.0.0",
           "source": "record.links.release"
         }
       },
-      "note": "\u0422\u0430 \u0436\u0435 \u0437\u0430\u043f\u0438\u0441\u044c \u0431\u0435\u0437 \u0438\u043d\u0434\u0435\u043a\u0441\u0430 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438: \u0431\u043b\u043e\u043a\u0430 \u00ab\u0447\u0442\u043e \u043d\u043e\u0432\u043e\u0433\u043e\u00bb \u043d\u0435\u0442, \u0441\u0441\u044b\u043b\u043a\u0430 \u2014 links.release \u0437\u0430\u043f\u0438\u0441\u0438."
+      "note": "A record of an older schema (install `schema: 1`): it has no fields slogan, project.description, axes, flags or neighbors; a missing field reads as null. No \"what's new\" and no note; the GitHub release is links.release of the record; the state is active."
     },
     {
       "name": "older-schema-no-project-no-links",
@@ -1534,24 +1398,6 @@
           ],
           "script": "install.sh",
           "publisher": "octomation/install-action@v0.3.0"
-        },
-        "chronology": {
-          "schema": 1,
-          "catalog": "octopot/kamil.samigullin.info",
-          "generated_at": "2026-12-05T12:00:00Z",
-          "entries": [
-            {
-              "repository_id": 1,
-              "repository": "octolab/x",
-              "tag": "v1.0.0",
-              "published_at": "2026-12-01T10:00:00Z",
-              "slogan": "The first release",
-              "links": {
-                "release": "https://github.com/octolab/x/releases/tag/v1.0.0",
-                "notes": null
-              }
-            }
-          ]
         }
       },
       "expected": {
@@ -1564,16 +1410,20 @@
         },
         "state": "active",
         "whats_new": {
-          "shown": true,
-          "value": "The first release",
-          "source": "chronology"
+          "shown": false,
+          "value": null,
+          "source": null
         },
         "notes_link": {
           "url": null,
           "source": null
+        },
+        "release_link": {
+          "url": null,
+          "source": null
         }
       },
-      "note": "\u0412 \u0437\u0430\u043f\u0438\u0441\u0438 \u043d\u0435\u0442 \u043d\u0438 project, \u043d\u0438 links: \u0432\u0441\u0435 \u0438\u0445 \u043f\u043e\u043b\u044f \u2014 null. \u0417\u0430\u043c\u0435\u0442\u043a\u0438 \u0443 \u0441\u0442\u0440\u043e\u043a\u0438 \u0445\u0440\u043e\u043d\u043e\u043b\u043e\u0433\u0438\u0438 \u043d\u0435\u0442, \u0440\u0435\u043b\u0438\u0437\u0430 \u0432 \u0437\u0430\u043f\u0438\u0441\u0438 \u043d\u0435\u0442 \u2014 \u0441\u0441\u044b\u043b\u043a\u0438 \u043d\u0435\u0442."
+      "note": "The record has no project, links or neighbors: all their fields are null. No block and no links."
     }
   ]
 }

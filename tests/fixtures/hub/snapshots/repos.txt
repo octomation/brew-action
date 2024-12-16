@@ -1,6 +1,6 @@
-# The set of projects: the union of 24 public vanity repositories
-# and 11 tap repositories without duplicates, 29 repositories.
-# Columns: repository, the hubs whose lists name it.
+# The projects of the snapshots: the 24 public repositories of the vanity
+# hub and the 11 repositories of the Homebrew tap, without duplicates: 29
+# repositories. Columns: the repository, the hubs whose lists name it.
 octomation/maintainer	vanity,homebrew-tap
 octopot/indexit	vanity,homebrew-tap
 tact-app/reminders	vanity,homebrew-tap
