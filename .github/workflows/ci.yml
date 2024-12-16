@@ -135,7 +135,7 @@ jobs:
       # hub:check:skills v1
       - name: Check skills
         if: ${{ !cancelled() }}
-        uses: octomation/skills-action@09b1285e27b2aac3d6eaf9b47014b037e4521929 # v0.3.1
+        uses: octomation/skills-action@b42f9d8ddf2570fd624a9f534004c5679cf9e7f3 # v0.3.2
         with:
           command: check
           tool: brew-action
