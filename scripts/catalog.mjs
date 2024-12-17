@@ -19,11 +19,11 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { SCHEMA } from './cue.mjs'
 import { HISTORY, notesOf } from './history.mjs'
 import { checkRecord } from './hub-kit.mjs'
 import { isRevoked } from './link.mjs'
 import { KINDS, packageVersion } from './package.mjs'
+import { SCHEMA } from './schema.mjs'
 
 // checkCatalog checks catalog/ under root: { count, problems }. cue is a
 // function that returns the cue binary to run, called only when a record

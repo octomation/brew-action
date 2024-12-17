@@ -37,7 +37,8 @@ scripts/catalog-check.mjs the one command a tap runs on its records
 scripts/tap.mjs           the tap through the API: head, files, the commit, retries
 scripts/offline.mjs       the mode without the network: snapshots as the API, a directory as the tap
 scripts/log.mjs           the log and the words of every diagnostic
-scripts/cue.mjs           cue v0.18.0, from PATH or downloaded and checked by sha256, and the vet of a record
+scripts/cue.mjs           cue v0.18.0, from PATH or downloaded and checked by sha256; the same file in every hub action
+scripts/schema.mjs        schema/brew.cue: the vet of a record, and cue as the commands take it
 scripts/github.mjs        REST, GraphQL and release assets on fetch
 scripts/hub-kit.mjs       hub-kit, vendored byte for byte: the exact check of a record of schema 1
 scripts/dev/              dry-run.mjs and core-out.mjs: the records and cores of the end-to-end check
@@ -70,7 +71,7 @@ Node.js 24, so there is no `dist/` to keep in step. The site in `docs/` has
 dependencies of its own, in `docs/package.json`; the action never loads
 them. The npm package, which a tap installs from a tag for the schema and
 `npx` for the check command, ships `bin/`, `scripts/` and `schema/`. Node
-22 or later locally, with cue v0.18.0 on `PATH`; if it is missing, the
+22 or later locally, with cue v0.18.0 on `PATH` (or `CUE_BIN` naming it); if it is missing, the
 tests download it like the action does.
 
 The action publishes the file a project hands it and never renders one:

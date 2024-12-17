@@ -4,6 +4,8 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { chmodSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -11,10 +13,12 @@ import { caveatsAddress, factsOf, inapplicable, kindAgainstFact, serviceOf } fro
 import { occupancy } from '../scripts/check.mjs'
 import { releaseSource } from '../scripts/describe.mjs'
 import { historyPath, notesOf, utc, versionOf } from '../scripts/history.mjs'
-import { CUE_VERSION, ensureCue, vet } from '../scripts/cue.mjs'
+import { CUE_VERSION, CueError, ensureCue } from '../scripts/cue.mjs'
 import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
+import { RefusedError } from '../scripts/package.mjs'
 import { asciiJSON, canonical, parseTrailers, recordOf, recordPath, releaseTag, sameRecord, trailers } from '../scripts/record.mjs'
-import { text } from './fake.mjs'
+import { requireCue, vet } from '../scripts/schema.mjs'
+import { scratch, text } from './fake.mjs'
 
 const RECORD = text('record/index.json')
 const cue = await ensureCue()
@@ -201,18 +205,22 @@ test('the file of a version: history/<name>/<tag>.json, schema #Version', () => 
   refused({ ...published, listed_at: '2026-02-03' }, 'a time')
 })
 
-test('cue: an override, or a download checked by its sha256', async () => {
+test('cue: an override, or a download checked by its sha256, and a failure is a refusal', async () => {
   assert.equal(CUE_VERSION, 'v0.18.0')
-  assert.equal(await ensureCue({ env: { BREW_ACTION_CUE: '/opt/cue' } }), '/opt/cue')
+  assert.equal(await requireCue({ env: { CUE_BIN: '/opt/cue' } }), '/opt/cue')
   const env = { RUNNER_TEMP: `/nonexistent-${process.pid}`, PATH: '' }
-  const saved = process.env.PATH
-  process.env.PATH = ''
-  try {
-    await assert.rejects(ensureCue({ env, fetcher: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }) }), /sha256 [0-9a-f]{64} is not the pinned/)
-    await assert.rejects(ensureCue({ env, fetcher: async () => ({ ok: false, status: 404 }) }), /downloading cue_v0\.18\.0_.*: 404/)
-  } finally {
-    process.env.PATH = saved
-  }
+  await assert.rejects(requireCue({ env, fetcher: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }) }), (err) => err instanceof RefusedError && /sha256 [0-9a-f]{64} is not the pinned/.test(err.message))
+  await assert.rejects(requireCue({ env, fetcher: async () => ({ ok: false, status: 404 }) }), (err) => err instanceof RefusedError && /^downloading cue_v0\.18\.0_.*: 404$/.test(err.message))
+})
+
+test('vet: what cue reports, line by line, the schema named schema/brew.cue; a cue that cannot run is a CueError', () => {
+  // a fake cue that fails the record the way cue vet does, naming the
+  // schema by a path relative to its working directory
+  const fake = join(scratch('fake-cue-'), 'cue')
+  writeFileSync(fake, '#!/bin/sh\nprintf \'project.about: invalid value:\\n    ../../../a/b/schema/brew.cue:10:3\\n\\n\' >&2\nexit 1\n')
+  chmodSync(fake, 0o755)
+  assert.deepEqual(vet(fake, RECORD), ['project.about: invalid value:', '    schema/brew.cue:10:3'])
+  assert.throws(() => vet(join(scratch('no-cue-'), 'cue'), RECORD), CueError)
 })
 
 test('the npm package ships the schema, the check command and its scripts, and nothing else', () => {

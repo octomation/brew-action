@@ -28,13 +28,13 @@ import { dirname, join } from 'node:path'
 import { checkCatalog } from './catalog.mjs'
 import { channelWarnings, factsOf, kindAgainstFact, serviceOf } from './channel.mjs'
 import { coreOf, forChannel } from './core.mjs'
-import { ensureCue, vet } from './cue.mjs'
 import { APIError } from './github.mjs'
 import { HISTORY, historyPath, notesOf, utc, versionOf } from './history.mjs'
 import { isRevoked, NEIGHBORS, neighborsOf } from './link.mjs'
 import { diagnosticText, logger } from './log.mjs'
 import { KINDS, NAME, packagePath, packageVersion, readPackage, RefusedError, releaseURL, REPOSITORY, UsageError } from './package.mjs'
 import { canonical, MEDIA, parseRecord, recordDir, recordOf, recordPath, ROOT, SCHEMA_VERSION, sameRecord } from './record.mjs'
+import { requireCue, vet } from './schema.mjs'
 import { CHANNEL, coreAt, EntityError, releaseOf, tagCommit } from './source.mjs'
 
 const entity = (message, code) => {
@@ -240,7 +240,7 @@ export async function describe(opts, deps = {}) {
   if (!opts.publisher) throw new UsageError('the publisher is not known')
   if (opts.only && !NAME.test(opts.only)) throw new UsageError(`name ${JSON.stringify(opts.only)}: kebab-case, e.g. maintainer`)
   const src = deps.sourceClient
-  const cueBin = deps.cue ? () => deps.cue : () => ensureCue()
+  const cueBin = deps.cue ? () => deps.cue : () => requireCue()
   const links = linkFiles(opts.links)
 
   const packages = packagesIn(dir).filter((p) => !opts.only || p.name === opts.only)

@@ -597,8 +597,8 @@ test('a record the schema refuses stops the run before anything is written', asy
     vetted = { cue, bytes, definition }
     return ['project.about: invalid value']
   }
-  await assert.rejects(run({}, { cue: 'cue', vet }), (err) => err instanceof RefusedError && /the record of hello does not pass schema\/brew\.cue:\nproject\.about: invalid value/.test(err.message))
-  assert.deepEqual(vetted, { cue: 'cue', bytes: RECORD, definition: '#Record' })
+  await assert.rejects(run({}, { cue: '/fake/cue', vet }), (err) => err instanceof RefusedError && /the record of hello does not pass schema\/brew\.cue:\nproject\.about: invalid value/.test(err.message))
+  assert.deepEqual(vetted, { cue: '/fake/cue', bytes: RECORD, definition: '#Record' })
   assert.equal(gh.commits.length, 1)
 })
 

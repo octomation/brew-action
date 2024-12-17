@@ -9,7 +9,6 @@
 // the admission and the artifact only.
 
 import { factsOf, inapplicable, kindAgainstFact, channelWarnings, serviceOf, SERVICE_URL } from './channel.mjs'
-import { ensureCue, vet } from './cue.mjs'
 import { admitted } from './gate.mjs'
 import { historyPath, notesOf, utc, versionOf } from './history.mjs'
 import { neighborsOf } from './link.mjs'
@@ -19,6 +18,7 @@ import {
   REPOSITORY, sourcesOf, UsageError,
 } from './package.mjs'
 import { canonical, MEDIA, parseRecord, PUBLISHER, recordDir, recordOf, recordPath, releaseTag, sameRecord, trailers } from './record.mjs'
+import { requireCue, vet } from './schema.mjs'
 import { checksumsOf, coreAt, latestStable, releaseOf, tagCommit } from './source.mjs'
 import { ATTEMPTS, backoff, commitOn, createTag, diff, existingTag, headOf, tagHeld, tapFile, tapList } from './tap.mjs'
 
@@ -162,7 +162,7 @@ export async function publish(opts, deps = {}) {
   for (const w of accepted.warnings) warn(`${name}: ${w}`)
   const record = recordOf({ profile: 'published', publisher: opts.publisher, name, core: built.core, pkg: kind, service, neighbors: accepted.neighbors })
   const bytes = Buffer.from(canonical(record))
-  const cue = deps.cue || (await ensureCue())
+  const cue = deps.cue || (await requireCue())
   const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#Record')
   if (invalid.length) refuse(`the record of ${name} does not pass schema/brew.cue:\n${invalid.join('\n')}`)
 
@@ -331,7 +331,7 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
   const accepted = neighborsOf(opts.links)
   for (const w of accepted.warnings) warn(`${name}: ${w}`)
   const hpath = historyPath(name, tag)
-  const cue = deps.cue || (await ensureCue())
+  const cue = deps.cue || (await requireCue())
   for (let attempt = 1; ; attempt++) {
     const head = await headOf(cat.rest, catalog)
     const before = parseRecord(await tapFile(cat.rest, catalog, hpath, head))

@@ -10,6 +10,7 @@ import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { check } from './check.mjs'
+import { CueError } from './cue.mjs'
 import { link } from './link.mjs'
 import { escape } from './log.mjs'
 import { clientsFromEnv } from './offline.mjs'
@@ -205,7 +206,8 @@ export async function main(env = process.env, deps = {}) {
     return 0
   } catch (err) {
     log(`::error::${escape(err.message)}`)
-    if (!(err instanceof UsageError || err instanceof RefusedError || err?.status !== undefined)) log(escape(err.stack || ''))
+    // a cue that cannot run is the runner's, not a bug of the action: no stack
+    if (!(err instanceof UsageError || err instanceof RefusedError || err instanceof CueError || err?.status !== undefined)) log(escape(err.stack || ''))
     return err instanceof UsageError ? 2 : 1
   }
 }
