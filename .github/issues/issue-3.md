@@ -8,22 +8,22 @@ title: "release: announce each release with changelog-action"
 issueType: Feature
 labels:
   - "effort: medium"
-  - "impact: medium"
   - "scope: docs"
-  - "scope: inventory"
   - "type: feature"
+  - "scope: inventory"
+  - "impact: medium"
 assignees:
   - kamilsk
 milestone: null
 parent: null
 issueFields: {}
-state: OPEN
-stateReason: null
+state: CLOSED
+stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-12-03T18:59:33Z
-updatedAt: 2026-12-03T18:59:34Z
+updatedAt: 2026-12-07T10:21:05Z
 lastEditedAt: null
-closedAt: null
+closedAt: 2026-12-07T10:21:05Z
 ---
 
 # release: announce each release with changelog-action
@@ -76,3 +76,7 @@ The job follows [the quick start](https://changelog-action.octolab.org/quick-sta
 
 - Announcing past releases: they are already on the changelog site.
 - Taking the hub from the caller instead of a default `catalog-repository`: a separate change of the action's inputs.
+
+<!-- 2026-12-07T10:21Z https://github.com/octomation/brew-action/issues/3#issuecomment-7478947654
+Done in v0.2.0 and in use since: `docs/public/thumb.png` is the picture and the `og:image`, `cd` checks the note and the picture with changelog-action (`command: check`) before it publishes the release, the job `changelog` announces it, and AGENTS.md describes the job and its rerun. v0.2.0 and v0.2.1 are on the changelog site with their pictures and slogans.
+-->

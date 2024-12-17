@@ -18,13 +18,13 @@ assignees:
 milestone: null
 parent: null
 issueFields: {}
-state: OPEN
-stateReason: null
+state: CLOSED
+stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-12-01T12:45:16Z
-updatedAt: 2026-12-01T12:45:17Z
+updatedAt: 2026-12-07T10:21:08Z
 lastEditedAt: null
-closedAt: null
+closedAt: 2026-12-07T10:21:08Z
 ---
 
 # publish: write the Formula and its catalog record after the gate
@@ -73,3 +73,7 @@ decision: publish
 - Rendering a Formula from GoReleaser's `artifacts.json` instead of `brews`: only if GoReleaser drops `brews`.
 - The tap's side: tolerance of publisher errors, reading `catalog/`, the provenance check (octolab/homebrew-tap#12).
 - Moving the projects to the brew job, and the variables `PUB_<NAME>` themselves.
+
+<!-- 2026-12-07T10:21Z https://github.com/octomation/brew-action/issues/1#issuecomment-7478948884
+Shipped in v0.1.0. v0.2.0 changed parts of it: the gate is `PUB_BREW` of the tap's organization and fails closed, the record of schema 2 is built from the repository instead of `.github/card.json`, and `thumb.png` replaces `og.png`; [CONTRACT.md](https://github.com/octomation/brew-action/blob/v0.2.1/CONTRACT.md) describes the current behaviour.
+-->
