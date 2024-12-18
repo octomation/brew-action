@@ -9,21 +9,12 @@ is proven or moved into an issue.
 
 ### The rollout of v0.2.0
 
-- [ ] **Before the tag v0.2.0**: octolab/homebrew-tap reads `catalog/*`
-  with the schema of `github:octomation/brew-action#v0.2.0` (an npm
-  dependency), vets every record with `cue vet -c -d '#Package'` and checks
-  what CUE cannot see (the directory, the package file and its version,
-  one name per repository id, `PUB_BREW` for a publisher other than
-  `manual`), and its site takes the card from the records instead of
-  `docs/catalog.json`. Proven when the tap's build fails on a record that
-  breaks the schema, and passes on `catalog/harness/` rewritten in the new
-  form. Until then the tag waits: a v0.2.0 record in a tap that doesn't
-  read it is shown by nobody.
-- [ ] **With the tag v0.2.0**: `PUB_BREW` exists in octolab, shared with
-  homebrew-tap alone, with the repository id of every project that moves
-  to v0.2.0. The old `PUB_<NAME>` variables stay while another hub still
-  reads them (skills, install, vanity); remove each once no hub shares it.
-  Proven when the first project on v0.2.0 publishes without a refusal.
+- [ ] **After the tag v0.2.0**: octolab/homebrew-tap builds its site from
+  the records of v0.2 and `PUB_BREW` is shared with homebrew-tap alone.
+  Proven when the first project on v0.2 publishes without a refusal. The
+  old `PUB_<NAME>` variables are read by no hub any more, only by v0.1.0
+  in the release of a project that still pins it: remove each once its
+  project publishes with v0.2.
 
 ### Dependencies of the site
 
