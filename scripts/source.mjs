@@ -65,6 +65,22 @@ export async function releaseOf(rest, repository, tag) {
   return release
 }
 
+// releaseMark tells why the GitHub release of a tag is no stable release:
+// 'draft', 'prerelease', or null (a stable release, or no release at all).
+// The API answers a draft only in the list of releases, so the list is read
+// when the tag has no published release.
+export async function releaseMark(rest, repository, tag) {
+  const release = await rest('GET', `/repos/${repository}/releases/tags/${encodePath(tag)}`)
+  if (release) return release.draft ? 'draft' : release.prerelease ? 'prerelease' : null
+  for (let page = 1; page <= 20; page++) {
+    const list = await rest('GET', `/repos/${repository}/releases?per_page=100&page=${page}`)
+    const found = Array.isArray(list) ? list.find((r) => r.tag_name === tag) : null
+    if (found) return found.draft ? 'draft' : found.prerelease ? 'prerelease' : null
+    if (!Array.isArray(list) || list.length < 100) return null
+  }
+  return null
+}
+
 // CHECKSUMS names the combined checksums files GoReleaser uploads:
 // checksums.txt, or <project>_<version>_checksums.txt by default.
 export const CHECKSUMS = /checksums\.txt$/i

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The action's entry point: maps the inputs from action.yml to one of the
-// commands check, publish and describe, writes the outputs and the step
+// commands check, link and publish, writes the outputs and the step
 // summary. Exit codes: 0 success or nothing to do, 1 refused or an API
 // failure, 2 usage. The API clients are GitHub's, or their local stand-ins
 // when BREW_ACTION_SNAPSHOTS or BREW_ACTION_TAP_DIR are set (offline.mjs).
@@ -27,7 +27,7 @@ export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import
 // input reads an action input the way @actions/core does.
 const input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, '_').toUpperCase()}`] || '').trim()
 
-const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'version', 'skipped', 'warnings', 'link']
+const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'version', 'link']
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
@@ -89,9 +89,9 @@ function packageFile(env, at) {
 const COMMANDS = ['check', 'publish', 'link']
 // the inputs a command does not take: given, they are a usage error
 const FOREIGN = {
-  check: ['tag', 'gate', 'dry-run', 'links', 'link-file'],
-  publish: ['gate', 'link-file'],
-  link: ['gate', 'dry-run', 'links', 'service-open'],
+  check: ['tag', 'dry-run', 'links', 'link-file'],
+  publish: ['link-file'],
+  link: ['dry-run', 'links', 'service-open'],
 }
 
 // printCheck prints the preliminary view, the refusals and the warnings.
@@ -146,10 +146,10 @@ export async function main(env = process.env, deps = {}) {
           mkdirSync(dirname(at(target)), { recursive: true })
           writeFileSync(at(target), `${text}\n`)
         }
-        writeOutputs({ link: text }, env)
+        writeOutputs({ decision: 'link', changed: false, link: text }, env)
       } else {
         log(`no link: ${answer.reason}`)
-        writeOutputs({ link: '' }, env)
+        writeOutputs({ decision: 'none', changed: false, link: '' }, env)
       }
       return 0
     }
@@ -196,8 +196,8 @@ export async function main(env = process.env, deps = {}) {
       )
       const warn = deps.warning || ((m) => log(`::warning::${escape(m)}`))
       printCheck(out, log, warn)
-      // a refusal fails the step and sets no decision (action.yml)
-      writeOutputs({ ...(out.refusals.length ? {} : { decision: 'passed' }), name: out.name, warnings: out.warnings.length }, env)
+      // a refusal fails the step, with the decision refuse (action.yml)
+      writeOutputs({ decision: out.refusals.length ? 'refuse' : 'pass', changed: false, name: out.name }, env)
       writeSummary(command, out, env, catalog, false)
       return out.refusals.length ? 1 : 0
     }

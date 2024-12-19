@@ -56,14 +56,20 @@ inputs:
   tag:
     description: >-
       publish and link: the released tag, vX.Y.Z; checked out by the job.
-      publish with it empty publishes the latest stable vX.Y.Z release of
-      the repository again (a run by hand); link needs it.
+      Empty: the latest stable vX.Y.Z release of the repository (not a draft,
+      not a prerelease), found through the API; a run by hand publishes it
+      again. A draft or prerelease release, or a tag with a prerelease
+      suffix: publish skips, link gives no link.
     required: false
   links:
     description: >-
       publish: the output links of the job links of cd.hub.yml,
       { "<channel>": <link> }; the record keeps the neighbours the tap's
-      catalog shows as neighbors. Empty: no neighbors, a warning.
+      catalog shows (install, skills, vanity, changelog) as neighbors, each
+      cut to its declared fields. Empty, not JSON or not an object: no
+      neighbors, a warning. A link without a good url, a bad command of a
+      known id or a bad fact goes with a warning; another channel, an
+      unknown field or a command of an unknown id goes silently.
     required: false
   link-file:
     description: >-
@@ -97,22 +103,21 @@ outputs:
   decision:
     description: >-
       publish: publish (wrote the package, its record and the file of its
-      version), unchanged (the tap holds them already), history (a tag older
-      than the tap's: only the file of its version) or skip (a prerelease
-      tag: nothing to do). check: passed. link: link or none. A refusal fails
-      the step.
+      version, or the record changed on a publish again), unchanged (a
+      publish again with nothing changed: no commit), history (a tag older
+      than the tap's: only the file of its version) or skip (the tap does
+      not publish this tag: a prerelease, a draft or prerelease release).
+      check: pass or refuse (a refusal fails the step). link: link or none.
   changed:
-    description: Whether this run wrote a commit to the tap.
+    description: Whether this run wrote a commit to the tap; false for check and link.
   catalog-commit:
-    description: publish, the tap's commit that holds the package and its record, or the file of the version; main when nothing changed; empty in a dry run that would write or on a skip.
+    description: publish, the tap's commit this run wrote, with the package and its record, or the file of the version; empty when nothing was committed (unchanged, skip, a dry run).
   catalog-tag:
     description: publish only, the tap's tag of the release, <name>--vX.Y.Z; empty on history and skip.
   name:
     description: publish and check, the package's name in the tap.
   version:
     description: publish, the release tag, vX.Y.Z.
-  warnings:
-    description: The number of warnings the run printed.
   link:
     description: link, the link as one line of JSON; empty when there is none.
 

@@ -4,10 +4,9 @@
 //
 //   node <package>/scripts/catalog-check.mjs [<tap root>]
 //
-// - schema 2 (and any record but schema 1): cue vet -c -d '#Record' with the
-//   package's schema/brew.cue; a schema newer than 2 passes (#Newer);
-// - schema 1: hub-kit's own checkRecord, the exact rule of the released form
-//   (the CUE #V1 is only its superset);
+// - every record: cue vet -c -d '#Record' with the package's
+//   schema/brew.cue (schema 2, the schema 1 of brew-action v0.1.0 as #V1);
+//   a schema newer than 2 passes (#Newer);
 // - every record: catalog/<name>/ holds index.json and exactly the files the
 //   record names, and its name is the directory's.
 //

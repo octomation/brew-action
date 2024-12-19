@@ -4,9 +4,10 @@
 // (scripts/cli.mjs) on the local clients of offline.mjs, and compares them
 // with the catalog's stubs by value:
 //
-//   as-is   describe over the tap as it is: its Formula/*.rb and Casks/*.rb
-//           and the one record of brew-action v0.1.0 (catalog/harness,
-//           schema 1, with og.png); sources from the snapshots as they are;
+//   as-is   describe over the fixture tap (tests/fixtures/homebrew-tap): its
+//           Formula/*.rb and Casks/*.rb and a record of brew-action v0.1.0
+//           that describe replaces (catalog/harness, schema 1, with og.png);
+//           sources from the snapshots as they are;
 //   target  the as-is result, then publish of every package whose record in
 //           the stub target is published (the inputs: its package file,
 //           service-open when the stub names one), then describe of the tap

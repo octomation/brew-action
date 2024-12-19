@@ -3,7 +3,7 @@
 // tag; with --release, a Formula or a Cask against its published release.
 // For maintainers. See scripts/cli.mjs.
 //
-//   npx --yes github:octomation/brew-action#v0.2.0 check --name <name>
+//   npx --yes github:octomation/brew-action#vX.Y.Z check --name <name>
 
 import { cli } from '../scripts/cli.mjs'
 

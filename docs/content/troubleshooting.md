@@ -78,7 +78,7 @@ a rate limit passes with time.
 
 | Message | Fix |
 |:--|:--|
-| `owner/tool v1.2.3: GitHub marks the release as a prerelease; the tap takes stable releases only` | the tag is stable, the release is marked as a prerelease: unmark it, or publish the next stable release |
+| `::notice::the release v1.2.3 is marked a prerelease: the tap publishes stable releases only; nothing to do` | a green `skip`: the tag is stable, the release is marked a prerelease (or a draft); unmark it and run `Hubs` by hand, or publish the next stable release |
 | `owner/tool has no stable vX.Y.Z release to publish again` | a run by hand with an empty `tag`, in a repository without a published stable release |
 | `no Formula of v1.2.3: the artifact of the release run is not here and octolab/homebrew-tap has no Formula/tool.rb; publish from the release run` | a run by hand publishes again only a version the tap holds; rerun the release run's `hub` job while its artifact lives |
 | `octolab/homebrew-tap holds Formula/tool.rb of v1.2.3 with other content: the artifact of a version never changes; a maintainer has to look at it` | the artifact of another GoReleaser run of the tag, or a Formula edited in the tap: a version is published once |
@@ -86,7 +86,6 @@ a rate limit passes with time.
 | `octolab/homebrew-tap: history/tool/v1.2.3.json names …, but v1.2.3 points at …; a version never changes its commit` | the tag was moved after its publication: a maintainer has to look at it |
 | `octolab/homebrew-tap: history/tool/v1.2.3.json is of repository 123456789, not 987654321; …` | the file belongs to another repository |
 | `owner/tool: no published release v1.2.3; run the brew job after the release is published` | `needs: [ release ]`; a draft release counts as none |
-| `owner/tool v1.2.3: GitHub marks the release as a prerelease; the tap takes stable releases only` | the release is marked as a prerelease on GitHub |
 | `owner/tool: no tag v1.2.3, or it names no commit` | the release has no tag of that name, or the tag points at no commit; the action reads the tag itself, never a branch of the same name |
 | `owner/tool v1.2.3 points at <sha>, but the workflow runs on <sha>` | the brew job runs on the tag, but the tag was moved since: publish the release the tag names now, or run the job from a branch |
 | `owner/tool v1.2.3: checksums.txt could not be downloaded` | `github-token` can't read the release's assets |
@@ -246,15 +245,17 @@ error:
 
 | Warning | |
 |:--|:--|
-| `links: the input is not JSON; the record has no neighbors`, `… not a JSON object …` | pass `${{ needs.links.outputs.links }}` |
-| `links.install: no https url; the link is left out` | the neighbour's `link` step gave a link without its card |
-| `links.skills.skills: not a valid skills; left out`, `links.install.install: 1 command(s) not { id, command }; left out` | a bad fact of a neighbour: the rest of its link stays |
+| `links: none given; the record has no neighbors`, `links: the input is not JSON; …`, `… not a JSON object …` | pass `${{ needs.links.outputs.links }}` |
+| `links.install: no https url of one line and at most 2048 characters; the link is left out` | the neighbour's `link` step gave a link without its card |
+| `links.skills.skills: not a valid skills; left out`, `links.install.install: the curl command is not one line of at most 512 characters; left out` | a bad fact or command of a neighbour: the rest of its link stays |
 
 `link` gives no link, exits 0 and logs `no link:` with the reason:
 
 | Reason | |
 |:--|:--|
 | `v1.2.3-rc.1 is a prerelease: the tap publishes stable releases only` | as intended |
+| `the release v1.2.3 is marked a draft: the tap publishes stable releases only` | as intended; also `a prerelease` |
+| `owner/tool has no stable vX.Y.Z release` | an empty `tag` in a repository without a published stable release |
 | `owner/tool is not public: its links stay out of the neighbours' records` | as intended |
 | `octolab/other-tap has no catalog site this action knows: the card address is unknown` | the tap has no catalog whose addresses the action knows |
 | `owner/tool is not readable with the github-token` | the token |
@@ -338,7 +339,6 @@ A rerun with an older pin of the action keeps what a newer one wrote.
 | `check does not take the input(s): dry-run` | each command takes its own inputs: see [the reference](/reference/#inputs) |
 | `the action needs the input catalog-repository` | name the tap: `catalog-repository` has no default |
 | `publish needs the input token` | pass the token of the tap |
-| `link needs the input tag` | pass `tag: ${{ needs.tag.outputs.tag }}` |
 | `one of the inputs formula or cask is required, e.g. formula: dist/homebrew/Formula/<name>.rb` | pass the file |
 | `formula and cask exclude each other` | pass one |
 | `formula dist/homebrew/Formula/tool.rb: no such file; download the artifact of the release job first` | the download step, or the path |

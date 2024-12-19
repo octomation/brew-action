@@ -40,8 +40,8 @@ package.
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, relative to the workspace, e.g. `dist/homebrew/Formula/<name>.rb`. `publish` reads it when the artifact is there, else takes the tap's file of the version; `link` reads only its path, for the kind and the name; `check` compares the declared kind with it, else with the tap's file of the name |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
 | `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the key in `PUB_BREW`, the tag `<name>--vX.Y.Z`; one kebab-case word of at most 100 characters |
-| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`, of the workflow's repository. `publish` with it empty takes the latest stable `vX.Y.Z` release (a run by hand); `link` needs it. Replaces `source-tag` of v0.1.0 |
-| `links` | `publish` | | the output `links` of the job `links` of `cd.hub.yml`, `{ "<channel>": <link> }`; the record keeps the declared neighbours as `neighbors`. Empty or not JSON: no `neighbors`, a warning |
+| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`, of the workflow's repository. Empty: the latest stable `vX.Y.Z` release, neither a draft nor a prerelease (a run by hand). Replaces `source-tag` of v0.1.0 |
+| `links` | `publish` | | the output `links` of the job `links` of `cd.hub.yml`, `{ "<channel>": <link> }`; the record keeps the declared neighbours as `neighbors`, by the rules of [the record](/record/). Empty, not JSON or not an object: no `neighbors`, a warning |
 | `link-file` | `link` | | the file to write the link to, e.g. `.hub-links/brew.json`; no file when there is no link |
 | `service-url` | `publish`, `check`, `link` | | the address of the local service, `http://<name>.localhost:<port>/`, when the `caveats` of the Formula do not name it; it overrides the one in `caveats`. A Formula with a `service do` block only |
 | `service-open` | `publish`, `check` | | the command that opens the service when its plain address shows nothing, e.g. `maintainer service open`; a Formula with a `service do` block only |
@@ -61,13 +61,12 @@ the picture or the release note. They come from the repository; see
 
 | Output | Commands | |
 |:-------|:---------|:--|
-| `decision` | `publish`, `check` | `publish`: `publish` (the run wrote, or in a dry run would write), `history` (a tag older than the tap's package: the file of its version only), `unchanged` (the tap holds the files already) or `skip` (a prerelease tag: nothing to do). `check`: `passed`. A refusal fails the step and sets no decision |
-| `changed` | `publish` | `true` when this run wrote a commit to the tap |
-| `catalog-commit` | `publish` | the tap's commit that holds the change: the new one, or the head of `main` when nothing changed; empty in a dry run that would write |
+| `decision` | all | `publish`: `publish` (the run wrote, or in a dry run would write), `history` (a tag older than the tap's package: the file of its version only), `unchanged` (a publish again with nothing changed: no commit) or `skip` (a prerelease tag, or a release marked a draft or a prerelease: nothing to do). `check`: `pass` or `refuse` (a refusal fails the step). `link`: `link` or `none` |
+| `changed` | all | `true` when this run wrote a commit to the tap; `false` for `check` and `link` |
+| `catalog-commit` | `publish` | the tap's commit this run wrote; empty when it wrote none (`unchanged`, `skip`, a dry run) |
 | `catalog-tag` | `publish` | the tap's tag of the release, `<name>--vX.Y.Z`; empty for `skip` and `history` |
 | `name` | `publish`, `check` | the package's name in the tap |
 | `version` | `publish` | the release tag, `vX.Y.Z` |
-| `warnings` | `publish`, `check` | how many warnings the run printed |
 | `link` | `link` | the link as one line of JSON; empty when there is none |
 
 ## The decisions
@@ -75,6 +74,7 @@ the picture or the release note. They come from the repository; see
 | State of the tap | `publish` decides |
 |:--|:--|
 | a prerelease tag | `skip`, before anything is read |
+| a release marked a draft or a prerelease | `skip`, after the gate, nothing written |
 | no package of the name, an older release, a derived record, or the same package with another record | `publish` |
 | a package of a newer release than the tag | `history`: the file of the tag's version only |
 | the same files, or the published record of this release by a newer brew-action | `unchanged` |
@@ -180,8 +180,9 @@ is `brew install octolab/tap/<name>`, with `--cask` for a Cask. `name`,
 `service` and `service_url` come from `.goreleaser.yml` at the tag (the
 `brews` or `homebrew_casks` entry of the name) and the input
 `service-url`; a fact that can't be read is left out. There is no link
-for a prerelease tag, a private repository, or a tap without a known
-catalog site: the output is empty and no file is written.
+for a prerelease tag, a release marked a draft or a prerelease, a private
+repository, or a tap without a known catalog site: `decision` is `none`,
+the output is empty and no file is written.
 
 ## The tag
 
@@ -220,7 +221,8 @@ the commit SHA of a released tag, with the version in a comment:
 
 The skill pins brew-action itself the same way: it resolves the tag of
 its version (an annotated tag peeled to its commit) when it connects a
-project, and pins the tag, with a note, when there is no network or no
-such tag yet; a later run replaces it by the SHA. The snippets here show
+project, and pins the tag, marked `# pin: sha after release` on the same
+line and with a note, when there is no network or no such tag yet; a
+later run with the network replaces it by the SHA. The snippets here show
 the version. Dependabot updates the pins of `uses:`, with the comment; it
 does not update the tag of `npx github:octomation/brew-action#v0.2.1`.

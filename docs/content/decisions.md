@@ -110,7 +110,9 @@ trade-offs that follow, as every OctoLab hub states them:
 1. The catalog does not follow the repositories to bring its records up
    to date: a new description, topics, site, the archived flag, a rename,
    a release note edited after the publication do not reach it by
-   themselves. The way to bring them is in the contract: publish again.
+   themselves. The way to bring them is in the contract: publish again,
+   the `Hubs` workflow by hand, an empty tag for the latest stable
+   release.
 2. What a record says about its neighbours is what the publisher passed
    when it published. It may disagree with the neighbouring catalog (a
    publication passed in one channel and failed in another; a neighbour
@@ -122,8 +124,8 @@ trade-offs that follow, as every OctoLab hub states them:
    `disable!`, and Homebrew refuses to install it.
 5. The App token of the publication step is minted without `permission-*`
    inputs and gets every permission of the App's installation: reading
-   `PUB_BREW` needs it. The owner accepts the risk: all of it is within
-   the owner's reach.
+   the admission variable `PUB_BREW` needs it. The owner accepts the
+   risk: every publisher is in the owner's own organizations.
 
 ## One record per package, and a file per version
 
@@ -221,7 +223,8 @@ tag, with the version in a comment for people and for Dependabot, which
 updates both. The skill pins brew-action by the commit of the tag of its
 own version, resolved when it connects a project (an annotated tag is
 peeled: the tag object is no pin); without the network, or before the tag
-exists, it pins the tag and says so, and a later run pins the SHA. No
+exists, it pins the tag marked `# pin: sha after release` on the same
+line and says so, and a later run with the network pins the SHA. No
 patch release is cut for a pin. Dependabot does not update the `npx
 github:octomation/brew-action#…` of the maintainer's command line.
 

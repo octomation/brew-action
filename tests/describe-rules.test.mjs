@@ -75,7 +75,7 @@ test('a derived record is written anew, with the neighbours of the link files', 
   assert.equal('neighbors' in fresh.record, false)
   const links = {
     // by repository_id
-    changelog: { [ID]: { url: 'https://changelog.octolab.org/maintainer/', slogan: 'Keeps checkouts.' } },
+    changelog: { [ID]: { url: 'https://changelog.octolab.org/maintainer/', slogan: 'Keeps checkouts' } },
     // by repository, without ASCII case
     skills: { 1: { repository: 'Octomation/Maintainer', url: 'https://skills.octolab.org/maintainer/', skills: ['maintainer', 'review'] } },
     // another repository's link stays out
@@ -85,7 +85,7 @@ test('a derived record is written anew, with the neighbours of the link files', 
   assert.equal(d.action, 'replaced-by-derived')
   assert.deepEqual(d.record.neighbors, {
     skills: { url: 'https://skills.octolab.org/maintainer/', skills: ['maintainer', 'review'] },
-    changelog: { url: 'https://changelog.octolab.org/maintainer/', slogan: 'Keeps checkouts.' },
+    changelog: { url: 'https://changelog.octolab.org/maintainer/', slogan: 'Keeps checkouts' },
   })
   // a bad fact is a warning, the link stays with its url
   const bad = neighborsFor({ changelog: { [ID]: { url: 'https://c.example/', slogan: 'x'.repeat(49) } } }, { id: ID, full_name: 'octomation/maintainer' })

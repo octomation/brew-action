@@ -2,10 +2,9 @@
 // scripts/catalog-check.mjs runs on a tap's root, and what describe runs on
 // the working copy its commit would leave, before it writes.
 //
-// - schema 2 (and any record but schema 1): cue vet -c -d '#Record' with the
-//   package's schema/brew.cue; a schema newer than 2 passes (#Newer);
-// - schema 1: hub-kit's own checkRecord, the exact rule of the released form
-//   (the CUE #V1 is only its superset);
+// - every record: cue vet -c -d '#Record' with the package's
+//   schema/brew.cue (schema 2, the schema 1 of brew-action v0.1.0 as #V1);
+//   a schema newer than 2 passes (#Newer);
 // - every record: catalog/<name>/ holds index.json and exactly the files the
 //   record names, and its name is the directory's;
 // - history/<name>/<tag>.json: #Version, the repository of the record,
@@ -15,15 +14,14 @@
 //   record are warnings; a revoked package (CONTRACT.md 13) keeps neither a
 //   record nor a history.
 
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { CueError } from './cue.mjs'
 import { HISTORY, notesOf } from './history.mjs'
-import { checkRecord } from './hub-kit.mjs'
 import { isRevoked } from './link.mjs'
 import { KINDS, packageVersion } from './package.mjs'
-import { SCHEMA } from './schema.mjs'
+import { vetFiles } from './schema.mjs'
 
 // checkCatalog checks catalog/ under root: { count, problems }. cue is a
 // function that returns the cue binary to run, called only when a record
@@ -56,8 +54,7 @@ export async function checkCatalog(root, { cue }) {
     if (record?.schema === 2) records.set(name, record)
     if (Number.isInteger(record?.schema) && record.schema > 2) newerNames.add(name)
     const v1 = record?.schema === 1
-    if (v1) problems.push(...checkRecord(record, { hub: 'tap', path: rel }))
-    else forCue.push(file)
+    forCue.push(file)
 
     // a record of a schema newer than 2 is passed as it is (#Newer): its
     // shape, its name included, is not this package's to know
@@ -143,36 +140,23 @@ export async function checkCatalog(root, { cue }) {
     }
   }
 
-  if (forVersion.length) {
+  // cue: the files of versions against #Version, the records against
+  // #Record, one run each
+  for (const [files, definition] of [[forVersion, '#Version'], [forCue, '#Record']]) {
+    if (!files.length) continue
     let bin = null
     try {
       bin = await cue()
     } catch (err) {
       problems.push(`cue: ${err.message}`)
     }
-    if (bin) {
-      try {
-        execFileSync(bin, ['vet', '-c', '-d', '#Version', SCHEMA, ...forVersion], { stdio: ['ignore', 'pipe', 'pipe'] })
-      } catch (err) {
-        problems.push(String(err.stderr || err.stdout || err.message).trim())
-      }
-    }
-  }
-
-  if (forCue.length) {
-    let bin = null
+    if (!bin) continue
     try {
-      bin = await cue()
+      const lines = vetFiles(bin, files, definition)
+      if (lines.length) problems.push(lines.join('\n'))
     } catch (err) {
+      if (!(err instanceof CueError)) throw err
       problems.push(`cue: ${err.message}`)
-    }
-    if (bin) {
-      try {
-        execFileSync(bin, ['vet', '-c', '-d', '#Record', SCHEMA, ...forCue], { stdio: ['ignore', 'pipe', 'pipe'] })
-      } catch (err) {
-        if (err.code === 'ENOENT') problems.push(`${bin} is not on PATH`)
-        else problems.push(String(err.stderr || err.stdout || err.message).trim())
-      }
     }
   }
   return { count, problems, warnings }

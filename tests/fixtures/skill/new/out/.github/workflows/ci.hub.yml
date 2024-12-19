@@ -18,7 +18,7 @@ jobs:
       # hub:check:brew v1
       - name: Check brew
         if: ${{ !cancelled() }}
-        uses: octomation/brew-action@v0.2.1
+        uses: octomation/brew-action@v0.2.1 # pin: sha after release
         with:
           command: check
           catalog-repository: octolab/homebrew-tap

@@ -366,15 +366,15 @@ _core: {
 }
 
 // The text of hub-kit: not empty and without the white space JavaScript's
-// trim() removes at its ends. hub-kit counts lengths in UTF-16 units, CUE in
-// code points: a text of astral characters near a limit is a case the two
-// may judge apart, and the exact check is hub-kit's (see _v1url).
+// trim() removes at its ends. hub-kit counted lengths in UTF-16 units, CUE
+// in code points: a text of astral characters near a limit is a case the two
+// may judge apart.
 _v1text: string & =~"^[^\\s\\x{0B}\\p{Zs}\\x{FEFF}\\x{2028}\\x{2029}]" & =~"[^\\s\\x{0B}\\p{Zs}\\x{FEFF}\\x{2028}\\x{2029}]$"
 
 // hub-kit's https URL is what new URL() parses with the https scheme and a
 // host, after trim(). WHATWG URL parsing is not a regular expression, and it
 // takes more than it seems ("ht\ttps://…" and a leading control character
 // among them), so the schema checks the text only. It never refuses a record
-// hub-kit took; the exact check of schema 1 is hub-kit's own
-// checkRecord, which the file check of the tap runs (CONTRACT.md 7).
+// hub-kit took. The tap holds no record of schema 1 any more: this form is
+// kept for a tap that still does, until describe replaces the record.
 _v1url: _v1text

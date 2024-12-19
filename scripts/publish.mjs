@@ -19,7 +19,7 @@ import {
 } from './package.mjs'
 import { canonical, MEDIA, parseRecord, PUBLISHER, recordDir, recordOf, recordPath, releaseTag, sameRecord, trailers } from './record.mjs'
 import { requireCue, vet } from './schema.mjs'
-import { checksumsOf, coreAt, latestStable, releaseOf, tagCommit } from './source.mjs'
+import { checksumsOf, coreAt, latestStable, releaseMark, releaseOf, tagCommit } from './source.mjs'
 import { ATTEMPTS, backoff, commitOn, createTag, diff, existingTag, headOf, tagHeld, tapFile, tapList } from './tap.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -114,6 +114,14 @@ export async function publish(opts, deps = {}) {
   const gate = await admitted({ rest: cat.rest, catalog, name, repository: caller, repositoryId: repo.id })
   if (gate.status !== 'admitted') refuse(gate.reason)
   log(`${catalog} admits ${name} from ${caller}`)
+
+  // a GitHub release marked a draft or a prerelease is no stable release
+  // either: the same skip, with nothing written
+  const mark = await releaseMark(src.rest, caller, tag)
+  if (mark) {
+    notice(`the release ${tag} is marked a ${mark}: the tap publishes stable releases only; nothing to do`)
+    return done('skip', { 'catalog-tag': '' })
+  }
 
   // the artifact: the release, its commit and its sums, and the package file
   const release = await sourceRelease(src, caller, tag, opts.sourceSha)
@@ -255,7 +263,7 @@ export async function publish(opts, deps = {}) {
     ) {
       notice(`${recordPath(name)} of ${tag} was written by ${recorded.publisher}, newer than ${opts.publisher}; nothing to do`)
       const sha = tagged ? keepTag() : opts.dryRun ? '' : await tagHeld(cat.rest, catalog, ctag, [recordPath(name), path], head, who, { log, warn })
-      return done('unchanged', { 'catalog-commit': head, 'tagged-commit': sha })
+      return done('unchanged', { 'tagged-commit': sha })
     }
 
     const additions = []
@@ -279,10 +287,10 @@ export async function publish(opts, deps = {}) {
 
     if (!additions.length && !deletions.length) {
       log(`${catalog} already holds this ${label} and its record`)
-      if (tagged) return done('unchanged', { 'catalog-commit': head, 'tagged-commit': keepTag() })
-      if (opts.dryRun) return done('unchanged', { 'catalog-commit': head })
+      if (tagged) return done('unchanged', { 'tagged-commit': keepTag() })
+      if (opts.dryRun) return done('unchanged')
       const sha = await tagHeld(cat.rest, catalog, ctag, [recordPath(name), path], head, who, { log, warn })
-      return done('unchanged', { 'catalog-commit': head, 'tagged-commit': sha })
+      return done('unchanged', { 'tagged-commit': sha })
     }
     if (opts.dryRun) {
       log(`would commit ${additions.length + deletions.length} change(s)${tagged ? `; ${ctag} stays at ${tagged}` : ` and tag ${ctag}`}`)
@@ -365,7 +373,7 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
     if (invalid.length) refuse(`the file of version ${tag} of ${name} does not pass schema/brew.cue:\n${invalid.join('\n')}`)
     if (before && sameRecord(before, version)) {
       log(`${catalog} already holds ${hpath}`)
-      return done('unchanged', { 'catalog-commit': head, 'catalog-tag': '' })
+      return done('unchanged', { 'catalog-tag': '' })
     }
     log(`${hpath}:\n${diff(before ? canonical(before) : '', bytes.toString('utf8'))}`)
     if (opts.dryRun) return done('history', { 'catalog-tag': '' })

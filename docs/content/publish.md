@@ -36,9 +36,10 @@ package's name in the tap, its record and the gate. `service-url` is
 `http://<name>.localhost:<port>/`, and `service-open` one line of text. A
 usage error exits 2, before anything is read.
 
-A prerelease tag, `vX.Y.Z-…`, is a `skip` here, before anything is read:
-the tap takes stable releases only, so the run writes nothing, says so in
-a notice and stays green. `service-url` and `service-open` for a package
+A prerelease tag, `vX.Y.Z-…`, is a `skip` here, before anything is read;
+a tag whose GitHub release is marked a draft or a prerelease is a `skip`
+too, right after the gate: the tap takes stable releases only, so the run
+writes nothing, says so in a notice and stays green. `service-url` and `service-open` for a package
 without a `service do` block are refused: a Cask runs no service.
 
 ## The gate
@@ -78,8 +79,8 @@ can mint a token for the tap writes past it.
 ## 2. The release
 
 With `github-token`, the action reads the release of `tag` in the
-workflow's repository: it must be published, not a draft and not marked
-as a prerelease on GitHub. It reads the commit the tag names through the
+workflow's repository: it must be published. A release marked a draft or
+a prerelease on GitHub is a `skip`, with nothing written. It reads the commit the tag names through the
 tag's own ref, an annotated tag dereferenced and never a branch of the same
 name, for the record and the commit's `Source:` trailer; when the job runs
 on the tag, that commit must be the one it runs on. Then the release's checksums
@@ -148,6 +149,7 @@ kind's path of the same name, the record and the files beside it.
 | State of the tap | Decision |
 |:--|:--|
 | a prerelease tag | `skip`: decided before the gate, nothing read |
+| a release marked a draft or a prerelease | `skip`: decided after the gate, nothing written |
 | no `Formula/<name>.rb` | `publish`: the package and its record |
 | the package of an older release | `publish` |
 | a derived record, or a record of brew-action v0.1.0 | `publish`: the published record; whatever else is in `catalog/<name>/` goes, `og.png` included |

@@ -201,8 +201,13 @@ shows, with the fields it takes from each:
 the note of this release); `install` is a list of `{ id, command }`, the
 first the main one. The tap's own link and undeclared hubs are left out.
 An unknown field goes silently, a bad fact goes with a warning, a link
-without an https `url` goes whole with a warning; empty or broken
-`links`, no `neighbors` and a warning. What a record says about its
+without an https `url` of one line and at most 2048 characters goes whole
+with a warning. An element of `install` without a string `id` goes with
+a warning; a command of an `id` outside the open list (`brew`,
+`curl`, `go-install`, `go-get`, `claude`, `codex`, `skills`, `binary`)
+goes silently, a command of a known `id` that is not one line of at most
+512 characters goes with a warning. Empty, not JSON or not an object:
+no `neighbors` and a warning. What a record says about its
 neighbours is what the publisher passed when it published, and the next
 publication brings it up to date.
 
@@ -253,8 +258,9 @@ current one.
 ## A revoked package
 
 The owner revokes a package with the skill's
-`scripts/revoke.mjs --reason "…" <name>`, under the owner's own `gh`
-login: the name leaves `PUB_BREW`, and one checked commit removes
+`scripts/revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run]
+[--no-push]`, under the owner's own `gh` login (`--dry-run` prints the plan
+and writes nothing): the name leaves `PUB_BREW`, and one checked commit removes
 `catalog/<name>/` and `history/<name>/` and keeps the package file with
 the sign of a revocation, right under its class or cask line:
 

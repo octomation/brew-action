@@ -108,12 +108,15 @@ organization's Releaser App (`OCTOLAB_RELEASER_CLIENT_ID`,
 `OCTOLAB_RELEASER_KEY`) and publishes, with the links as `links`. Each hub's
 skill owns its areas between the `# hub:` markers. A project without a
 release workflow gets the minimal
-[`cd.yml`](skills/brew-action/workflows/cd.yml). The CI runs `check` on every pull
+[`cd.yml`](skills/brew-action/workflows/cd.yml): a job `release` that
+creates the GitHub release of the tag when there is none, then the job
+`hub`. The CI runs `check` on every pull
 request and push to `main`: the job `hub-check`, or
 [`ci.hub.yml`](skills/brew-action/workflows/ci.hub.yml).
 
 A failed publication is a job to rerun alone: GoReleaser does not run
-again. A prerelease tag is a green `skip`. **Actions → Hubs → Run
+again. A prerelease tag, or a release marked a draft or a prerelease, is
+a green `skip`. **Actions → Hubs → Run
 workflow** publishes a tag again without a release: the run has no
 artifact, and `publish` takes the package file of that version from the
 tap; the record is rewritten, the tap's tag stays. A Formula from another
@@ -128,8 +131,8 @@ checksums.
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, e.g. `dist/homebrew/Formula/<name>.rb` |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
 | `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the key in `PUB_BREW` |
-| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`; empty for `publish`: the latest stable release. It was `source-tag` |
-| `links` | `publish` | | the output `links` of the job `links`; kept as `neighbors` |
+| `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`; empty: the latest stable release. It was `source-tag` |
+| `links` | `publish` | | the output `links` of the job `links`; the declared neighbours kept as `neighbors`; empty or not JSON: none, a warning |
 | `link-file` | `link` | | the file to write the link to |
 | `service-url` | `publish`, `check`, `link` | | the service's address when `caveats` do not name it; it overrides the one in `caveats` |
 | `service-open` | `publish`, `check` | | the command that opens the service when its address alone shows nothing |
@@ -138,13 +141,12 @@ checksums.
 
 | Output | |
 |:-------|:--|
-| `decision` | `publish`: `publish`, `history`, `unchanged` or `skip`; `check`: `passed`; a refusal fails the step |
-| `changed` | whether this run wrote a commit to the tap |
-| `catalog-commit` | the tap's commit that holds the package; `main` when nothing changed; empty in a dry run that would write |
+| `decision` | `publish`: `publish`, `history`, `unchanged` or `skip`; `check`: `pass` or `refuse` (a refusal fails the step); `link`: `link` or `none` |
+| `changed` | whether this run wrote a commit to the tap; `false` for `check` and `link` |
+| `catalog-commit` | the tap's commit this run wrote; empty when it wrote none |
 | `catalog-tag` | `publish`: the tap's tag of the release, `<name>--vX.Y.Z` |
 | `name` | the package's name in the tap |
 | `version` | `publish`: the release tag, `vX.Y.Z` |
-| `warnings` | the number of warnings the run printed |
 | `link` | `link`: the link as one line of JSON, empty when there is none |
 
 Every `uses:` is pinned by the commit SHA of a released tag,
@@ -184,7 +186,7 @@ moves, and when it names anything else the job fails before it writes.
 
 | State of the tap | Result |
 |:--|:--|
-| a prerelease tag | `skip`: nothing read, nothing written |
+| a prerelease tag, or a release marked a draft or a prerelease | `skip`: nothing written |
 | no `Formula/<name>.rb` | `publish`: the package and its record |
 | the package of an older release, or a derived record | `publish` |
 | the same package; the record differs or is missing | `publish`: only what differs |
@@ -207,8 +209,9 @@ else the tap's file of the name.
 
 **`link`** prints `{ url, install, name, service, service_url }`: the card
 by the tap's rule of addresses, the `brew install` command, and the facts
-of the service from `.goreleaser.yml` at the tag. A prerelease, a private
-repository or a tap without a known catalog give no link, and no failure.
+of the service from `.goreleaser.yml` at the tag. A prerelease, a release
+marked a draft or a prerelease, a private repository or a tap without a
+known catalog give no link (`decision: none`), and no failure.
 
 The catalog does not follow the repositories: a new description or topics
 reach the tap when the project publishes again. What the record says about
@@ -246,9 +249,10 @@ contents). The gate states intent and stops mistakes; it is not an access
 boundary: anyone who can mint a token for the tap writes past it.
 
 To revoke a package, the owner asks the agent to run the skill's
-`scripts/revoke.mjs --reason "<why>" <name>` under the owner's `gh` login:
-the name leaves `PUB_BREW`, and one checked commit removes `catalog/<name>/`
-and `history/<name>/` and keeps the package file with
+`scripts/revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run]
+[--no-push]` under the owner's `gh` login (`--dry-run` prints the plan and
+writes nothing): the name leaves `PUB_BREW`, and one checked commit removes
+`catalog/<name>/` and `history/<name>/` and keeps the package file with
 `disable! date: "…", because: "revoked: <why>"`.
 
 ## 🧾 The record
@@ -373,7 +377,7 @@ npx --yes github:octomation/brew-action#v0.2.1 check [--name NAME] [--formula FI
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
 npx --yes github:octomation/brew-action#v0.2.1 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
-npx --yes github:octomation/brew-action#v0.2.1 link (--formula FILE | --cask FILE) --tag TAG [--name NAME] [--dir DIR]
+npx --yes github:octomation/brew-action#v0.2.1 link (--formula FILE | --cask FILE) [--tag TAG] [--name NAME] [--dir DIR]
 npx --yes github:octomation/brew-action#v0.2.1 link --hub DIR
 ```
 

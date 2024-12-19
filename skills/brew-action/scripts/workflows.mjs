@@ -42,10 +42,12 @@ export const REPOSITORY = 'octomation/brew-action'
 // of SKILL.md), so a skill of vX.Y.Z pins vX.Y.Z
 export const VERSION = /^\s+version:\s*"?([0-9][^"\s]*)"?\s*$/m.exec(readFileSync(join(HERE, '../SKILL.md'), 'utf8'))[1]
 export const TAG = `v${VERSION}`
-// the pin by the tag: what the areas carry until the tag's commit is known
-export const PIN = `${REPOSITORY}@${TAG}`
+// the pin by the tag: what the areas carry until the tag's commit is known,
+// marked on the same line so that the next run with the network pins it
+export const PIN_MARK = '# pin: sha after release'
+export const PIN = `${REPOSITORY}@${TAG} ${PIN_MARK}`
 // pinOf is the pin of an area: the commit of the tag, the tag in a comment,
-// else the tag itself
+// else the tag itself with the mark
 export const pinOf = (sha) => (sha ? `${REPOSITORY}@${sha} # ${TAG}` : PIN)
 
 // resolveTag gives the commit the tag names, or null without the network
@@ -390,7 +392,7 @@ export function connect(dir, given = {}) {
   else {
     const sha = given.sha !== undefined ? given.sha : resolveTag()
     p.uses = pinOf(sha)
-    if (!sha) notes.push(`${REPOSITORY} ${TAG}: the commit of the tag is not known (no network, or no such tag yet): the areas pin the tag; run again to pin its sha`)
+    if (!sha) notes.push(`${REPOSITORY} ${TAG}: the commit of the tag is not known (no network, or no such tag yet): the areas pin the tag, marked ${PIN_MARK}; run again with the network to pin its sha`)
   }
   const a = areas(p)
 

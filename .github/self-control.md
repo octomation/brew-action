@@ -7,15 +7,6 @@ is proven or moved into an issue.
 
 ## Watch
 
-### The rollout of v0.2.0
-
-- [ ] **After the tag v0.2.0**: octolab/homebrew-tap builds its site from
-  the records of v0.2 and `PUB_BREW` is shared with homebrew-tap alone.
-  Proven when the first project on v0.2 publishes without a refusal. The
-  old `PUB_<NAME>` variables are read by no hub any more, only by v0.1.0
-  in the release of a project that still pins it: remove each once its
-  project publishes with v0.2.
-
 ### Dependencies of the site
 
 - [ ] **On the first Nextra release after 4.6.1** (shuding/nextra#4990): move

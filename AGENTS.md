@@ -40,7 +40,6 @@ scripts/log.mjs           the log and the words of every diagnostic
 scripts/cue.mjs           cue v0.18.0, from PATH or downloaded and checked by sha256; the same file in every hub action
 scripts/schema.mjs        schema/brew.cue: the vet of a record, and cue as the commands take it
 scripts/github.mjs        REST, GraphQL and release assets on fetch
-scripts/hub-kit.mjs       hub-kit, vendored byte for byte: the exact check of a record of schema 1
 scripts/dev/              dry-run.mjs and core-out.mjs: the records and cores of the end-to-end check
 schema/brew.cue           the contract: the record of a package in a tap, schema 2 and schema 1, #Version
 CONTRACT.md               the contract in prose: every field, its source, the commands, the gate, the check
@@ -63,7 +62,7 @@ docs/                     the site at brew-action.octolab.org: Nextra, see docs/
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
 docs/public/thumb.png     the picture of the project, rendered from docs/scripts/thumb.html
 .github/scripts/pages.mjs  the Pages guardrails of cd.docs and doctor
-.github/settings.json     the Pages domain, with HTTPS enforced
+.github/settings.json     the Pages domain, with HTTPS enforced; SHA pins required for Actions
 ```
 
 No npm dependencies and no build: the runner runs the sources on its own
@@ -139,12 +138,12 @@ action does around it:
   `package.json`, whatever ref a workflow pins (the schema takes no other):
   `cd` refuses a tag that `package.json` disagrees with.
 - **The check of a tap** is `node scripts/catalog-check.mjs <root>`:
-  schema 2 with the schema, schema 1 with hub-kit's `checkRecord`, a newer
-  schema passed, the files next to each record, the history against its
-  record (`#Version`, the id, every field of the record for the current tag)
-  and revoked packages. A root that is not there refuses. The tap runs a
-  copy of the package pinned by commit: `homebrew-tap/contract/scripts/`
-  is that copy during the redesign, refreshed with every change here.
+  every record with the schema (schema 2, and the schema 1 of v0.1.0 as
+  `#V1`), a newer schema passed, the files next to each record, the history
+  against its record (`#Version`, the id, every field of the record for the
+  current tag) and revoked packages. A root that is not there refuses. The
+  tap checks out this repository at one commit, pinned by SHA with the
+  version in a comment, and runs that command.
 - **The skill** `skills/brew-action/` ships self-contained: its
   `scripts/agents.mjs` puts the common block `hub:presentation` word for
   word and the block `hub:brew` into a publisher's AGENTS.md by the hubs'
@@ -230,15 +229,23 @@ the site's npm packages in `docs/` weekly, on Monday. Overrides in
 `.github/self-control.md` says why each is there and when to drop it.
 
 Workflow rules: `permissions: contents: read` at the top, wider only on the
-job that needs it; actions pinned to exact patch versions, Node.js, Go and
-GoReleaser too; `persist-credentials: false` on every checkout; no `${{ }}`
+job that needs it; Node.js, Go and GoReleaser pinned to exact patch
+versions; `persist-credentials: false` on every checkout; no `${{ }}`
 inside `run:`, values reach the shell through `env:`.
+
+Every `uses:` in the workflows and templates is pinned to a full commit SHA
+with the version in a comment (`@<sha> # vX.Y.Z`); `npx
+github:owner/repo#<sha>` likewise. Dependabot moves the `uses:` pins; the
+connection skill writes the publisher's pins on the action itself.
+`.github/settings.json` requires SHA pins for the repository's Actions.
 
 ## Versions
 
-A release is a signed tag `vX.Y.Z`, never moved or deleted. Consumers pin the
-tag and Dependabot proposes the next one, so tag every change that consumers
-should get, and only those. No floating major tag: nothing pins it.
+A release is a signed tag `vX.Y.Z`, never moved or deleted. Consumers pin
+the commit of the tag by SHA, with the version in a comment: the skill
+writes that pin when it connects a project, and Dependabot proposes the
+next one. Tag every change that consumers should get, and only those. No
+floating major tag: nothing pins it.
 
 The version describes the contract for the workflows that call the action:
 its inputs, outputs, what it writes to the tap and what it accepts. The
@@ -359,8 +366,8 @@ used again; our own rule is stricter: releases and tags stay.
    (`gh workflow run cd.yml -f tag=vX.Y.Z`): the announcement then runs
    with the workflow of `main`, and `-f dry-run=true` checks it without
    writing.
-6. Update the pin in the projects' workflows, or let Dependabot do it, and
-   the pin of the schema in the taps.
+6. Move the SHA pin in the projects' workflows (the skill run again, or
+   Dependabot), and the SHA pin of the check in the taps.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.

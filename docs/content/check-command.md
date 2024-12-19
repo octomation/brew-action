@@ -121,7 +121,7 @@ Formula/maintainer.rb: Formula maintainer v0.6.2, 4 download(s) from octomation/
 ## The link
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.1 link (--formula FILE | --cask FILE) --tag TAG \
+npx --yes github:octomation/brew-action#v0.2.1 link (--formula FILE | --cask FILE) [--tag TAG] \
   [--name NAME] [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--dir DIR]
 npx --yes github:octomation/brew-action#v0.2.1 link --hub DIR [--catalog OWNER/NAME]
 ```

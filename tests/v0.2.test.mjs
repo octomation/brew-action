@@ -103,8 +103,13 @@ test('link: no link for a prerelease, a private source or an unknown tap; usage 
   assert.match((await link(opts, rest({ ...repo, visibility: 'internal' }))).reason, /is not public/)
   assert.match((await link(opts, rest(null))).reason, /is not readable with the github-token/)
   assert.match((await link({ ...opts, catalog: 'someone/tap' }, rest(repo))).reason, /no catalog site this action knows/)
+  // an empty tag is the latest stable release; a release marked a draft or a prerelease gives no link
+  const releases = (list, mark = {}) => ({ sourceClient: { rest: async (_, path) => (path.includes('/releases/tags/') ? mark[path.split('/').pop()] ?? null : path.includes('/releases?') ? list : repo) } })
+  assert.equal((await link({ ...opts, tag: '' }, releases([{ tag_name: 'v1.3.0', prerelease: true }, { tag_name: 'v1.2.9' }, { tag_name: 'v1.10.0', draft: true }]))).link.url, 'https://brew.octolab.org/hello/')
+  assert.match((await link({ ...opts, tag: '' }, releases([]))).reason, /octomation\/hello has no stable vX\.Y\.Z release/)
+  assert.match((await link(opts, releases([], { 'v1.2.3': { tag_name: 'v1.2.3', prerelease: true } }))).reason, /the release v1\.2\.3 is marked a prerelease/)
+  assert.match((await link(opts, releases([{ tag_name: 'v1.2.3', draft: true }]))).reason, /the release v1\.2\.3 is marked a draft/)
   for (const [o, message] of [
-    [{ tag: '' }, /link needs the input tag/],
     [{ tag: 'main' }, /release tags look like vX\.Y\.Z/],
     [{ kind: 'bottle' }, /formula or cask/],
     [{ serviceUrl: 'http://localhost:1/' }, /is not http:\/\/<name>\.localhost:<port>\//],
@@ -150,7 +155,24 @@ test('link --hub: the links of a working copy of the tap, keyed by repository_id
   writeFileSync(join(dir, 'Formula/mt.rb'), 'class Mt < Formula\nend\n')
   ;({ links, notes } = hubLinks(dir))
   assert.equal(links['325270885'].name, 'maintainer')
-  assert.ok(notes.includes("octomation/maintainer: maintainer and mt share the repository; the link is maintainer's"))
+  assert.ok(notes.includes("octomation/maintainer: maintainer and mt share the repository; the link is maintainer's, mt left out"), notes.join('\n'))
+  // none named as the repository: the newest tag, then the first by name
+  const rec = json(join(dir, 'catalog/maintainer/index.json'))
+  rmSync(join(dir, 'catalog/maintainer'), { recursive: true })
+  rmSync(join(dir, 'Formula/maintainer.rb'))
+  for (const [n, tag] of [['ma', 'v0.6.2'], ['mb', 'v0.10.0']]) {
+    mkdirSync(join(dir, 'catalog', n))
+    writeFileSync(join(dir, 'catalog', n, 'index.json'), JSON.stringify({ ...rec, tag, project: { ...rec.project, name: n }, thumb: null, icon: null }))
+    writeFileSync(join(dir, 'Formula', `${n}.rb`), `class ${n[0].toUpperCase()}${n.slice(1)} < Formula\nend\n`)
+  }
+  ;({ links, notes } = hubLinks(dir))
+  assert.equal(links['325270885'].name, 'mb', 'the newest tag')
+  assert.ok(notes.includes("octomation/maintainer: mb and ma, mt share the repository; the link is mb's, ma, mt left out"), notes.join('\n'))
+  writeFileSync(join(dir, 'catalog/mb/index.json'), JSON.stringify({ ...rec, tag: 'v0.6.2', project: { ...rec.project, name: 'mb' }, thumb: null, icon: null }))
+  assert.equal(hubLinks(dir).links['325270885'].name, 'ma', 'a tie: the first by name')
+  // the name of the repository wins over the newest tag, case aside
+  writeFileSync(join(dir, 'catalog/mt/index.json'), JSON.stringify({ ...rec, repository: 'octomation/MT', tag: 'v0.1.0', project: { ...rec.project, name: 'mt' }, thumb: null, icon: null }))
+  assert.equal(hubLinks(dir).links['325270885'].name, 'mt')
   // the command
   let out = ''
   let err = ''
@@ -177,7 +199,7 @@ test('link: the command prints the link of a working copy from its .goreleaser.y
 // ------------------------------------------------------------------ neighbours
 
 test('neighborsOf: the declared neighbours, cut to their fields, with a warning for what goes', () => {
-  assert.deepEqual(neighborsOf(''), { neighbors: null, warnings: [] }, 'no links is no error')
+  assert.deepEqual(neighborsOf(''), { neighbors: null, warnings: ['links: none given; the record has no neighbors'] }, 'no links is no error, but a warning')
   assert.deepEqual(neighborsOf('{'), { neighbors: null, warnings: ['links: the input is not JSON; the record has no neighbors'] })
   assert.deepEqual(neighborsOf('[]'), { neighbors: null, warnings: ['links: the input is not a JSON object; the record has no neighbors'] })
   assert.deepEqual(neighborsOf('{}'), { neighbors: null, warnings: [] })
@@ -194,11 +216,94 @@ test('neighborsOf: the declared neighbours, cut to their fields, with a warning 
     vanity: { url: 'https://go.octolab.org/x' },
   })
   assert.deepEqual(warnings, [
-    'links.install.install: 2 command(s) not { id, command }; left out',
+    'links.install.install: a command without an id; left out',
     'links.skills.skills: not a valid skills; left out',
     'links.vanity.install: not a list; left out',
-    'links.changelog: no https url; the link is left out',
+    'links.changelog: no https url of one line and at most 2048 characters; the link is left out',
   ])
+})
+
+// The table every hub action shares for the links input: the same cases in
+// each, each with what the tap keeps and the warnings it gives.
+const VALID = {
+  brew: { url: 'https://brew.octolab.org/x/', install: [{ id: 'brew', command: 'brew install octolab/tap/x' }], name: 'x', service: true, service_url: 'http://x.localhost:17999/' },
+  changelog: { url: 'https://changelog.octolab.org/x/v1.2.3/', slogan: 'Says hello' },
+  install: { url: 'https://install.octolab.org/x/', install: [{ id: 'curl', command: 'curl -sSfL https://install.octolab.org/x | sh' }], since: 'v1.2.3', platforms: ['darwin/arm64', 'linux/amd64'] },
+  skills: { url: 'https://skills.octolab.org/x/', install: [{ id: 'claude', command: 'claude plugin install x@octolab' }], skills: ['x', 'x-extra'] },
+  vanity: { url: 'https://go.octolab.org/x', install: [{ id: 'go-install', command: 'go install go.octolab.org/x@latest' }] },
+}
+const KEPT = {
+  changelog: VALID.changelog,
+  install: { url: VALID.install.url, install: VALID.install.install, since: 'v1.2.3' },
+  skills: { url: VALID.skills.url, skills: VALID.skills.skills },
+  vanity: VALID.vanity,
+}
+const one = (channel, link) => neighborsOf(JSON.stringify({ [channel]: link }))
+
+test('the shared table of links: one valid link of every channel, each cut to the fields the tap declares', () => {
+  const { neighbors, warnings } = neighborsOf(JSON.stringify(VALID))
+  assert.deepEqual(neighbors, KEPT)
+  assert.deepEqual(warnings, [])
+})
+
+test('the shared table of links: an unknown key, an unknown id, a bad command, a bad url', () => {
+  // an unknown channel and an unknown field go silently
+  assert.deepEqual(neighborsOf(JSON.stringify({ ...VALID, other: { url: 'https://o.example/' } })), { neighbors: KEPT, warnings: [] })
+  assert.deepEqual(one('vanity', { ...VALID.vanity, extra: 1 }), { neighbors: { vanity: VALID.vanity }, warnings: [] })
+  // a command of an unknown id goes silently; none left, no install
+  assert.deepEqual(one('vanity', { url: VALID.vanity.url, install: [{ id: 'npm', command: 'npm i x' }, ...VALID.vanity.install] }), { neighbors: { vanity: VALID.vanity }, warnings: [] })
+  assert.deepEqual(one('vanity', { url: VALID.vanity.url, install: [{ id: 'npm', command: 'npm i x' }] }), { neighbors: { vanity: { url: VALID.vanity.url } }, warnings: [] })
+  // a bad command of a known id goes alone, with a warning
+  for (const command of ['', 'a\nb', ' x', 'x'.repeat(513), 1]) {
+    assert.deepEqual(one('vanity', { url: VALID.vanity.url, install: [{ id: 'go-get', command }, ...VALID.vanity.install] }), {
+      neighbors: { vanity: VALID.vanity },
+      warnings: ['links.vanity.install: the go-get command is not one line of at most 512 characters; left out'],
+    }, JSON.stringify(command))
+  }
+  assert.deepEqual(one('vanity', { url: VALID.vanity.url, install: { id: 'go-get' } }), { neighbors: { vanity: { url: VALID.vanity.url } }, warnings: ['links.vanity.install: not a list; left out'] })
+  // a bad url: the whole link goes, with a warning
+  for (const url of [undefined, 'http://go.octolab.org/x', 'https://go.octolab.org/x\ny', `https://go.octolab.org/${'x'.repeat(2030)}`]) {
+    assert.deepEqual(one('vanity', { ...VALID.vanity, url }), { neighbors: null, warnings: ['links.vanity: no https url of one line and at most 2048 characters; the link is left out'] }, String(url).slice(0, 40))
+  }
+  assert.deepEqual(one('vanity', `${VALID.vanity.url}`).warnings, ['links.vanity: no https url of one line and at most 2048 characters; the link is left out'])
+})
+
+test('the shared table of links: each bad fact goes alone, with a warning', () => {
+  const bad = {
+    since: ['v1', 'v1.2.3-rc.1', '1.2.3', 7],
+    platforms: [[], ['Darwin/arm64'], ['darwin'], ['darwin/arm64', 'darwin/arm64'], 'darwin/arm64'],
+    skills: [[], ['Bad Name'], ['x', 'x'], ['-x'], 'x'],
+    name: ['Bad_Name', '', 'x..y', 1],
+    service: ['yes', 1, null],
+    service_url: ['', 'http://x.localhost:1/\n', `http://${'x'.repeat(510)}/`],
+    slogan: ['', 'Ends with a dot.', ' x', 'x'.repeat(49), '.'],
+  }
+  for (const [fact, values] of Object.entries(bad)) {
+    for (const value of values) {
+      const { neighbors, warnings } = one('install', { ...VALID.install, [fact]: value })
+      assert.deepEqual(neighbors, { install: fact === 'since' ? { url: VALID.install.url, install: VALID.install.install } : KEPT.install }, `${fact} ${JSON.stringify(value)}`)
+      assert.deepEqual(warnings, [`links.install.${fact}: not a valid ${fact}; left out`], `${fact} ${JSON.stringify(value)}`)
+    }
+  }
+  // the good forms pass, and an ellipsis ends a slogan
+  for (const [fact, value] of [['name', 'x.y@2+z'], ['service', false], ['service_url', 'http://x.localhost:1/'], ['slogan', 'Wait for it...']]) {
+    assert.deepEqual(one('install', { ...VALID.install, [fact]: value }).warnings, [], fact)
+  }
+})
+
+test('the shared table of links: the edges every hub action decides the same way', () => {
+  // an unknown channel alone: no neighbors, without a word
+  assert.deepEqual(neighborsOf(JSON.stringify({ future: { url: 'https://future.octolab.org/' } })), { neighbors: null, warnings: [] })
+  // an http url: the link goes, with exactly one warning
+  const http = one('changelog', { url: 'http://changelog.octolab.org/x/', slogan: 'New things' })
+  assert.equal(http.neighbors, null)
+  assert.equal(http.warnings.length, 1)
+  // an element of install[] without an id: left out, with one warning
+  assert.deepEqual(one('vanity', { url: VALID.vanity.url, install: [{ command: 'go get x' }] }), { neighbors: { vanity: { url: VALID.vanity.url } }, warnings: ['links.vanity.install: a command without an id; left out'] })
+  // since with a leading zero is no stable tag: left out, with a warning
+  assert.deepEqual(one('install', { url: VALID.install.url, since: 'v01.6.2' }), { neighbors: { install: { url: VALID.install.url } }, warnings: ['links.install.since: not a valid since; left out'] })
+  // a skill name over 64 characters: left out, with a warning
+  assert.deepEqual(one('skills', { url: VALID.skills.url, skills: ['a'.repeat(70)] }), { neighbors: { skills: { url: VALID.skills.url } }, warnings: ['links.skills.skills: not a valid skills; left out'] })
 })
 
 // ------------------------------------------------------------------ history
@@ -388,7 +493,7 @@ test('the migration helpers: jobs removed with their comment, needs renamed, sou
   assert.equal(renameNeeds('    needs: brew\n', ['brew'], 'hub'), '    needs: hub\n')
   assert.equal(renameNeeds('    needs: [ a ]\n', ['brew'], 'hub'), '    needs: [ a ]\n')
   const steps = '      - uses: octomation/brew-action@v0.2.0\n        with:\n          source-tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n'
-  assert.equal(renameSourceTag(steps), `      - uses: octomation/brew-action@${TAG}\n        with:\n          tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n`)
+  assert.equal(renameSourceTag(steps), `      - uses: octomation/brew-action@${TAG} # pin: sha after release\n        with:\n          tag: v1\n      - uses: other/action@v1\n        with:\n          source-tag: v1\n`)
 })
 
 test('connect over the workflows of a project the earlier skill set up: brew.yml goes, the job hub comes, a second run changes nothing', { skip: !existsSync(PROTOTYPE) && 'the prototype of maintainer is not here' }, () => {
@@ -499,7 +604,17 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   assert.equal(revoke('maintainer').status, 1, 'no reason: usage')
   assert.equal(revoke('--reason', 'x', 'Bad_Name').status, 1)
 
-  let r = revoke('--reason', 'the owner asked', '--hub', hub, '--package', ROOT, '--no-push', 'maintainer')
+  // a dry run prints the plan and writes nothing: no variable, no file, no commit
+  let r = revoke('maintainer', '--reason', 'the owner asked', '--hub', hub, '--package', ROOT, '--dry-run')
+  assert.equal(r.status, 0, r.stderr + r.stdout)
+  assert.match(r.stdout, /^PUB_BREW: would remove maintainer: \{"sushi":1\}$/m)
+  assert.match(r.stdout, /^would commit:\nchore\(maintainer\): revoke\n\nReason: the owner asked\n\n- catalog\/maintainer\/ removed\n- history\/maintainer\/ removed\n- Formula\/maintainer\.rb: disable!$/m)
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, JSON.stringify({ maintainer: 325270885, sushi: 1 }))
+  assert.ok(existsSync(join(hub, 'catalog/maintainer')))
+  assert.equal(git(hub, 'status', '--porcelain'), '')
+  assert.equal(git(hub, 'rev-list', '--count', 'HEAD').trim(), '1')
+
+  r = revoke('--reason', 'the owner asked', '--hub', hub, '--package', ROOT, '--no-push', 'maintainer')
   assert.equal(r.status, 0, r.stderr + r.stdout)
   assert.match(r.stdout, /^PUB_BREW: removed maintainer$/m)
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, '{"sushi":1}')
@@ -571,7 +686,7 @@ test('renameNeeds: the block form of needs: too', () => {
 test('renameSourceTag: a step on a pin of v0.1 moves to the skill\'s pin with the input', () => {
   const text = 'steps:\n  - uses: octomation/brew-action@v0.1.0\n    with:\n      source-tag: v1\n  - uses: other/action@v1\n    with:\n      source-tag: v1\n'
   const out = renameSourceTag(text)
-  assert.ok(out.includes(`- uses: octomation/brew-action@${TAG}\n    with:\n      tag: v1\n`), out)
+  assert.ok(out.includes(`- uses: octomation/brew-action@${TAG} # pin: sha after release\n    with:\n      tag: v1\n`), out)
   assert.match(out, /other\/action@v1\n {4}with:\n {6}source-tag: v1/)
 })
 
@@ -731,7 +846,7 @@ test('connect pins the action by the commit of its tag: a lightweight and an ann
   assert.equal(resolveTag('v9.9.9', remote), null)
   assert.equal(resolveTag(TAG, join(remote, 'missing')), null)
   assert.equal(pinOf(two), `octomation/brew-action@${two} # ${TAG}`)
-  assert.equal(pinOf(null), `octomation/brew-action@${TAG}`)
+  assert.equal(pinOf(null), `octomation/brew-action@${TAG} # pin: sha after release`)
 
   const was = process.env.BREW_ACTION_REMOTE
   try {
@@ -758,7 +873,7 @@ test('connect pins the action by the commit of its tag: a lightweight and an ann
     const o = connect(off, { name: 'hello' })
     assert.ok(o.notes.some((n) => n.includes(`${TAG}: the commit of the tag is not known`)), o.notes.join('\n'))
     write(off, o.files)
-    assert.match(readFileSync(join(off, '.github/workflows/cd.hub.yml'), 'utf8'), new RegExp(`uses: octomation/brew-action@${TAG}\n`))
+    assert.match(readFileSync(join(off, '.github/workflows/cd.hub.yml'), 'utf8'), new RegExp(`uses: octomation/brew-action@${TAG} # pin: sha after release\n`))
     assert.equal(connect(off, {}).files.size, 0, 'offline again: nothing to change')
     process.env.BREW_ACTION_REMOTE = remote
     const on = connect(off, {})

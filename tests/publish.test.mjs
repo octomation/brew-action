@@ -205,7 +205,7 @@ test('a rerun of the same release writes nothing and keeps the tag', async () =>
   const out = await run()
   assert.equal(out.decision, 'unchanged')
   assert.equal(out.changed, false)
-  assert.equal(out['catalog-commit'], gh.head().oid)
+  assert.equal(out['catalog-commit'], '', 'no commit, no catalog-commit')
   assert.equal(gh.commits.length, commits)
   assert.equal(gh.tags.get('hello--v1.2.3'), tagged)
   assert.ok(logs.some((l) => /already holds this Formula and its record/.test(l)))
@@ -301,11 +301,11 @@ test('the history file: listed_at stays as first written, a file of another repo
   })
   // a new description rewrites the record; the file of the version keeps its listed_at
   gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '👋 Prints its version, politely.' })
-  await run({ links: JSON.stringify({ changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' } }) }, { now: () => new Date('2027-01-01T00:00:00Z') })
+  await run({ links: JSON.stringify({ changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' } }) }, { now: () => new Date('2027-01-01T00:00:00Z') })
   const second = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(second.listed_at, first.listed_at)
-  assert.deepEqual(second.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' })
-  assert.deepEqual(record().neighbors, { changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' } })
+  assert.deepEqual(second.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' })
+  assert.deepEqual(record().neighbors, { changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' } })
   const commits = gh.commits.length
   gh.push({ 'history/hello/v1.2.3.json': JSON.stringify({ ...first, repository_id: 1 }) })
   await assert.rejects(run(), /history\/hello\/v1\.2\.3\.json is of repository 1, not 4242/)
@@ -448,7 +448,7 @@ test('what the package gets wrong is refused before anything is written', async 
   assert.equal(gh.commits.length, 1)
 })
 
-test('a prerelease tag is skipped, nothing read; a prerelease on GitHub, a draft or no release is refused', async () => {
+test('a prerelease tag is skipped, nothing read; a prerelease or a draft on GitHub is skipped after the gate; no release is refused', async () => {
   const skip = await run({ sourceTag: 'v1.2.3-rc.1' })
   assert.equal(skip.decision, 'skip')
   assert.equal(skip.changed, false)
@@ -456,10 +456,13 @@ test('a prerelease tag is skipped, nothing read; a prerelease on GitHub, a draft
   assert.equal(skip['catalog-commit'], '')
   assert.ok(logs.includes('notice: v1.2.3-rc.1 is a prerelease: the tap publishes stable releases only; nothing to do'))
   assert.equal(gh.requests.length, 0, 'nothing is read')
-  gh.release(SOURCE, TAG, { prerelease: true })
-  await assert.rejects(run(), /GitHub marks the release as a prerelease/)
-  gh.release(SOURCE, TAG, { draft: true })
-  await assert.rejects(run(), /no published release v1\.2\.3; run the brew job after the release is published/)
+  for (const mark of ['prerelease', 'draft']) {
+    gh.release(SOURCE, TAG, { [mark]: true })
+    logs.length = 0
+    const out = await run()
+    assert.deepEqual([out.decision, out.changed, out['catalog-commit'], out['catalog-tag']], ['skip', false, '', ''])
+    assert.ok(logs.includes(`notice: the release v1.2.3 is marked a ${mark}: the tap publishes stable releases only; nothing to do`), logs.join('\n'))
+  }
   gh.releases.clear()
   await assert.rejects(run(), /no published release/)
   assert.equal(gh.commits.length, 1)

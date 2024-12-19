@@ -1,6 +1,7 @@
 // The schema of the brew channel, schema/brew.cue, and its checks with the
-// cue of cue.mjs: one record or file of history against a definition, and
-// the cue of the action, whose failure is a refusal.
+// cue of cue.mjs: one record or file of history against a definition, the
+// files of a tap in one run, and the cue of the action, whose failure is a
+// refusal.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -36,4 +37,11 @@ export function vet(cue, record, definition = '#Record') {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+// vetFiles checks files of a tap against a definition of the schema, in one
+// run of cue, and returns the problems cue reports, empty when they pass. A
+// cue that cannot run is a CueError.
+export function vetFiles(cue, files, definition = '#Record') {
+  return cueVet(cue, ['-c', '-d', definition, SCHEMA, ...files])
 }

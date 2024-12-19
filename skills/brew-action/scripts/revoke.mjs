@@ -4,9 +4,13 @@
 // owner's gh login. Not a workflow: the token that writes organization
 // variables never reaches one.
 //
-//   node revoke.mjs --reason "<why>" [--hub <clone of the tap>] [--org octolab]
-//                   [--catalog octolab/homebrew-tap] [--package <brew-action>]
-//                   [--no-push] <name>...
+//   node revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run] [--no-push]
+//                   [--package <brew-action>] [--org octolab] [--catalog octolab/homebrew-tap]
+//
+// --dry-run prints the plan (the change of PUB_BREW, the files removed, the
+// commit message) and writes nothing: no variable, no file, no commit;
+// without --hub it still clones the tap into a temporary directory to read
+// it. --no-push commits locally and does not push.
 //
 // In this order, each step skipped when it is already done, so a second run
 // finishes an interrupted one:
@@ -92,12 +96,14 @@ export async function main(argv, env = process.env, out = console) {
       org: { type: 'string', default: 'octolab' },
       catalog: { type: 'string', default: 'octolab/homebrew-tap' },
       package: { type: 'string' },
+      'dry-run': { type: 'boolean', default: false },
       'no-push': { type: 'boolean', default: false },
     },
     allowPositionals: true,
   })
   const names = positionals
-  if (!names.length || !values.reason) throw new Error('usage: revoke.mjs --reason "<why>" [--hub DIR] [--org ORG] [--catalog OWNER/NAME] [--package DIR] [--no-push] <name>...')
+  if (!names.length || !values.reason) throw new Error('usage: revoke.mjs <name>... --reason <text> [--hub DIR] [--dry-run] [--no-push] [--package DIR] [--org ORG] [--catalog OWNER/NAME]')
+  const dry = values['dry-run']
   for (const n of names) if (!NAME.test(n)) throw new Error(`${n}: not a name of the tap`)
   const reason = values.reason.trim().replace(/\s+/g, ' ')
   const gh = env.BREW_REVOKE_GH || 'gh'
@@ -107,13 +113,19 @@ export async function main(argv, env = process.env, out = console) {
   // changes. A skill installed on its own has no package beside it.
   const pkg = values.package ? resolve(values.package) : resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
   const checker = join(pkg, 'scripts/catalog-check.mjs')
-  if (!existsSync(checker)) throw new Error(`${checker}: not found; nothing changed. Name a checkout of octomation/brew-action at the version the tap pins with --package`)
+  if (!existsSync(checker)) {
+    const missing = `${checker}: not found; nothing changed. Name a checkout of octomation/brew-action at the version the tap pins with --package`
+    if (!dry) throw new Error(missing)
+    out.log(`dry run: ${missing}`)
+  }
+  if (dry) out.log('dry run: the plan, nothing is written')
 
   // 1. PUB_BREW
   const variable = `orgs/${values.org}/actions/variables/PUB_BREW`
   const current = JSON.parse(run(gh, ['api', variable])).value
   const { value, gone } = withoutNames(current, names)
-  if (gone.length) {
+  if (gone.length && dry) out.log(`PUB_BREW: would remove ${gone.join(', ')}: ${value}`)
+  else if (gone.length) {
     run(gh, ['api', '-X', 'PATCH', variable, '-f', `value=${value}`])
     out.log(`PUB_BREW: removed ${gone.join(', ')}`)
   } else out.log('PUB_BREW: none of the names is there; nothing to remove')
@@ -134,16 +146,16 @@ export async function main(argv, env = process.env, out = console) {
     const foreign = dirty.filter((p) => !own(p))
     if (foreign.length) throw new Error(`${dir} has uncommitted changes outside the names (${foreign.join(', ')}); commit or stash them first`)
     if (dirty.length) {
-      run('git', ['-C', dir, 'add', '-A', '--', ...dirty])
-      out.log(`${dirty.length} change(s) of an interrupted run are taken as they are`)
+      if (!dry) run('git', ['-C', dir, 'add', '-A', '--', ...dirty])
+      out.log(`${dirty.length} change(s) of an interrupted run ${dry ? 'would be' : 'are'} taken as they are`)
     }
-    else run('git', ['-C', dir, 'pull', '--ff-only', '--quiet'], { stdio: ['ignore', 'pipe', 'ignore'] })
+    else if (!dry) run('git', ['-C', dir, 'pull', '--ff-only', '--quiet'], { stdio: ['ignore', 'pipe', 'ignore'] })
     const done = dirty.length ? ['changes of an interrupted run'] : []
     for (const name of names) {
       const file = ['Formula', 'Casks'].map((d) => `${d}/${name}.rb`).find((p) => existsSync(join(dir, p)))
       for (const d of [`catalog/${name}`, `history/${name}`]) {
         if (existsSync(join(dir, d))) {
-          run('git', ['-C', dir, 'rm', '-r', '--quiet', d])
+          if (!dry) run('git', ['-C', dir, 'rm', '-r', '--quiet', d])
           done.push(`${d}/ removed`)
         }
       }
@@ -151,16 +163,24 @@ export async function main(argv, env = process.env, out = console) {
         const text = readFileSync(join(dir, file), 'utf8')
         const next = revokedText(text, { date, reason })
         if (next !== text) {
-          writeFileSync(join(dir, file), next)
-          run('git', ['-C', dir, 'add', file])
+          if (!dry) {
+            writeFileSync(join(dir, file), next)
+            run('git', ['-C', dir, 'add', file])
+          }
           done.push(`${file}: disable!`)
         }
       } else out.log(`${name}: no package file in the tap`)
     }
+    const message = [`chore(${names.join(', ')}): revoke`, '', `Reason: ${reason}`, '', ...done.map((d) => `- ${d}`)].join('\n')
+    if (dry) {
+      if (done.length) out.log(`would commit:\n${message}`)
+      else out.log('the tap holds nothing of the names to remove')
+      out.log(`then: the check of the tap, and ${values['no-push'] ? 'no push (--no-push)' : 'the push'}`)
+      return
+    }
     // 3. the check, the commit, the push
     out.log(run(process.execPath, [checker, '.'], { cwd: dir }).trim())
     if (done.length) {
-      const message = [`chore(${names.join(', ')}): revoke`, '', `Reason: ${reason}`, '', ...done.map((d) => `- ${d}`)].join('\n')
       run('git', ['-C', dir, 'commit', '--quiet', '-m', message])
       out.log(`committed: ${done.join('; ')}`)
     } else out.log('the tap holds nothing of the names to remove')

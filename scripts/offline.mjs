@@ -37,7 +37,7 @@ const refuseMethod = (method, path) => {
 }
 
 // The files of a snapshot by the path they have in the repository.
-const SNAPSHOT_FILES = { 'README.md': 'README.md', 'docs/public/thumb.png': 'thumb.png', 'docs/public/og.png': 'og.png', 'docs/public/icon.svg': 'icon.svg' }
+const SNAPSHOT_FILES = { 'README.md': 'README.md', 'docs/public/thumb.png': 'thumb.png', 'docs/public/icon.svg': 'icon.svg' }
 
 // loadSnapshots indexes a snapshots directory: one entry per repository with
 // its variants (main, head, tags/<tag>), each { block, dir, repo, release,

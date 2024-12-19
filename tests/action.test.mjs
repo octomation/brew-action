@@ -101,9 +101,8 @@ test('the action publishes the Formula with its record, writes the outputs and t
     'catalog-tag': 'hello--v1.2.3',
     name: 'hello',
     version: TAG,
-    warnings: '0',
   })
-  assert.doesNotMatch(r.stdout, /::warning::.*links/, 'no links is no warning')
+  assert.match(r.stdout, /^::warning::hello: links: none given; the record has no neighbors$/m, 'no links is one warning')
   assert.equal(r.summary, `### ${CATALOG} · publish\n\n| Package | Release | Decision | Tag | Install |\n|:--|:--|:--|:--|:--|\n| Formula/hello.rb | v1.2.3 | publish | hello--v1.2.3 | brew install octolab/tap/hello |\n`)
   // the Publisher is the action's own version, whatever ref the workflow pins
   const publisher = `octomation/brew-action@v${VERSION}`
@@ -115,6 +114,7 @@ test('the action publishes the Formula with its record, writes the outputs and t
   assert.equal(again.status, 0)
   assert.equal(again.outputs.decision, 'unchanged')
   assert.equal(again.outputs.changed, 'false')
+  assert.equal(again.outputs['catalog-commit'], '', 'no commit, no catalog-commit')
 })
 
 test('a Cask, a name of its own and a dry run', async () => {
@@ -135,7 +135,7 @@ test('warnings reach the log as workflow commands', async () => {
   assert.equal(r.status, 0, r.stdout)
   assert.match(r.stdout, /^::warning::hello: project\.about: warning, the repository has no description; the field is null$/m)
   assert.match(r.stdout, /^::warning::hello: thumb: warning, no docs\/public\/thumb\.png; the field is null$/m)
-  assert.equal(r.outputs.warnings, String(r.stdout.split('\n').filter((l) => l.startsWith('::warning::')).length))
+  assert.ok(!('warnings' in r.outputs), 'the warnings are log lines, not an output')
 })
 
 test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () => {
@@ -169,7 +169,6 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   for (const [inputs, message] of [
     [{ formula: FORMULA, token: '' }, /publish needs the input token/],
     [{ formula: FORMULA, 'catalog-repository': '' }, /the action needs the input catalog-repository/],
-    [{ formula: FORMULA, gate: '{}' }, /publish does not take the input\(s\): gate/],
     [{ command: 'describe' }, /describe is no command of the action any more: it fills a tap once, locally/],
     [{ command: 'bogus' }, /command must be one of check, publish, link, not bogus/],
     [{ formula: FORMULA, 'link-file': 'link.json' }, /publish does not take the input\(s\): link-file/],
@@ -258,17 +257,17 @@ test('check misuse exits 2', async () => {
   assert.match(r.stdout, /^usage: brew-action check/)
 })
 
-test('the action runs check: outputs passed, a refusal fails the step', async () => {
+test('the action runs check: outputs pass, a refusal fails the step with refuse', async () => {
   const cwd = project()
   let r = await action({ command: 'check', tag: '', formula: FORMULA, token: '' }, { GITHUB_WORKSPACE: cwd })
   assert.equal(r.status, 0, r.stdout)
-  assert.deepEqual(r.outputs, { decision: 'passed', name: 'hello', warnings: '0' })
+  assert.deepEqual(r.outputs, { decision: 'pass', changed: 'false', name: 'hello' })
   assert.match(r.stdout, /the record the catalog would get, before the release/)
   // with the tap's token the gate is checked too
   gh.variables = []
   r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
   assert.equal(r.status, 1)
-  assert.deepEqual(r.outputs, { name: 'hello', warnings: '0' })
+  assert.deepEqual(r.outputs, { decision: 'refuse', changed: 'false', name: 'hello' })
   assert.match(r.stdout, /^::error::hello: octolab\/homebrew-tap has no PUB_BREW shared with it/m)
 })
 
@@ -287,6 +286,8 @@ test('the action runs link: the output and the link file, nothing read from the 
   assert.equal(r.status, 0, r.stdout)
   const want = { url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello', service: true, service_url: 'http://hello.localhost:17999/' }
   assert.deepEqual(JSON.parse(r.outputs.link), want)
+  assert.equal(r.outputs.decision, 'link')
+  assert.equal(r.outputs.changed, 'false')
   assert.equal(readFileSync(join(cwd, 'out/brew.json'), 'utf8'), `${JSON.stringify(want)}\n`)
   assert.ok(gh.requests.slice(before).every((q) => !q.url.includes('homebrew-tap')), 'link never reads the tap')
   // a Cask has no service; a prerelease gives no link and stays green
@@ -296,7 +297,22 @@ test('the action runs link: the output and the link file, nothing read from the 
   r = await action({ command: 'link', formula: FORMULA, tag: 'v1.2.4-rc.1', token: '' }, { GITHUB_WORKSPACE: cwd })
   assert.equal(r.status, 0, r.stdout)
   assert.equal(r.outputs.link, '')
+  assert.equal(r.outputs.decision, 'none')
   assert.match(r.stdout, /no link: v1\.2\.4-rc\.1 is a prerelease/)
+  // a stable tag whose release is marked a prerelease or a draft: no link either
+  gh.release(SOURCE, 'v1.2.5', { prerelease: true })
+  r = await action({ command: 'link', formula: FORMULA, tag: 'v1.2.5', token: '' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.deepEqual([r.outputs.decision, r.outputs.link], ['none', ''])
+  assert.match(r.stdout, /no link: the release v1\.2\.5 is marked a prerelease/)
+  gh.release(SOURCE, 'v1.2.6', { draft: true })
+  r = await action({ command: 'link', formula: FORMULA, tag: 'v1.2.6', token: '' }, { GITHUB_WORKSPACE: cwd })
+  assert.deepEqual([r.outputs.decision, r.outputs.link], ['none', ''])
+  assert.match(r.stdout, /no link: the release v1\.2\.6 is marked a draft/)
+  // an empty tag: the latest stable release
+  r = await action({ command: 'link', formula: FORMULA, tag: '', token: '' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.decision, 'link')
   // a private source gives no link
   gh.repos.set(SOURCE.toLowerCase(), { ...REPO, private: true })
   r = await action({ command: 'link', formula: FORMULA, token: '' }, { GITHUB_WORKSPACE: cwd })
@@ -308,7 +324,7 @@ test('the action runs link: the output and the link file, nothing read from the 
 test('publish keeps the links input as the neighbors and writes the history file in the same commit', async () => {
   const links = JSON.stringify({
     brew: { url: 'https://brew.octolab.org/hello/' },
-    changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.', extra: 1 },
+    changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello', extra: 1 },
     skills: { url: 'https://skills.octolab.org/hello/', skills: ['Bad Name'] },
     vanity: { url: 'http://go.octolab.org/hello' },
   })
@@ -316,14 +332,14 @@ test('publish keeps the links input as the neighbors and writes the history file
   assert.equal(r.status, 0, r.stdout)
   assert.equal(r.outputs.decision, 'publish')
   const record = JSON.parse(gh.file('catalog/hello/index.json'))
-  assert.deepEqual(record.neighbors, { skills: { url: 'https://skills.octolab.org/hello/' }, changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' } })
+  assert.deepEqual(record.neighbors, { skills: { url: 'https://skills.octolab.org/hello/' }, changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' } })
   assert.deepEqual(Object.keys(record).slice(-3), ['neighbors', 'package', 'service'])
   assert.match(r.stdout, /^::warning::hello: links\.skills\.skills: not a valid skills; left out$/m)
-  assert.match(r.stdout, /^::warning::hello: links\.vanity: no https url; the link is left out$/m)
+  assert.match(r.stdout, /^::warning::hello: links\.vanity: no https url of one line and at most 2048 characters; the link is left out$/m)
   const history = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(history.tag, TAG)
   assert.equal(history.repository_id, REPOSITORY_ID)
-  assert.deepEqual(history.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' })
+  assert.deepEqual(history.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' })
   assert.ok(gh.head().changed.has('history/hello/v1.2.3.json') && gh.head().changed.has('catalog/hello/index.json'), 'one commit')
 })
 

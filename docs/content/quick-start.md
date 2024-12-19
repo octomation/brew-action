@@ -209,8 +209,9 @@ artifact it downloads:
 The condition on the ref keeps a run of the release workflow on a branch
 (a snapshot) from publishing. A project without a release workflow, such
 as a library released by its tags, gets a minimal
-[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.1/skills/brew-action/workflows/cd.yml)
-with the one job `hub`. A failed publication is a job of its own: rerun
+[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.1/skills/brew-action/workflows/cd.yml):
+a job `release` creates the GitHub release of the tag from its annotation
+when there is none, then the job `hub` runs. A failed publication is a job of its own: rerun
 only it; GoReleaser does not run again, and the links are not computed
 again.
 

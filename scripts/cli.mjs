@@ -22,7 +22,7 @@ export const USAGE = `usage: brew-action check [--name NAME] [--formula FILE | -
                          [--service-url URL] [--service-open CMD] [--dir DIR]
        brew-action check --release (--formula FILE | --cask FILE) [--name NAME]
                          [--tag TAG] [--repository OWNER/NAME]
-       brew-action link (--formula FILE | --cask FILE) [--name NAME] --tag TAG
+       brew-action link (--formula FILE | --cask FILE) [--name NAME] [--tag TAG]
                          [--repository OWNER/NAME] [--catalog OWNER/NAME]
                          [--service-url URL] [--dir DIR]
        brew-action link --hub DIR [--catalog OWNER/NAME]
@@ -48,9 +48,10 @@ the published release of the repository, its assets and checksums.
 link prints the link other hubs keep about the package (CONTRACT.md 4):
 its card in the tap's catalog, the brew command, the name, whether it runs
 a service and its address, from the inputs and .goreleaser.yml of DIR (the
-working copy at the tag). The file of --formula or --cask is not read: its
-path gives the kind and the name. No link (a prerelease, a private
-repository): nothing on stdout, the reason on stderr, exit 0.
+working copy at the tag; without --tag, the latest stable release). The
+file of --formula or --cask is not read: its path gives the kind and the
+name. No link (a prerelease tag, a release marked a draft or a prerelease,
+a private repository): nothing on stdout, the reason on stderr, exit 0.
 
 link --hub prints the links of every package of a working copy of the tap,
 from its records: { "<repository_id>": { repository, url, install, … } }.

@@ -119,9 +119,9 @@ export function JobFigure() {
         {'  '}{k('if')}: {s("!contains(github.ref_name, '-')")}{'\n'}
         {'  '}{k('steps')}:{'\n'}
         {'    '}- {k('id')}: tap {c('# the Releaser App, for octolab/homebrew-tap')}{'\n'}
-        {'      '}{k('uses')}: {s('actions/create-github-app-token@v3.4.0')}{'\n'}
+        {'      '}{k('uses')}: {s('actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc')} {c('# v3.4.0')}{'\n'}
         {'    '}- {c('# the Formula GoReleaser left in the release job')}{'\n'}
-        {'      '}{k('uses')}: {s('actions/download-artifact@v8.0.2')}{'\n'}
+        {'      '}{k('uses')}: {s('actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333')} {c('# v8.0.2')}{'\n'}
         {'      '}{k('with')}: {'{'} {k('name')}: homebrew, {k('path')}: dist/homebrew {'}'}{'\n'}
         <span className="hl">{'    '}- {k('uses')}: {s('octomation/brew-action@v0.2.1')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
