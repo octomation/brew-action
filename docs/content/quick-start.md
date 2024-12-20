@@ -23,7 +23,7 @@ The skills hub serves it as a plugin once a release of the action
 publishes it there; until then copy it from a tag:
 
 ```bash
-gh api repos/octomation/brew-action/tarball/v0.2.1 | tar -xz --strip-components=2 --wildcards '*/skills/brew-action'
+gh api repos/octomation/brew-action/tarball/v0.2.2 | tar -xz --strip-components=2 --wildcards '*/skills/brew-action'
 ```
 
 The steps below are what it does, and what it leaves to you.
@@ -124,9 +124,9 @@ connected to. Its skeleton is shared by the skills of the hub actions;
 each skill puts only its own areas between the `# hub:` markers, in the
 order of the channels, and never touches text outside them. The skill
 writes it from the
-[skeleton](https://github.com/octomation/brew-action/blob/v0.2.1/skills/brew-action/workflows/cd.hub.yml)
+[skeleton](https://github.com/octomation/brew-action/blob/v0.2.2/skills/brew-action/workflows/cd.hub.yml)
 and puts the tap's areas into it;
-[the result for a new project](https://github.com/octomation/brew-action/blob/v0.2.1/tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml)
+[the result for a new project](https://github.com/octomation/brew-action/blob/v0.2.2/tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml)
 is a fixture the tests compare with the skill's output. It has three jobs:
 
 - **tag**: the tag of the call, or of the run by hand; empty, the latest
@@ -140,7 +140,7 @@ is a fixture the tests compare with the skill's output. It has three jobs:
         # hub:link:brew v1
         - name: Link brew
           continue-on-error: true
-          uses: octomation/brew-action@v0.2.1
+          uses: octomation/brew-action@v0.2.2
           with:
             command: link
             tag: ${{ needs.tag.outputs.tag }}
@@ -157,7 +157,7 @@ is a fixture the tests compare with the skill's output. It has three jobs:
   links of the other hubs:
 
   ```yaml
-        - uses: octomation/brew-action@v0.2.1
+        - uses: octomation/brew-action@v0.2.2
           with:
             command: publish
             tag: ${{ needs.tag.outputs.tag }}
@@ -209,7 +209,7 @@ artifact it downloads:
 The condition on the ref keeps a run of the release workflow on a branch
 (a snapshot) from publishing. A project without a release workflow, such
 as a library released by its tags, gets a minimal
-[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.1/skills/brew-action/workflows/cd.yml):
+[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.2/skills/brew-action/workflows/cd.yml):
 a job `release` creates the GitHub release of the tag from its annotation
 when there is none, then the job `hub` runs. A failed publication is a job of its own: rerun
 only it; GoReleaser does not run again, and the links are not computed
@@ -229,14 +229,14 @@ is in the tap.
 
 The CI checks the card on every pull request and push to `main`: the job
 `hub-check` in the project's CI workflow, or
-[`ci.hub.yml`](https://github.com/octomation/brew-action/blob/v0.2.1/skills/brew-action/workflows/ci.hub.yml)
+[`ci.hub.yml`](https://github.com/octomation/brew-action/blob/v0.2.2/skills/brew-action/workflows/ci.hub.yml)
 when the project has none, with a step per hub:
 
 ```yaml
       # hub:check:brew v1
       - name: Check brew
         if: ${{ !cancelled() }}
-        uses: octomation/brew-action@v0.2.1
+        uses: octomation/brew-action@v0.2.2
         with:
           command: check
           catalog-repository: octolab/homebrew-tap
@@ -249,7 +249,7 @@ record, so it is fixed before the tag. The same check runs on your
 machine:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.1 check --name tool
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.2 check --name tool
 ```
 
 See [Check before a tag](/check-command/). Then tag and push as usual. The

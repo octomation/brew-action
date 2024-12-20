@@ -1,6 +1,6 @@
 # brew-action documentation
 
-An English site for brew-action v0.2.1: a landing page that plays one release from the tag to `brew upgrade`, the guides of a project’s release workflow, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
+An English site for brew-action v0.2.2: a landing page that plays one release from the tag to `brew upgrade`, the guides of a project’s release workflow, the reference and the changelog. Nextra 4 on Next.js, the stack and layout shared with octomation/install-action, octomation/vanity-action, octomation/skills-action, octopot/indexit, octomation/maintainer and octopot/sushi.
 
 ## Run locally
 
@@ -72,7 +72,7 @@ The guides restate the action’s contract: when an input, an output, a decision
 PLAYWRIGHT_CORE=/path/to/playwright-core/index.js npm run thumb
 ```
 
-The version label `v0.2.1` is set in `ui-monospace` (Menlo on macOS), weight 600, 26 CSS px, colour `#9a4f0e`; its box in the image is x 133, y 1136, 130×36 px. A release changes only the text of `.version` in `thumb.html` and renders again; the script prints the box of the label in image pixels. Compare the result with the previous image: only the pixels inside that box may change.
+The version label `v0.2.2` is set in `ui-monospace` (Menlo on macOS), weight 600, 26 CSS px, colour `#9a4f0e`; its box in the image is x 133, y 1136, 130×36 px. A release changes only the text of `.version` in `thumb.html` and renders again; the script prints the box of the label in image pixels. Compare the result with the previous image: only the pixels inside that box may change.
 
 ## Change the domain
 

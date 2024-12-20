@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.1",
+  "publisher": "octomation/brew-action@v0.2.2",
   "repository_id": 653571204,
   "repository": "octomation/pulse",
   "tag": "v0.2.1",

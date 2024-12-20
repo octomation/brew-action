@@ -6,9 +6,9 @@ description: The command line of brew-action — check prints the card the tap w
 # Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.1 check [--name NAME] [--formula FILE | --cask FILE] \
+npx --yes github:octomation/brew-action#v0.2.2 check [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.1 check --release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.2.2 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
 ```
 
@@ -121,9 +121,9 @@ Formula/maintainer.rb: Formula maintainer v0.6.2, 4 download(s) from octomation/
 ## The link
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.1 link (--formula FILE | --cask FILE) [--tag TAG] \
+npx --yes github:octomation/brew-action#v0.2.2 link (--formula FILE | --cask FILE) [--tag TAG] \
   [--name NAME] [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.1 link --hub DIR [--catalog OWNER/NAME]
+npx --yes github:octomation/brew-action#v0.2.2 link --hub DIR [--catalog OWNER/NAME]
 ```
 
 The first form is `command: link`: it prints the link the other hubs keep

@@ -7,10 +7,18 @@ import Link from 'next/link'
 
 # One job. A fresh tap.
 
-What each release changes for the workflows that call the action. Before 1.0 every `0.Y.*` release is compatible; a change that asks callers to edit their workflow is the next minor.
+What each release changes for the workflows that call the action.
+
+<Link href="/changelog/v0.2.2/" className="release-entry">
+  <span className="release-label">v0.2.2 · LATEST</span>
+  <h2>One vocabulary for every hub action.</h2>
+  <p>The outputs speak the vocabulary every hub action shares: check gives pass or refuse, link gives link or none, catalog-commit is empty when nothing was committed, and the output warnings is gone. A release marked a draft or a prerelease is a green skip.</p>
+  <p>The links input follows the rules every hub shares, and the skill writes the minimal cd.yml that creates the release the hub job needs; read the breaking changes before moving the pin.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
 
 <Link href="/changelog/v0.2.1/" className="release-entry">
-  <span className="release-label">v0.2.1 · LATEST</span>
+  <span className="release-label">v0.2.1 · STABLE</span>
   <h2>An empty tag is the latest stable release.</h2>
   <p>A run by hand with an empty tag publishes the tag of the latest stable release, neither a draft nor a pre-release, instead of the highest tag, so a tag whose release failed no longer stops it.</p>
   <p>The step tag of the cd.hub.yml skeleton picks it the same way; workflows that call the action change nothing.</p>

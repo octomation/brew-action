@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "profile": "derived",
-  "publisher": "octomation/brew-action@v0.2.1",
+  "publisher": "octomation/brew-action@v0.2.2",
   "repository_id": 1462596894,
   "repository": "octopot/sushi",
   "tag": "v0.3.1",

@@ -6,7 +6,7 @@ description: The reference of brew-action — the three commands, every input an
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/brew-action@v0.2.1
+- uses: octomation/brew-action@v0.2.2
   with:
     command: publish
     tag: ${{ needs.tag.outputs.tag }}
@@ -135,7 +135,7 @@ whatever else is in `catalog/<name>/`.
 ## The record
 
 `catalog/<name>/index.json` follows `schema/brew.cue` and
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.1/CONTRACT.md),
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.2/CONTRACT.md),
 schema 2: the core every OctoLab hub shares, the neighbours, and the
 fields of the tap, `package` and `service`. `publish` checks every record
 with `cue vet -c -d '#Record'` (cue v0.18.0) before it writes.
@@ -225,4 +225,4 @@ project, and pins the tag, marked `# pin: sha after release` on the same
 line and with a note, when there is no network or no such tag yet; a
 later run with the network replaces it by the SHA. The snippets here show
 the version. Dependabot updates the pins of `uses:`, with the comment; it
-does not update the tag of `npx github:octomation/brew-action#v0.2.1`.
+does not update the tag of `npx github:octomation/brew-action#v0.2.2`.

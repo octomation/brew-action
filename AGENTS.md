@@ -258,8 +258,7 @@ proven in practice, and 1.0.0 is a separate decision.
 | something new; existing calls work as before | patch | minor | a new optional input or output, a new kind of package |
 | callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule |
 
-Before 1.0 this is the OctoLab rule: every `0.Y.*` release is compatible, a
-breaking change is the next minor. A new action version rewrites the
+A new action version rewrites the
 record of the next publication, and of a rerun: its `publisher` changes.
 
 ## Releasing

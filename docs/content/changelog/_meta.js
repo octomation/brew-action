@@ -1,5 +1,6 @@
 export default {
   index: { title: 'All releases', theme: { toc: false, breadcrumb: false } },
+  'v0.2.2': 'v0.2.2 — One vocabulary for every hub action.',
   'v0.2.1': 'v0.2.1 — An empty tag is the latest stable release.',
   'v0.2.0': 'v0.2.0 — One variable, one schema, the tap you name.',
   'v0.1.0': 'v0.1.0 — One commit for the Formula and its record.',

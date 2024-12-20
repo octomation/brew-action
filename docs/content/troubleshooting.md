@@ -325,7 +325,7 @@ the next publication of the package writes its commit and its tag.
 ## Notices
 
 ```text
-::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.2, newer than octomation/brew-action@v0.2.1; nothing to do
+::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.3, newer than octomation/brew-action@v0.2.2; nothing to do
 ```
 
 A rerun with an older pin of the action keeps what a newer one wrote.
