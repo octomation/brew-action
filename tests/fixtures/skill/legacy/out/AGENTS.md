@@ -37,10 +37,10 @@ For every release:
 Between releases the hubs do not follow this repository: a change of the description, website or topics reaches them only when the project publishes again. To update the cards without a new release, run the `Hubs` workflow (`.github/workflows/cd.hub.yml`) by hand; an empty tag means the latest stable release.
 <!-- /hub:presentation -->
 
-<!-- hub:brew v2 -->
+<!-- hub:brew v3 -->
 ### Homebrew tap
 
-`cd.hub.yml` publishes this project's Formula or Cask to the Homebrew tap with `octomation/brew-action` (`command: publish`) after the release is built, on stable tags only; on a prerelease tag it does nothing. The tap serves it as `brew install <owner>/tap/<name>`, and its card is `https://brew.octolab.org/<name>/`.
+`cd.hub.yml` publishes this project's Formula or Cask to the Homebrew tap with `octomation/brew-action` (`command: publish`) after the release is built, on stable tags only; on a prerelease tag it does nothing. The tap serves it as `brew install --formula <owner>/tap/<name>` (`--cask` for a Cask), and its card is `https://brew.octolab.org/<name>/`, which carries that command and the other commands of its life.
 
 - GoReleaser writes the package file: `brews` (or `homebrew_casks`) with `skip_upload: true`. The release job keeps `dist/homebrew` as the artifact `homebrew`; the `brew` job of `cd.hub.yml` downloads it and passes the file as the `formula` (or `cask`) input. Every `url` downloads an asset of the tag's GitHub release, and its `sha256` is that asset's checksum.
 - A service: the Formula's `service do` block (from `service:` of the `brews` entry), with its address `http://<name>.localhost:<port>/` in `caveats`, or the `service-url` input. Set `service-open` only when the address alone shows nothing (such as `<binary> service open`).

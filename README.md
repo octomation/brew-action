@@ -22,10 +22,11 @@ the other OctoLab hubs say about the project. Three commands:
   `catalog/<name>/` and `history/<name>/<tag>.json` in one GitHub-signed
   commit, tagged `<name>--vX.Y.Z`;
 - `link`: the link the other hubs keep about the package, its card at
-  `https://brew.octolab.org/<name>/` and its `brew install` command.
+  `https://brew.octolab.org/<name>/` and its `brew` commands, from the
+  same code that writes the card's own `link`.
 
 ```bash
-brew install octolab/tap/maintainer
+brew install --formula octolab/tap/maintainer
 ```
 
 📚 The documentation is at <https://brew-action.octolab.org/>: a quick
@@ -43,7 +44,7 @@ the owner's request. The skills hub serves it as a plugin once a release
 of the action publishes it there; until then copy it from a tag:
 
 ```bash
-mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.2.2.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.2.2/skills/brew-action
+mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.2.3.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.2.3/skills/brew-action
 ```
 
 ## 🚀 Publish from a project
@@ -258,14 +259,16 @@ writes nothing): the name leaves `PUB_BREW`, and one checked commit removes
 ## 🧾 The record
 
 `catalog/<name>/index.json` follows `schema/brew.cue`, which this action
-owns, and `CONTRACT.md`: the core every OctoLab hub shares, the neighbours,
-and the fields of the tap, `package` and `service`:
+owns, and `CONTRACT.md`. It is the card, schema 1, the one number of the
+card of every OctoLab hub: the core every hub shares, the neighbours, the
+fields of the tap, `package` and `service`, the facts read from the package
+file, and the card's `link` with every command a reader runs as it is:
 
 ```json
 {
-  "schema": 2,
+  "schema": 1,
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.2",
+  "publisher": "octomation/brew-action@v0.2.3",
   "repository_id": 325270885,
   "repository": "octomation/maintainer",
   "tag": "v0.6.2",
@@ -299,17 +302,37 @@ and the fields of the tap, `package` and `service`:
     }
   },
   "package": "formula",
-  "service": { "url": null, "open": "maintainer service open" }
+  "service": { "url": null, "open": "maintainer service open" },
+  "platforms": ["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"],
+  "binaries": ["maintainer"],
+  "apps": [],
+  "version_command": "maintainer version",
+  "macos": null,
+  "link": {
+    "url": "https://brew.octolab.org/maintainer/",
+    "install": [{ "id": "brew", "command": "brew install --formula octolab/tap/maintainer" }],
+    "life": [
+      { "role": "upgrade", "command": "brew upgrade --formula octolab/tap/maintainer" },
+      { "role": "remove", "command": "brew uninstall --formula octolab/tap/maintainer" },
+      { "role": "start", "command": "brew services start octolab/tap/maintainer" },
+      { "role": "stop", "command": "brew services stop octolab/tap/maintainer" }
+    ]
+  }
 }
 ```
 
 `profile` is `published` for a record `publish` wrote and `derived` for
-one `describe` wrote. Each publication replaces the record of the release
+one `describe` wrote. The facts are read from the text of the package
+file, never guessed: the Go `os/arch` pairs it downloads for, what it puts
+on `PATH`, the apps of a Cask, the command its test runs to print the
+version, and the lowest macOS it asks for. Each publication replaces the record of the release
 before: the tap shows what it installs. `neighbors` keeps the declared
 neighbours `install`, `skills`, `vanity` and `changelog`, each cut to the
 fields the tap shows; without links there is none. The versions the tap
 has held are files `history/<name>/<tag>.json`: the tag, its commit, the
-day the tap got it, the slogan and the release note.
+day the tap got it, the slogan, the release note, and `install`: the
+card's command for the version the tap holds, `null` for every other,
+since Homebrew installs only the current file.
 
 ### 📋 What a project provides
 
@@ -335,13 +358,20 @@ the workflows above.
   node <brew-action>/scripts/catalog-check.mjs .
   ```
 
-  A record of schema 2 against `schema/brew.cue`, a record of brew-action
-  v0.1.0 (schema 1) with its own rule, the files next to each record
-  (exactly the ones it names), and the history: each file against
-  `#Version` and its record, no history without a record, nothing left of
-  a revoked package.
+  Each card against `schema/brew.cue`, the files next to it (exactly the
+  ones it names), its link against the rule of addresses and its facts
+  against the package file; every package file with its card, and no card
+  behind its package file; and the history: each file against `#Version`
+  and its card, `install` for the version the tap holds and `null` for
+  every other, no history without a card, nothing left of a revoked
+  package. A card of v0.2.0 to v0.2.2 (schema 2) is refused with the fix.
+- **The move to a new card**, once per change of the card and locally:
+  `npx --yes github:octomation/brew-action#v0.2.3 rewrite --hub <tap>`
+  rewrites the cards and the history in place, offline, and leaves the
+  Formulae and the Casks byte for byte; the tap commits it with the move
+  of its pin.
 - **The first filling**, once and locally:
-  `npx --yes github:octomation/brew-action#v0.2.2 describe --hub <tap> [--links <channel>=<file>]…`
+  `npx --yes github:octomation/brew-action#v0.2.3 describe --hub <tap> [--links <channel>=<file>]…`
   writes a derived record for every package
   without a published one, with the neighbours of the other hubs'
   `link --hub` files, and the history of the versions the tap has held;
@@ -350,12 +380,25 @@ the workflows above.
   tap with Contents: write and Variables: read, whose key the projects
   have as secrets.
 
+## ↪️ From brew-action v0.2.2
+
+Breaking, though v0.2.3 is a patch (AGENTS.md, Versions):
+
+- **The card is schema 1**, with the facts of the package file and its
+  `link`: the check refuses the card of v0.2.0 to v0.2.2 (schema 2), and a
+  tap moves with `rewrite` and its pin in one commit (`CONTRACT.md` §4).
+- **The install command names the kind**: `brew install --formula`, not
+  `brew install`; the output `link` carries `life` too.
+- **The history carries `install`**, `null` for a version the tap no
+  longer installs.
+- **The check refuses** a package file without a card and a card behind
+  its package file: both were warnings.
+
 ## ↪️ From brew-action v0.1.0
 
-- The record is schema 2 (`CONTRACT.md`); the tap reads both while it
-  moves. `describe`, once, replaces the records of v0.1.0 with derived
-  ones before any project changes its pin, and the next publication with
-  v0.2.0 makes the record published.
+- The record of v0.1.0 is read by nothing since v0.2.3: `describe`
+  replaces it with a derived card, and the next publication makes the card
+  published.
 - `.github/card.json` is not read any more: the card comes from the
   repository (the block `hub:presentation`). The record keeps `thumb.png`
   and `icon.svg` next to it; there is no `og.png`. The topics of the axes
@@ -373,12 +416,12 @@ the workflows above.
 ## 🧑‍🔧 Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.2 check [--name NAME] [--formula FILE | --cask FILE] \
+npx --yes github:octomation/brew-action#v0.2.3 check [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.2 check --release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.2.3 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
-npx --yes github:octomation/brew-action#v0.2.2 link (--formula FILE | --cask FILE) [--tag TAG] [--name NAME] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.2 link --hub DIR
+npx --yes github:octomation/brew-action#v0.2.3 link (--formula FILE | --cask FILE) [--tag TAG] [--name NAME] [--dir DIR]
+npx --yes github:octomation/brew-action#v0.2.3 link --hub DIR
 ```
 
 The first form is `command: check` on a working copy: the card the tap

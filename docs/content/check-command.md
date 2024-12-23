@@ -1,14 +1,14 @@
 ---
 title: Check before a tag
-description: The command line of brew-action — check prints the card the tap would get from a working copy, the axes, what refuses it and the warnings, before the tag; check --release checks a package file against its published release; link prints the link the other hubs keep.
+description: The command line of brew-action — check prints the card the tap would get from a working copy, the axes, what refuses it and the warnings, before the tag; check --release checks a package file against its published release; link prints the link the other hubs keep; rewrite moves a tap to the card of this version.
 ---
 
 # Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.2 check [--name NAME] [--formula FILE | --cask FILE] \
+npx --yes github:octomation/brew-action#v0.2.3 check [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.2 check --release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.2.3 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
 ```
 
@@ -34,8 +34,11 @@ It reads the repository's metadata and topics through the API with
 the disk, so a new README, picture or icon can be checked before they are
 committed. It prints the part of [the record](/record/) that does not
 depend on the release: `repository_id`, `repository`, `project`, `thumb`,
-`icon`, `package` and `service`. `profile`, `publisher`, `tag`, `sha`,
-`published_at`, `slogan` and `links.release` come with the release.
+`icon`, `package`, `service`, the facts of the package file (`platforms`,
+`binaries`, `apps`, `version_command`, `macos`) and the card's `link`;
+without a package file the facts and `link` are `null`. `profile`,
+`publisher`, `tag`, `sha`, `published_at`, `slogan` and `links.release`
+come with the release.
 
 It refuses on what `publish` only warns about, so that it is fixed before
 the tag:
@@ -48,7 +51,9 @@ the tag:
 - a declared kind the package contradicts: a `service do` block without
   `kind--service`, a Cask with an `app` without `kind--app`, or the
   reverse;
-- `--service-url` or `--service-open` for a package without a service.
+- `--service-url` or `--service-open` for a package without a service;
+- a package file that gives no platform: the card names one at least;
+- a tap without a catalog site this action knows: it gets no card.
 
 Everything else is a warning: a missing description or emoji, a homepage
 that is not https, no `kind--…` or `theme--…` topic, a README without a
@@ -85,6 +90,19 @@ $ GITHUB_TOKEN="$(gh auth token)" brew-action check --name maintainer \
   "service": {
     "url": null,
     "open": "maintainer service open"
+  },
+  "platforms": ["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"],
+  "binaries": ["maintainer"],
+  "apps": [],
+  "version_command": "maintainer version",
+  "macos": null,
+  "link": {
+    "url": "https://brew.octolab.org/maintainer/",
+    "install": [{ "id": "brew", "command": "brew install --formula octolab/tap/maintainer" }],
+    "life": [
+      { "role": "upgrade", "command": "brew upgrade --formula octolab/tap/maintainer" },
+      …
+    ]
   }
 }
 note: axes: kind service, theme dev-workflow, family octolab, status active
@@ -121,9 +139,9 @@ Formula/maintainer.rb: Formula maintainer v0.6.2, 4 download(s) from octomation/
 ## The link
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.2 link (--formula FILE | --cask FILE) [--tag TAG] \
+npx --yes github:octomation/brew-action#v0.2.3 link (--formula FILE | --cask FILE) [--tag TAG] \
   [--name NAME] [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.2 link --hub DIR [--catalog OWNER/NAME]
+npx --yes github:octomation/brew-action#v0.2.3 link --hub DIR [--catalog OWNER/NAME]
 ```
 
 The first form is `command: link`: it prints the link the other hubs keep
@@ -133,16 +151,38 @@ its path gives the kind and the name.
 
 ```console
 $ brew-action link --formula dist/homebrew/Formula/maintainer.rb --tag v0.6.2 --service-url http://maintainer.localhost:17841/
-{"url":"https://brew.octolab.org/maintainer/","install":[{"id":"brew","command":"brew install octolab/tap/maintainer"}],"name":"maintainer","service":true,"service_url":"http://maintainer.localhost:17841/"}
+{"url":"https://brew.octolab.org/maintainer/","install":[{"id":"brew","command":"brew install --formula octolab/tap/maintainer"}],"life":[{"role":"upgrade","command":"brew upgrade --formula octolab/tap/maintainer"},{"role":"remove","command":"brew uninstall --formula octolab/tap/maintainer"},{"role":"start","command":"brew services start octolab/tap/maintainer"},{"role":"stop","command":"brew services stop octolab/tap/maintainer"}],"name":"maintainer","service":true,"service_url":"http://maintainer.localhost:17841/"}
 ```
 
 No link (a prerelease, a private repository, a tap without a known
 catalog site) prints nothing on stdout, the reason on stderr, and exits
 0. `link --hub` prints the links of every package of a working copy of
 the tap, from its records, keyed by repository id:
-`{ "<repository_id>": { "repository", "url", "install", … } }`, for
+`{ "<repository_id>": { "repository", "url", "install", "life", … } }`, for
 [the first filling](/describe/#the-neighbours) of the other hubs.
-Revoked packages are left out.
+Revoked packages are left out, and so is a record that is not a card of
+schema 1, with a note.
+
+## Rewrite a tap
+
+```bash
+npx --yes github:octomation/brew-action#v0.2.3 rewrite --hub DIR [--catalog OWNER/NAME]
+```
+
+`rewrite` moves the cards and the history of a working copy of a tap to
+the form of this version, in place, without the network and without a
+token: each card of schema 2 (v0.2.0 to v0.2.2) or of schema 1 gets
+`schema: 1`, the facts of its package file and its `link` by the rule of
+addresses of `--catalog` (`octolab/homebrew-tap` by default), and each
+`history/<name>/<tag>.json` gets `install`, the card's command for the
+version the tap holds and `null` for every other. Every other field stays,
+the `publisher` and the `profile` included; the Formulae and the Casks
+keep their bytes. It prints the paths it wrote, and `left:` with the
+reason for each file it left as it is: a card behind its package file, a
+record of v0.1.0 or of a newer schema, a card of another name than its
+directory, anything that is not a regular file or a directory. It follows
+no symbolic link, the root included. A second run writes nothing. Run the
+check of the tap after it, and commit both with the move of the tap's pin.
 
 ## Exit codes
 

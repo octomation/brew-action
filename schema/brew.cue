@@ -1,66 +1,81 @@
-// The schema of a package record of the tap: what a catalog shows about a
-// package, written as catalog/<name>/index.json next to Formula/<name>.rb or
-// Casks/<name>.rb, with its picture and its icon next to it.
+// The schema of a package record of the tap, the card of a package: what a
+// catalog shows about it, written as catalog/<name>/index.json next to
+// Formula/<name>.rb or Casks/<name>.rb, with its picture and its icon next
+// to it.
 //
 //   cue vet -c -d '#Record' schema/brew.cue catalog/*/index.json
 //
-// #Record takes both forms a tap holds while it moves to this contract:
-// schema 2, written by brew-action from v0.2.0 on, and schema 1, written by
-// brew-action v0.1.0 through hub-kit (catalog/harness/), until the tap's own
-// describe replaces it with a derived record. #V2 and #V1 check one form
-// each, with plainer messages.
+// One form: schema 1, the number of the card of every hub. The shape grows
+// within schema 1 by fields a reader of schema 1 may ignore; a number above
+// 1 is a change of the shape every hub makes together. brew-action v0.2.0
+// to v0.2.2 wrote the same card, without its link and its facts, as schema
+// 2: #Record refuses that card, and the check of the tap names the fix
+// (publish again, or brew-action rewrite).
 //
 // The common core (repository_id … project.license, thumb, icon) is the
 // core of the hub records, version 1, defined here after the specification
 // the hubs share: the definitions below are this package's own, nothing
 // imports a shared file. The fields of the channel are package and
-// service.
+// service, the facts of the package file (platforms, binaries, apps,
+// version_command, macos) and the card's own link.
 //
 // What CUE cannot see, a tap checks across its files: the directory is
-// catalog/<name>/ and holds index.json and at most thumb.png and icon.svg
-// (schema 1: icon.svg and og.png); thumb and icon name a file that is there,
-// and a file that is there is named; the package file of the record exists,
-// its kind is the record's package, and its version is the tag without the
-// leading v; one name belongs to one repository_id; a published record's
-// name is admitted to its repository_id by the tap's PUB_BREW.
+// catalog/<name>/ and holds index.json and at most thumb.png and icon.svg;
+// thumb and icon name a file that is there, and a file that is there is
+// named; the package file of the record exists, its kind is the record's
+// package, its version is the tag without the leading v, and its facts are
+// the record's; the link is the one the rule of addresses gives for the
+// name in the tap of its own url, every card of one tap; one name belongs
+// to one repository_id; a published record's name is admitted to its
+// repository_id by the tap's PUB_BREW.
 package brew
 
 import (
+	"list"
 	"strings"
 	"time"
 )
 
-// A record of the tap, in either form it may hold, or of a schema newer than
-// this package knows: describe leaves such a record as it is, and the check passes it, since a tap updates its pinned package
-// before a publisher can write the newer schema.
-// The branch is chosen by schema rather than by a disjunction, so that an
-// error names the field at fault and not the schema number.
+// A record of the tap: the card, or a record of a schema newer than this
+// package knows: describe leaves such a record as it is, and the check
+// passes it, since a tap updates its pinned package before a publisher can
+// write the newer schema. The branch is chosen by schema rather than by a
+// disjunction, so that an error names the field at fault and not the
+// schema number.
 #Record: {
 	schema!: int & >=1
-	if schema == 2 {#V2}
-	if schema == 1 {#V1}
-	if schema > 2 {#Newer}
+	if schema == 1 {#Card}
+	if schema > 1 {#Newer}
 }
 
+// A schema above 1 that this package does not know. Schema 2 of
+// brew-action v0.2.0 to v0.2.2 is not one: this package knows it, and
+// refuses it.
 #Newer: {
-	schema!: int & >2
+	schema!: int & >1
+	if schema == 2 {
+		publisher?: !~"^octomation/brew-action@v0\\.2\\.[0-2]$"
+	}
 	...
 }
 
 // ---------------------------------------------------------------------------
-// Schema 2: the common core and the fields of the channel.
+// The card, schema 1: the common core, the fields of the channel and the
+// card's own link.
 
-#V2: {
+#Card: {
 	_core
 
-	// 1 was the record of brew-action v0.1.0, written by hub-kit.
-	schema!: 2
+	// The number of the card of every hub.
+	schema!: 1
+	// the core's, named here for the link below
+	project!: _
 	// published: written by publish in the workflow of the publisher, about
 	// its release. derived: written by describe in the tap for a package with
 	// no record of this contract for the version the tap holds.
 	profile!: "published" | "derived"
 	// The action and its version, in both profiles:
-	// "octomation/brew-action@v0.2.0".
+	// "octomation/brew-action@v0.2.3".
 	publisher!: =~"^octomation/brew-action@v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
 
 	// What the publisher passed about the other hubs at the publication:
@@ -79,6 +94,49 @@ import (
 		service!: null
 	}
 
+	// The facts of the package file at the tag, as the catalog shows them.
+	// The platforms its downloads are for, os/arch with Go's names, sorted.
+	platforms!: [...#Platform] & list.MinItems(1) & list.UniqueItems() & list.IsSorted(list.Ascending)
+	// The commands it puts on PATH: bin.install of a Formula, binary of a
+	// Cask; sorted, empty for a Cask of an app alone.
+	binaries!: [...#Binary] & list.UniqueItems() & list.IsSorted(list.Ascending)
+	// The apps a Cask installs, sorted; empty for a Formula.
+	apps!: [...#App] & list.UniqueItems() & list.IsSorted(list.Ascending)
+	// The command that prints the installed version: the first system call
+	// of the test block of a Formula when it runs one of binaries with one
+	// version flag (version, --version, -version, -v, -V); null when there
+	// is none, when the call runs anything else, and for a Cask.
+	version_command!: (=~"^[A-Za-z0-9._+-]+( [A-Za-z0-9._+=:/@-]+)*$" & strings.MaxRunes(128)) | null
+	// The lowest macOS release the package asks for, as Homebrew names it
+	// (depends_on macos: :tahoe); null when it asks for none.
+	macos!: =~"^[a-z]+(_[a-z]+)*$" | null
+
+	if package == "formula" {
+		apps!: []
+	}
+	if package == "cask" {
+		version_command!: null
+	}
+	if version_command != null {
+		// the command is one of binaries
+		_command: list.Contains(binaries, strings.Split(version_command, " ")[0]) & true
+	}
+
+	// The card's own link, by the rule of addresses of the tap: the page of
+	// the package in the catalog and the commands of its life, each whole
+	// and explicit about the kind. What link prints for the neighbours is
+	// the same url and commands.
+	link!: #CardLink & {
+		url!:     =~"/\(project.name)/$"
+		install!: [{id!: "brew", command!: =~"^brew install --\(package) \(_tap)/\(project.name)$"}]
+		life!: [
+			{role!: "upgrade", command!: =~"^brew upgrade --\(package) \(_tap)/\(project.name)$"},
+			{role!: "remove", command!: =~"^brew uninstall --\(package) \(_tap)/\(project.name)$"},
+			if service != null {{role!: "start", command!: =~"^brew services start \(_tap)/\(project.name)$"}},
+			if service != null {{role!: "stop", command!: =~"^brew services stop \(_tap)/\(project.name)$"}},
+		]
+	}
+
 	// The tap narrows the core: the tag is the version of the package file,
 	// and a published record is about a stable release on GitHub, as the
 	// package file's assets are the release's.
@@ -89,11 +147,42 @@ import (
 	}
 }
 
+// The link of a card, the shape every hub shares: url, the page of the
+// project in the catalog; install, the ways to install the current version,
+// each a whole command line; life, the commands of an installed package by
+// their role. #Card holds each command of the tap to its one form:
+//
+//   url      <site><name>/
+//   install  brew install --formula <tap>/<name>    (--cask for a Cask)
+//   life     upgrade  brew upgrade --formula <tap>/<name>
+//            remove   brew uninstall --formula <tap>/<name>
+//            start    brew services start <tap>/<name>    a service only
+//            stop     brew services stop <tap>/<name>     a service only
+#CardLink: {
+	url!:     #URL
+	install!: [#Command, ...#Command]
+	life?: [...{
+		role!:    "upgrade" | "remove" | "start" | "stop"
+		command!: #Line & strings.MaxRunes(512)
+	}]
+}
+
+// A tap as brew names it, owner/name without the prefix homebrew-, in
+// lower case.
+_tap: "[a-z0-9-]+/[a-z0-9._-]+"
+
+// os/arch, with Go's names: darwin/arm64, linux/amd64.
+#Platform: =~"^[a-z0-9]+/[a-z0-9]+$"
+
+// The name of a command or an app, no path.
+#Binary: =~"^[A-Za-z0-9._+-]+$" & !="." & !=".."
+#App:    #Line & strings.MaxRunes(256) & !~"/"
+
 // The common core of a hub record, version 1, as this
 // package defines it: everything of a record but schema, profile, publisher
 // and the fields of the channel. project.name is in it, its form is the
 // tap's. #CoreFields checks these fields of a record of the tap and lets other fields
-// be; #V2 embeds _core and closes the record. It is not the core of every
+// be; #Card embeds _core and closes the record. It is not the core of every
 // channel: project.name has the tap's form, and the release link is built
 // from the tag without percent-encoding, which is the same for every tag
 // #Tag takes.
@@ -234,8 +323,8 @@ _core: {
 	}
 }
 
-// A command of a neighbour: its id (brew, curl, go-install, go-get, claude,
-// codex, skills, binary today; the list is open) and the line to run.
+// A command of a neighbour: its id (brew, curl, wget, go-install, go-get,
+// claude, codex, skills, binary today; the list is open) and the line to run.
 #Command: {
 	id!:      =~"^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
 	command!: #Line
@@ -282,10 +371,16 @@ _core: {
 	profile!: "published" | "derived"
 	// The action and its version that wrote the file.
 	publisher!: =~"^octomation/brew-action@v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
-	// The field of the channel: which file of the tap installed it. Homebrew
-	// installs only the current file; an older version is listed, not
-	// promised to install.
+	// The field of the channel: which file of the tap installed it.
 	package!: "formula" | "cask"
+	// The commands that install exactly this version: the card's, when the
+	// tap's package file holds this version; null when it does not, since
+	// Homebrew installs only the current file of a tap and keeps no other
+	// version. publish of a newer version turns the file of the version it
+	// replaces to null in its commit.
+	//
+	//   brew install --formula <tap>/<name>    (--cask for a Cask)
+	install!: [{id!: "brew", command!: =~"^brew install --\(package) \(_tap)/[a-z0-9]+(-[a-z0-9]+)*$"}] | null
 
 	if profile == "published" {
 		tag!:          #Stable
@@ -329,52 +424,3 @@ _core: {
 
 // One line of text, trimmed, with single spaces.
 #Line: string & =~"^\\S" & =~"\\S$" & !~"[\\p{Cc}\\x{2028}\\x{2029}]" & !~"\\s{2}" & !~"[\\t\\x{85}\\x{A0}\\x{1680}\\x{2000}-\\x{200A}\\x{202F}\\x{205F}\\x{3000}]"
-
-// ---------------------------------------------------------------------------
-// Schema 1: the released record of brew-action v0.1.0, written by hub-kit
-// from the project's .github/card.json. Read as it is; describe replaces it
-// with a derived record of schema 2. Nothing writes it any more.
-
-#V1: {
-	schema!: 1
-	name!:   =~"^[a-z0-9]+(-[a-z0-9]+)*(/[a-z0-9]+(-[a-z0-9]+)*)*$" & strings.MaxRunes(100)
-	// null only in a record the maintainer wrote by hand.
-	repository!: =~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" | null
-	title!:      _v1text & strings.MaxRunes(60)
-	emoji!:      (_v1text & strings.MaxRunes(16)) | null
-	tagline!:    _v1text & strings.MaxRunes(80)
-	summary!:    _v1text & strings.MaxRunes(400)
-	site!:       _v1url | null
-	changelog!:  (_v1url & =~"\\{version\\}") | null
-	kind!:       "service" | "tool" | "library" | "template"
-	status!:     "active" | "experimental" | "template" | "legacy" | "fork" | "archived" | "personal"
-	icon!:       "icon.svg" | null
-	og!:         "og.png" | null
-	hub!: {
-		local?:    =~"^http://[a-z0-9-]+\\.localhost:\\d{2,5}/$"
-		open?:     bool
-		upstream?: =~"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
-	}
-	publisher!: "maintainer" | =~"^octomation/[a-z-]+-action@v\\d+\\.\\d+\\.\\d+$"
-
-	if publisher != "maintainer" {
-		repository!: string
-	}
-	if hub.open != _|_ if hub.open {
-		hub: local!: string
-	}
-}
-
-// The text of hub-kit: not empty and without the white space JavaScript's
-// trim() removes at its ends. hub-kit counted lengths in UTF-16 units, CUE
-// in code points: a text of astral characters near a limit is a case the two
-// may judge apart.
-_v1text: string & =~"^[^\\s\\x{0B}\\p{Zs}\\x{FEFF}\\x{2028}\\x{2029}]" & =~"[^\\s\\x{0B}\\p{Zs}\\x{FEFF}\\x{2028}\\x{2029}]$"
-
-// hub-kit's https URL is what new URL() parses with the https scheme and a
-// host, after trim(). WHATWG URL parsing is not a regular expression, and it
-// takes more than it seems ("ht\ttps://…" and a leading control character
-// among them), so the schema checks the text only. It never refuses a record
-// hub-kit took. The tap holds no record of schema 1 any more: this form is
-// kept for a tap that still does, until describe replaces the record.
-_v1url: _v1text

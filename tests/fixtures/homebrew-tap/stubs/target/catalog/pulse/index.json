@@ -1,6 +1,7 @@
 {
-  "schema": 2,
+  "schema": 1,
   "profile": "published",
+  "publisher": "octomation/brew-action@v0.2.0",
   "repository_id": 653571204,
   "repository": "octomation/pulse",
   "tag": "v0.2.1",
@@ -10,13 +11,12 @@
   "links": {
     "release": "https://github.com/octomation/pulse/releases/tag/v0.2.1"
   },
-  "publisher": "octomation/brew-action@v0.2.0",
   "project": {
     "name": "pulse",
     "title": "pulse",
     "about": "The one point of view to all external activities.",
     "description": "pulse folds the daily, weekly and monthly GitHub trends of trendshift.io and github.com/trending into one page on your computer that shows only the repositories you have not seen yet. Read a repository without leaving the page, keep what matters with a comment, and export your bookmarks with pulsectl.",
-    "emoji": "📰",
+    "emoji": "\ud83d\udcf0",
     "url": "https://pulse.octolab.org/",
     "kind": "service",
     "theme": "dev-workflow",
@@ -33,5 +33,45 @@
   "service": {
     "url": "http://pulse.localhost:17842/",
     "open": null
+  },
+  "platforms": [
+    "darwin/amd64",
+    "darwin/arm64",
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "binaries": [
+    "pulse",
+    "pulsectl"
+  ],
+  "apps": [],
+  "version_command": "pulse version",
+  "macos": null,
+  "link": {
+    "url": "https://brew.octolab.org/pulse/",
+    "install": [
+      {
+        "id": "brew",
+        "command": "brew install --formula octolab/tap/pulse"
+      }
+    ],
+    "life": [
+      {
+        "role": "upgrade",
+        "command": "brew upgrade --formula octolab/tap/pulse"
+      },
+      {
+        "role": "remove",
+        "command": "brew uninstall --formula octolab/tap/pulse"
+      },
+      {
+        "role": "start",
+        "command": "brew services start octolab/tap/pulse"
+      },
+      {
+        "role": "stop",
+        "command": "brew services stop octolab/tap/pulse"
+      }
+    ]
   }
 }

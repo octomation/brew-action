@@ -10,6 +10,12 @@
     "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.0"
   },
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.2",
-  "package": "formula"
+  "publisher": "octomation/brew-action@v0.2.3",
+  "package": "formula",
+  "install": [
+    {
+      "id": "brew",
+      "command": "brew install --formula octolab/tap/reminders"
+    }
+  ]
 }

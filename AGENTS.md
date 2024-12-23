@@ -7,7 +7,8 @@ the package's record and the file of its version into the tap the caller
 names (`publish`); that tells the other hubs where the package is
 (`link`); and that a project's CI runs before a tag to see the card the tap
 would get (`check`). `describe` fills a tap once, locally, from the command
-line. The action owns the record format,
+line; `rewrite` moves a tap's cards and history to the form of this
+version in place. The action owns the record format,
 `schema/brew.cue`; a tap pins it and builds its site from the packages in
 `Formula/` and `Casks/` and the records in `catalog/`. The first tap is
 [octolab/homebrew-tap](https://github.com/octolab/homebrew-tap) behind
@@ -18,20 +19,24 @@ line. The action owns the record format,
 ```text
 action.yml                node24 action: inputs, outputs
 scripts/action.mjs        the action's entry point: the command, inputs, outputs, step summary
-bin/brew-action.mjs       the command line (npx): check, link, describe
+bin/brew-action.mjs       the command line (npx): check, link, describe, rewrite
 scripts/cli.mjs           the command line: flags and sources
 scripts/core.mjs          the core every hub shares: description, homepage, topics, README, release, thumb.png, icon.svg
 scripts/source.mjs        the source repository: what the core reads at a tag, through the API
-scripts/channel.mjs       the facts of the package file: package, service, app, license; kind against fact
+scripts/channel.mjs       the facts of the package file: package, service, app, license; kind against fact;
+                          the facts of the card: platforms, binaries, apps, version_command, macos
 scripts/package.mjs       the Formula and the Cask: what is read, every rule a package must pass
 scripts/check.mjs         check: the preliminary view, refusals and warnings
 scripts/publish.mjs       publish: tag, gate, release, package, record, neighbours, decision, history, commit, tag
-scripts/link.mjs          link and link --hub: the thin link of a package, the rule of card addresses,
+scripts/address.mjs       the rule of addresses: the site of a tap, the page, install and life of a package;
+                          the one code path of every command, the card's link and link alike
+scripts/link.mjs          link and link --hub: the link of a package for the other hubs,
                           .goreleaser.yml read at the tag, the revoke sign, the neighbours of a record
 scripts/history.mjs       history/<name>/<tag>.json: the file of a version, #Version
 scripts/describe.mjs      describe: the first filling of a working copy of a tap, records and history, checked first
+scripts/rewrite.mjs       rewrite: the cards and the history of a working copy of a tap in the form of this version, in place
 scripts/gate.mjs          PUB_BREW: parsing, decisions, the command that admits a package
-scripts/record.mjs        the record of schema 2, its path and its canonical bytes, the trailers, the tag
+scripts/record.mjs        the card of schema 1, its path and its canonical bytes, the trailers, the tag
 scripts/catalog.mjs       the check of a tap's records: schema, files next to each, names, history, revoked packages
 scripts/catalog-check.mjs the one command a tap runs on its records
 scripts/tap.mjs           the tap through the API: head, files, the commit, retries
@@ -41,7 +46,7 @@ scripts/cue.mjs           cue v0.18.0, from PATH or downloaded and checked by sh
 scripts/schema.mjs        schema/brew.cue: the vet of a record, and cue as the commands take it
 scripts/github.mjs        REST, GraphQL and release assets on fetch
 scripts/dev/              dry-run.mjs and core-out.mjs: the records and cores of the end-to-end check
-schema/brew.cue           the contract: the record of a package in a tap, schema 2 and schema 1, #Version
+schema/brew.cue           the contract: the card of a package in a tap, schema 1 with its link and facts, #Version
 CONTRACT.md               the contract in prose: every field, its source, the commands, the gate, the check
 skills/brew-action/       the skill that connects a project: AGENTS.md blocks, the workflows, the check
 skills/brew-action/scripts/agents.mjs     the hub blocks of AGENTS.md, the old picture's name → thumb.png
@@ -54,7 +59,8 @@ tests/fixtures/hub/       the reference cases and snapshots of the hubs, copied 
 tests/fixtures/project/   a Go project whose .goreleaser.yml writes a Formula and a Cask with skip_upload
 tests/fixtures/dist/      the Formula, the Cask and the checksums GoReleaser v2.20.3 wrote for it
 tests/fixtures/tap/       packages of the live tap: maintainer v0.6.2 (GoReleaser), sushi v0.3.1 (by hand)
-tests/fixtures/record/    the record of the fixture Formula and its picture
+tests/fixtures/record/    the card of the fixture Formula and its picture
+tests/fixtures/homebrew-tap/  the packages of the live tap, its cards as v0.2.2 left them, and stubs
 tests/fixtures/records/   golden: the records and files of versions publish and describe write
 tests/fixtures/skill/     golden: what the skill writes into a new project and over the earlier layout
 tests/golden.mjs          compares output with a golden fixture; UPDATE_FIXTURES=1 rewrites it
@@ -90,8 +96,9 @@ packages of the live tap.
 same form as changelog-action's: the action owns it, a tap pins it.
 `README.md` holds the project's side ("What a project provides") and the
 tap's side ("What a tap provides"); change them together with the schema
-and the code. A change that a tap must follow is a new minor version
-before 1.0: a new required field, a narrower rule, a new type. What the
+and the code. A change that a tap must follow (a new required field, a
+narrower rule, a new type) is named as breaking, by the rule of Versions
+below. What the
 action does around it:
 
 - **The repository, then the gate.** The source repository is read with
@@ -104,14 +111,25 @@ action does around it:
 - **The schema before the write.** The record is built from the
   repository (its metadata and topics), the release, `README.md`,
   `docs/public/thumb.png` and `docs/public/icon.svg` at the tag, the
-  package file and the inputs, then `cue vet -c -d '#Record'` with cue
+  package file and the inputs: the card, schema 1, the one number of the
+  card of every hub, with the facts read from the package file
+  (`platforms`, `binaries`, `apps`, `version_command`, `macos`) and its
+  own `link` by the rule of addresses (`scripts/address.mjs`, the same
+  code as `link`): `brew install --formula|--cask`, upgrade, remove, and
+  `brew services` start and stop for a service. The tap's site comes from
+  `SITES` by `catalog-repository`; a tap without one is refused. Then
+  `cue vet -c -d '#Record'` with cue
   v0.18.0; a record that fails stops the run. What the project presents
   never stops a release: a field that breaks its rule is `null`, with a
   warning. Only identity, admission and the artifact refuse.
 - **One record per package, one file per version.**
   `catalog/<name>/index.json` with `thumb.png` and `icon.svg` next to it,
   rewritten by each publication, and `history/<name>/<tag>.json`, the
-  file of each published version (`#Version`). The record carries the
+  file of each published version (`#Version`), whose `install` is the
+  card's for the version the tap holds and `null` for every other:
+  Homebrew installs only the current file, so a publication that replaces
+  the package turns the file of the replaced version to `null` in the same
+  commit. The record carries the
   `neighbors` the other hubs' `link` steps passed (`links` input). The
   bytes are canonical: two runs of one release write the same bytes,
   which a test keeps.
@@ -138,10 +156,16 @@ action does around it:
   `package.json`, whatever ref a workflow pins (the schema takes no other):
   `cd` refuses a tag that `package.json` disagrees with.
 - **The check of a tap** is `node scripts/catalog-check.mjs <root>`:
-  every record with the schema (schema 2, and the schema 1 of v0.1.0 as
-  `#V1`), a newer schema passed, the files next to each record, the history
-  against its record (`#Version`, the id, every field of the record for the
-  current tag) and revoked packages. A root that is not there refuses. The
+  every card with the schema, a newer schema passed, the files next to
+  each card, the link the rule of addresses gives and one site for every
+  card, the facts against the package file, the history against its card
+  (`#Version`, the id, every field of the card for the current tag,
+  `install`) and revoked packages. A package file without a card, and a
+  card behind its package file, are refusals. The card of v0.2.0 to v0.2.2,
+  schema 2, is refused with the fix: publish again, or `brew-action
+  rewrite --hub .`, which rewrites the cards and
+  the files of the history in place, offline, and leaves the package files
+  byte for byte; the record of v0.1.0 is read by nothing. A root that is not there refuses. The
   tap checks out this repository at one commit, pinned by SHA with the
   version in a comment, and runs that command.
 - **The skill** `skills/brew-action/` ships self-contained: its
@@ -252,11 +276,17 @@ its inputs, outputs, what it writes to the tap and what it accepts. The
 series starts at `v0.1.0`: the contract is not stable until it has been
 proven in practice, and 1.0.0 is a separate decision.
 
-| Change | Before 1.0 | After 1.0 | Examples |
-|:-------|:-----------|:----------|:---------|
+| Change | v0.2, now | After 1.0 | Examples |
+|:-------|:----------|:----------|:---------|
 | a fix inside; callers change nothing | patch | patch | retry logic, an error message, a fix of a check |
 | something new; existing calls work as before | patch | minor | a new optional input or output, a new kind of package |
-| callers must change their workflow, or a release that passed before is now refused | minor | major | an input renamed, removed or made required, a new token permission, a stricter rule |
+| callers must change their workflow, or a release that passed before is now refused | patch, named as breaking | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a tap must follow |
+
+The current minor, v0.2, is the series that breaks the contract until it
+settles: every release in it is a patch, a breaking one included, and its
+release note and tag message name each breaking part plainly, `breaking:`
+first. The next minor, or 1.0.0, is a separate decision, taken when the
+contract holds.
 
 A new action version rewrites the
 record of the next publication, and of a rerun: its `publisher` changes.
@@ -366,7 +396,9 @@ used again; our own rule is stricter: releases and tags stay.
    with the workflow of `main`, and `-f dry-run=true` checks it without
    writing.
 6. Move the SHA pin in the projects' workflows (the skill run again, or
-   Dependabot), and the SHA pin of the check in the taps.
+   Dependabot), and the SHA pin of the check in the taps. A release that
+   changes the card moves the tap first: rewrite its cards with the new
+   version, then move its pin, in one commit, so its check passes.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.

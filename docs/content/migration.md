@@ -10,6 +10,13 @@ what the record holds. The tap reads both forms of the record while it
 moves, so the tap moves first and the projects follow, each at its next
 release.
 
+Since v0.2.3 the record is the card of schema 1, and nothing reads the
+record of v0.1.0 any more: a tap still on v0.1.0 moves straight to v0.2.3,
+fills itself once with `describe` of v0.2.3 (step 4), and only then moves
+the pin of its check. A tap on v0.2.0 to v0.2.2 moves with
+[`rewrite`](/check-command/#rewrite-a-tap): see
+[the record](/record/#from-brew-action-v022).
+
 ## What changes
 
 | | v0.1.0 | v0.2.0 |
@@ -42,11 +49,12 @@ release.
    node <brew-action>/scripts/catalog-check.mjs .
    ```
 
-   It accepts a record of v0.1.0 as it is, so the tap passes before
-   anything is rewritten.
+   v0.2.0 to v0.2.2 accept a record of v0.1.0 as it is, so the tap passes
+   before anything is rewritten; v0.2.3 refuses it, so on v0.2.3 the
+   first filling comes before the move of the pin.
 4. **The first filling.** Once, locally, on a working copy of the tap:
    [`describe`](/describe/) replaces every record of v0.1.0 with a
-   derived record of schema 2 and removes its `og.png`, writes a derived
+   derived card and removes its `og.png`, writes a derived
    record for every package without one, with the neighbours of the other
    hubs' link files, and the history of the versions the tap has held.
    Commit the result as a change of the tap. Nothing runs it again: a

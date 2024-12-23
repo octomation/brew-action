@@ -102,6 +102,12 @@ test('the tokens: the tap token for the tap, the source token for the source', a
   assert.ok(source.length && source.every((r) => r.authorization === 'Bearer source-token'))
 })
 
+test('a tap without a catalog site this action knows is refused before anything is read or written', async () => {
+  await assert.rejects(run({ catalog: 'someone/homebrew-tap' }), (err) => err instanceof UsageError && /^catalog-repository someone\/homebrew-tap: no catalog site this action knows, and the card carries its link to it; the taps with a site are octolab\/homebrew-tap$/.test(err.message))
+  assert.deepEqual(gh.requests, [])
+  assert.equal(gh.commits.length, 1)
+})
+
 test('the gate comes first: refused before the release is read and anything is written', async () => {
   const before = () => gh.requests.every((r) => r.url.includes('/organization-variables') || r.url === `/repos/${SOURCE}`)
   // no PUB_BREW at all: the owner starts it with this package
@@ -262,9 +268,10 @@ test('a newer release replaces the Formula and the record; an older one writes o
   assert.match(gh.file('Formula/hello.rb'), /version "1\.2\.4"/)
   assert.equal(record().tag, 'v1.2.4')
   assert.equal(record().links.release, 'https://github.com/octomation/hello/releases/tag/v1.2.4')
-  assert.deepEqual([...gh.head().changed].sort(), ['Formula/hello.rb', 'catalog/hello/index.json', 'history/hello/v1.2.4.json'], 'the same picture stays')
+  assert.deepEqual([...gh.head().changed].sort(), ['Formula/hello.rb', 'catalog/hello/index.json', 'history/hello/v1.2.3.json', 'history/hello/v1.2.4.json'], 'the same picture stays, and the file of the replaced version loses its install')
   assert.ok(gh.tags.has('hello--v1.2.3') && gh.tags.has('hello--v1.2.4'))
-  assert.ok(gh.file('history/hello/v1.2.3.json') && gh.file('history/hello/v1.2.4.json'))
+  assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).install, null, 'Homebrew installs only the version of the file')
+  assert.deepEqual(JSON.parse(gh.file('history/hello/v1.2.4.json')).install, record().link.install)
   // the older release: its file is there, nothing to do
   const commits = gh.commits.length
   const older = await run()
@@ -286,6 +293,7 @@ test('a newer release replaces the Formula and the record; an older one writes o
   const file = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(file.tag, 'v1.2.3')
   assert.equal(file.listed_at, '2026-02-03T04:05:06Z', 'written anew, listed_at is the date of the tap’s tag')
+  assert.equal(file.install, null, 'the tap installs v1.2.4 only')
   assert.ok(listedAt)
   // a meanwhile newer package does not touch the record of an older tag either
   assert.equal((await run()).decision, 'unchanged')
@@ -298,6 +306,7 @@ test('the history file: listed_at stays as first written, a file of another repo
   assert.deepEqual(first, {
     schema: 1, repository_id: REPOSITORY_ID, tag: TAG, sha: SHA, published_at: '2026-01-02T03:04:05Z', listed_at: '2026-05-06T07:08:09Z', slogan: 'Says hello',
     links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3' }, profile: 'published', publisher: PUBLISHER, package: 'formula',
+    install: [{ id: 'brew', command: 'brew install --formula octolab/tap/hello' }],
   })
   // a new description rewrites the record; the file of the version keeps its listed_at
   gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '👋 Prints its version, politely.' })
@@ -680,6 +689,14 @@ test('a run that published the version meanwhile: other bytes are refused, its l
   gh.moveBeforeCommit = 1
   gh.concurrentFiles = { 'history/hello/v1.2.3.json': JSON.stringify({ ...first, sha: 'f'.repeat(40) }) }
   await assert.rejects(run(), /a version never changes its commit/)
+  // main moves twice, each time with the file: every attempt keeps its listed_at
+  gh.commits.splice(1)
+  gh.tags.clear()
+  gh.moveBeforeCommit = 2
+  gh.concurrentFiles = { 'history/hello/v1.2.3.json': JSON.stringify({ ...first, install: null }) }
+  const twice = await run()
+  assert.equal(twice.decision, 'publish')
+  assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).listed_at, '2020-01-01T00:00:00Z')
 })
 
 test('a renamed repository publishes again by hand: the tap\'s file names its former name', async () => {
@@ -696,11 +713,11 @@ test('a renamed repository publishes again by hand: the tap\'s file names its fo
   assert.equal(again.decision, 'unchanged')
 })
 
-test('a tag older than the tap\'s without a record of schema 2 is refused: the current version goes first', async () => {
+test('a tag older than the tap\'s without a card of schema 1 is refused: the current version goes first', async () => {
   gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
   await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
   gh.push({ 'catalog/hello/index.json': null, 'catalog/hello/thumb.png': null, 'catalog/hello/icon.svg': null, 'history/hello/v1.2.4.json': null })
-  await assert.rejects(run(), /has no record of schema 2 for hello; publish its current version first/)
+  await assert.rejects(run(), /has no card of schema 1 for hello; publish its current version first/)
 })
 
 // edge cases: the sha of a record without a file of its version
@@ -711,13 +728,16 @@ test('a record of the tag names its commit: another one is refused, even without
   await assert.rejects(run(), /names c0ffee0+1 for v1\.2\.3, but it points at e{40}; a version never changes its commit/)
 })
 
-test('an older tag that is the tag of a record behind its package: the file follows the record', async () => {
+test('an older tag that is the tag of a record behind its package: the file follows the record, and the tap for install', async () => {
   await run()
   // the package moved on without a publication (an old pin): the record stays at v1.2.3
   gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.4') })
   gh.release(SOURCE, TAG, { name: `${TAG} — Another slogan.` })
   const out = await run()
-  assert.equal(out.decision, 'unchanged')
+  assert.equal(out.decision, 'history', 'the tap no longer installs v1.2.3')
+  assert.deepEqual([...gh.head().changed], ['history/hello/v1.2.3.json'])
   const v = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(v.slogan, record().slogan)
+  assert.equal(v.install, null)
+  assert.equal((await run()).decision, 'unchanged')
 })

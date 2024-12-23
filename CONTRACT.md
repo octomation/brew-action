@@ -1,25 +1,28 @@
 # brew-action · the contract of the tap record
 
-This text is the contract of the record brew-action writes into the tap. It rests on the core specification every OctoLab hub shares. The schema is `schema/brew.cue`, a file of this package. The commands `check`, `publish`, `link` and the local `describe` implement this text. The inputs and outputs are in `action.yml` beside it.
+This text is the contract of the record brew-action writes into the tap. It rests on the core specification every OctoLab hub shares. The schema is `schema/brew.cue`, a file of this package. The commands `check`, `publish`, `link` and the local `describe` and `rewrite` implement this text. The inputs and outputs are in `action.yml` beside it.
 
 ## 1. The record and its place
 
 - `catalog/<name>/index.json` beside `Formula/<name>.rb` or `Casks/<name>.rb`; the version files are `history/<name>/<tag>.json` (§13).
 - Beside the record, at most two files: `thumb.png` and `icon.svg`, checked copies of the project's files at the tag. There is no fallback `og.png`.
-- Two forms, both accepted by the check:
+- The record is the card, `schema: 1`, the one number of the card of every OctoLab hub. The forms a tap may have held before:
 
-| `schema` | Who writes it | State |
+| Form | Who wrote it | State |
 | --- | --- | --- |
-| 2 | brew-action from v0.2.0: `publish` (profile `published`) and the local `describe` when the tap is first filled (profile `derived`) | current |
-| 1 | brew-action v0.1.0 through hub-kit; the tap held one such record, `catalog/harness/` (with `icon.svg` and `og.png`), and holds none now | released; read as it is and checked against `#V1`, the first filling replaces it with a derived record of `schema: 2` (case 3) |
+| the card, `schema: 1` with `link` and the facts of the package file | brew-action from v0.2.3: `publish` (profile `published`), the local `describe` (profile `derived`) and the local `rewrite` | current |
+| `schema: 2`, without `link` and the facts | brew-action v0.2.0 to v0.2.2 | refused by the check, with the fix: publish again, or `brew-action rewrite --hub .`, which rewrites the cards and the files of the history in place (§7) |
+| `schema: 1` with `name` at the top and no `project` | brew-action v0.1.0 through hub-kit | read by nothing; refused by the check; `describe` replaces it with a derived card (case 3) |
 
-## 2. The fields of a `schema: 2` record and their sources
+A card is told from the record of v0.1.0 by its `project` object. A record of `schema: 2` whose `publisher` is not one of v0.2.0 to v0.2.2, and a record of a schema above 2, is a newer schema: passed (case 2).
+
+## 2. The fields of the card and their sources
 
 The sources: 1 is the artifact and the release, 2 the repository metadata, 4 the files at the tag, 5 an input of the action. The core rules are not repeated here.
 
 | Field | Source in `publish` | Source in `describe` (derived record) |
 | --- | --- | --- |
-| `schema` | 2 | 2 |
+| `schema` | 1 | 1 |
 | `profile` | `published` | `derived` |
 | `publisher` | `octomation/brew-action@v` + `version` from the package's `package.json` | the same; only `profile` tells the profiles apart |
 | `repository_id` | 1: the repository `id` from the API, checked against `GITHUB_REPOSITORY_ID` | 1: `id`; the repository is found by the `repository_id` of the previous record, and without one by `owner/name` from the URLs of the package file |
@@ -39,8 +42,36 @@ The sources: 1 is the artifact and the release, 2 the repository metadata, 4 the
 | `service` | 1: an object when the Formula has a `service do` block, else `null`; always `null` for a Cask | the same |
 | `service.url` | 5: the input `service-url`; without it 1: the first `http://<name>.localhost:<port>/` in the Formula's `caveats`; else `null` | 1: the URL from `caveats`; else `null` |
 | `service.open` | 5: the input `service-open`; else `null` | `null` |
+| `platforms` | 1: the Go `os/arch` pairs the package file downloads for, sorted: each `url` by the blocks around it (`on_macos`, `on_linux`, `on_arm`, `on_intel`, `if Hardware::CPU.arm?`/`.intel?`, `OS.mac?`/`.linux?`, both joined by `&&` naming both, `else` of a condition of one part); a condition with `||`, a negation (`if !…`) or `unless` is not read, and no `url` in its block counts; an os they don't name is that of `depends_on :macos`/`:linux`, else `darwin` for a Cask and both for a Formula; an arch they don't name is that of `depends_on arch:`, else both. The `url` of a `livecheck`, a `resource` or a `patch` block and heredocs are no downloads. A card needs one platform at least: a package file that gives none is refused by `check` and by the check of the tap | the same |
+| `binaries` | 1: what the package puts on `PATH`, sorted: `bin.install` of a Formula (the target of a rename), `binary` of a Cask (its `target:`) | the same |
+| `apps` | 1: the `app` stanzas of a Cask, sorted; `[]` for a Formula | the same |
+| `version_command` | 1: the first `system` call of the Formula's `test do` block when it is `"#{bin}/<binary>"` with one version flag (`version`, `--version`, `-version`, `-v`, `-V`), written `<binary> <flag>`; the binary must be one of `binaries`; `null` for a Cask, without a test block, or when the call runs anything else | the same |
 
-No core field is declared by an input. The facts of the package file stay out of the record, except `package` and `service`: the platforms, the binaries, `app`, the test command, the license and `desc` the catalog reads from its own package file.
+A fact that is not in the form the schema holds it to (an app with a double space, a `macos` name that is not a Homebrew symbol, a binary with a path) is not said clearly and is omitted, never guessed and never written to fail the schema.
+| `macos` | 1: the lowest macOS release the package asks for, as Homebrew names it (`depends_on macos: :tahoe` or `">= :tahoe"`); else `null` | the same |
+| `link` | the rule of addresses (`scripts/address.mjs`) for the tap of `catalog-repository`, the name and the kind: `url`, `install`, `life` (below) | the same, for the tap of `--catalog` |
+
+No core field is declared by an input. The facts above are read from the text of the package file and never guessed: what it does not say plainly is left out. The license and `desc` stay out of the card; the catalog reads them from its own package file.
+
+**The link of the card.** One code path writes it, the same as the output of `link` (§11):
+
+```json
+"link": {
+  "url": "https://brew.octolab.org/pulse/",
+  "install": [{ "id": "brew", "command": "brew install --formula octolab/tap/pulse" }],
+  "life": [
+    { "role": "upgrade", "command": "brew upgrade --formula octolab/tap/pulse" },
+    { "role": "remove", "command": "brew uninstall --formula octolab/tap/pulse" },
+    { "role": "start", "command": "brew services start octolab/tap/pulse" },
+    { "role": "stop", "command": "brew services stop octolab/tap/pulse" }
+  ]
+}
+```
+
+- `url` is the card's page, `<site><name>/`; the site of a tap is a table of this package (`SITES`: `octolab/homebrew-tap` → `https://brew.octolab.org/`). A tap without a site gets no card: `publish`, `describe` and `rewrite` refuse, `check` refuses.
+- `install` is one command, the kind explicit: `brew install --formula <tap>/<name>` or `brew install --cask <tap>/<name>`, where `<tap>` is the tap as `brew` names it, `owner/name` without `homebrew-`, in lower case.
+- `life` is upgrade and remove in the same form, then `brew services start` and `stop` only for a Formula with a service. The name is checked (kebab-case, as in the tap) before any command is written.
+- The schema holds every command to its exact pattern, the name and the kind of the card included: a card of another command is refused, and a reader runs the commands as they are, deriving none.
 
 ## 3. Inputs
 
@@ -69,9 +100,9 @@ The behaviour common to the hub actions follows the core. What is specific to th
 
 ### `check`: at the publisher, before the tag, on the working copy; in CI, the job `hub-check`
 
-- Reads the repository metadata and topics through the API, `README.md` and `docs/public/` from the working copy as they are, and prints a preview: `repository_id`, `repository`, `project.*`, `thumb`, `icon`, `package` and `service`. It has no `profile`, `publisher`, `tag`, `sha`, `published_at`, `slogan`, `links.release` or `neighbors`.
+- Reads the repository metadata and topics through the API, `README.md` and `docs/public/` from the working copy as they are, and prints a preview: `repository_id`, `repository`, `project.*`, `thumb`, `icon`, `package`, `service`, the facts of the package file and `link`. It has no `profile`, `publisher`, `tag`, `sha`, `published_at`, `slogan`, `links.release` or `neighbors`; without a package file the facts and `link` are `null`.
 - Prints the axes it read (`note: axes: kind service, theme dev-workflow, …`) and the values outside the tap's vocabularies (not a refusal: the values are open).
-- Refuses on: a form error of the core rules or of the axes (below); a declared kind against the fact of the channel; an invalid `thumb.png` or `icon.svg`; a name `PUB_BREW` doesn't admit (when a token is given); a `repository_id` other than `GITHUB_REPOSITORY_ID`. Before a refusal for the topics it prints how many of the 20 places are taken.
+- Refuses on: a form error of the core rules or of the axes (below); a declared kind against the fact of the channel; an invalid `thumb.png` or `icon.svg`; a name `PUB_BREW` doesn't admit (when a token is given); a `repository_id` other than `GITHUB_REPOSITORY_ID`; a tap without a site (§2). Before a refusal for the topics it prints how many of the 20 places are taken.
 - The fact of the channel comes from the package file of the input `formula` or `cask` (the build snapshot), else from the tap's file of this name; with neither, the check of the kind is skipped with a warning.
 
 ### Axes
@@ -83,8 +114,8 @@ An axis topic is `<axis>--<value>`, the value `^[a-z0-9]+(-[a-z0-9]+)*$`, the ax
 - **The tag.** The input `tag`; empty (a manual run without a tag), the tag of the latest stable `vX.Y.Z` release of the repository by `GET /repos/<repo>/releases`, neither a draft nor a prerelease; a tag without its release, as after a release workflow that failed, is passed over. A prerelease (`vX.Y.Z-…`), or a tag whose GitHub release is a draft or a prerelease, gives the decision `skip`, a notice and a green step; nothing is written.
 - **Refused, nothing written:** a name `PUB_BREW` doesn't admit; a `repository_id` other than `GITHUB_REPOSITORY_ID`; no GitHub release for the tag; a package file that fails the rules of `docs/content/formula.md` (URLs, sums, version = the tag without `v`); the tap holds a package file of the same version with other content (the artifact of a version never changes); the tap's version file names another `sha` for the tag.
 - **The package file.** From the input `formula`/`cask` (the `homebrew` artifact of the release run). When the working copy has no file (a manual run: there is no artifact, the download has `continue-on-error`), the tap's file of the same version is taken; another version in the tap is a refusal.
-- **A tag older than the tap's package** needs a `schema: 2` record (else a refusal: the current version is published first); only `history/<name>/<tag>.json` is written or updated; the record, the package file and the tap's tags don't change; the commit is `chore(<name>): record <tag>`; the decision is `history`. The package file of that version isn't needed for it: Homebrew installs only the current one, and the version file is a list of publications. When the record lags behind the package and is itself of this tag, the version file repeats the record; the next publication of the current version updates both. A record of this tag with another `sha` is a refusal, with no version file.
-- **Otherwise** one commit: the package file, the record, the version file, `thumb.png` and `icon.svg` when they pass, and the removal of everything else from `catalog/<name>/` (the `og.png` of v0.1.0). The tag `<name>--vX.Y.Z` is set once and never moves. The publication replaces a derived record and a v0.1.0 record of the same name, and a `derived` version file with a `published` one.
+- **A tag older than the tap's package** needs a card of `schema: 1` (else a refusal: the current version is published first); only `history/<name>/<tag>.json` is written or updated, with `install: null`; the record, the package file and the tap's tags don't change; the commit is `chore(<name>): record <tag>`; the decision is `history`. The package file of that version isn't needed for it: Homebrew installs only the current one, and the version file is a list of publications. When the record lags behind the package and is itself of this tag, the version file repeats the record, `install` aside, which is `null`: the tap installs another version. The next publication of the current version updates both. A record of this tag with another `sha` is a refusal, with no version file.
+- **Otherwise** one commit: the package file, the record, the version file, `thumb.png` and `icon.svg` when they pass, and the removal of everything else from `catalog/<name>/` (the `og.png` of v0.1.0). The version file carries the card's `link.install`; the file of the version the package replaces turns to `install: null` in the same commit. The tag `<name>--vX.Y.Z` is set once and never moves. The publication replaces a derived card, a card of v0.2.0 to v0.2.2 and a v0.1.0 record of the same name, and a `derived` version file with a `published` one.
 - A form error gives `null` in the field and a warning; a declared kind against the fact of the channel keeps the declared value, with a warning.
 - The decision: `publish` (a commit with the package and its record, or the record changed on a publish again), `unchanged` (a publish again with nothing changed: no commit), `history` (a tag older than the tap's: only its version file) or `skip` (a tag the tap does not publish). `catalog-commit` is the commit this run wrote, empty when it wrote none.
 
@@ -98,16 +129,24 @@ A manual run of `cd.hub.yml` (`workflow_dispatch`, the input `tag`, empty for th
 
 ### `describe`: locally, once, when the tap is prepared
 
-Not a command of the action: `node <package>/bin/brew-action.mjs describe --hub <tap working copy> [--links <channel>=<file>]… [--name <name>] [--dry-run]`, with `GITHUB_TOKEN` to read the repositories. It writes into the working copy, and the result is committed as an ordinary change of the tap; it commits and pushes nothing itself. No `PUB_BREW` admission is needed: a derived record doesn't need it, and `describe` doesn't touch `published` records.
+Not a command of the action: `node <package>/bin/brew-action.mjs describe --hub <tap working copy> [--catalog <owner>/<tap>] [--links <channel>=<file>]… [--name <name>] [--dry-run]`, with `GITHUB_TOKEN` to read the repositories. It writes into the working copy, and the result is committed as an ordinary change of the tap; it commits and pushes nothing itself. No `PUB_BREW` admission is needed: a derived record doesn't need it, and `describe` doesn't touch `published` records.
 
 For each `Formula/*.rb` and `Casks/*.rb` file, in order:
-- case 2, a record with a schema newer than 2: skipped (`skipped`), before the package file is parsed;
-- a `published` record: left as it is (`kept`); its `tag` lagging behind the package file is a warning;
+- case 2, a record of a newer schema (§1): skipped (`skipped`), before the package file is parsed;
+- a `published` card: left as it is (`kept`); its `tag` lagging behind the package file is a warning; a `published` card of v0.2.0 to v0.2.2 is kept too, with the warning to rewrite the cards first;
 - a revoked package (§13): skipped;
 - a package file without a `vX.Y.Z` tag in its URLs: refused for this entity;
-- case 3, no record, a `schema: 1` record, or an earlier derived one: the whole derived record anew (§2, right column); for `schema: 1`, `og.png` is removed; `neighbors` from the `--links` files. The derived version files (§13) are written too, from the versions of the package file in the tap's git history and the tags `<name>--v*`.
+- case 3, no record, a record of v0.1.0, or an earlier derived card of either schema: the whole derived card anew (§2, right column); for the record of v0.1.0, `og.png` is removed; `neighbors` from the `--links` files. The derived version files (§13) are written too, from the versions of the package file in the tap's git history and the tags `<name>--v*`, each with `install` for the version the package file holds and `null` for every other.
 
-Refused for one entity while the others go on: the version tag is not in the repository; the package file's URLs lead to different repositories or tags; a repository with another id or not visible to the token (`other-repository`); an API error. Before writing, all records pass the check of §7 in a separate directory. Case 1 (reading a `published` record again) is gone: a record is brought up to date by publishing again.
+Refused for one entity while the others go on: the version tag is not in the repository; the package file's URLs lead to different repositories or tags; a repository with another id or not visible to the token (`other-repository`); an API error. Before writing, all records pass the check of §7 in a separate directory, with a package file without a card and a card behind its package file as warnings (the check of the tap refuses them; the warning says so). Case 1 (reading a `published` record again) is gone: a record is brought up to date by publishing again.
+
+### `rewrite`: locally, once per change of the card
+
+Not a command of the action: `node <package>/bin/brew-action.mjs rewrite --hub <tap working copy> [--catalog <owner>/<tap>]` (`octolab/homebrew-tap` by default), without the network and without a token. It moves the cards and the history of a tap to the form of this version in place and prints the paths it wrote; the result is committed as an ordinary change of the tap, together with the move of its pin.
+
+- A card of v0.2.0 to v0.2.2, or a card of `schema: 1`, gets `schema: 1`, the facts of its package file and its `link` by the rule of addresses; every other field stays, the `publisher` and the `profile` included. Each `history/<name>/<tag>.json` of a card it wrote gets `install`: the card's for the version the package file holds, `null` for every other. The bytes are canonical; a file already in the form is not written, so a second run writes nothing.
+- Left as it is and named, exit 1: a card whose tag is not the version of its package file (its facts would not be of its tag: publish it again, or `describe` writes a derived card), a record of v0.1.0 or of a newer schema, a card of another name than its directory, a card without its package file or with both a Formula and a Cask, a directory that is not a package name, and anything that is not a regular file or a directory.
+- It follows no symbolic link, the root included, so it writes nothing outside the working copy; the package files stay byte for byte. Run the check of §7 after it: `rewrite` writes the form, the check judges the tap.
 
 ### The fact of the channel and the channel's warnings
 
@@ -122,13 +161,15 @@ An organization variable open to the tap: a JSON object `{ "<name in the tap>": 
 
 ## 6. The channel fields in the tap's index row
 
-The source of `package` and `service` is the package file (source 1). With a `schema: 2` record, the values come from it, together with its `tag`. Without a record, from the file. `service_url` comes only from the record.
+The source of `package` and `service` is the package file (source 1). With a card, the values come from it, together with its `tag`. Without a card, from the file. `service_url` comes only from the card. The commands, the platforms, the binaries, the apps, the version command and `macos` are the card's: the catalog shows them as they are and derives none.
 
 | Row field | Fact of the package file | In the record |
 | --- | --- | --- |
 | `package` | `Formula/` or `Casks/` | `package` |
 | `service` | a `service do` block in the Formula | `service != null` |
 | `service_url` | — | `service.url`; without a record or a URL, `null` |
+| `link` | — | `link`: `url`, `install`, `life` |
+| `platforms`, `binaries`, `apps`, `version_command`, `macos` | read again by the check, which refuses a card that disagrees | the same fields |
 
 ## 7. The check of the tap's records
 
@@ -141,20 +182,27 @@ node <package>/scripts/catalog-check.mjs .
 The findings are errors (exit 1) and warnings (printed, the exit code unchanged).
 
 Errors:
-- a record fails `cue vet -c -d '#Record'` against `schema/brew.cue` (`schema: 2`, or the `schema: 1` of v0.1.0 as `#V1`); a record of a schema newer than 2 is skipped (case 2);
+- a card fails `cue vet -c -d '#Record'` against `schema/brew.cue`; a record of a newer schema is passed to the schema, which takes it (case 2);
+- a card of v0.2.0 to v0.2.2 (`schema: 2`): refused with the fix, `publish <name> again, or rewrite the cards and the files of the history: brew-action rewrite --hub .`, with `--catalog <owner>/<tap>` added only when the links of the cards name another tap than `octolab/homebrew-tap`; a record of v0.1.0: refused, `describe` writes a derived card in its place;
 - `catalog/<name>/` holds anything but exactly `index.json` and the files the record names, or `project.name` differs from the directory's name;
-- a `history/<name>/*.json` file fails `#Version`, its `tag` differs from the file's name, its `repository_id` differs from the record's; `history/<name>/` without a record;
+- `catalog/` or `history/` holds anything but directories, a symbolic link included (a name with a leading dot, such as `.DS_Store`, is no entry);
+- in a tap (a root with `Formula/` or `Casks/`), a card without its package file `Formula/<name>.rb` or `Casks/<name>.rb`; a root of cards alone, such as the stubs of a site, has no package files to judge by;
+- `link.url` is not the page of the name at a site this package knows, or `link` is not the one the rule of addresses gives for the name, the kind and the service of the card in that tap; the cards of one tap point at more than one tap;
+- a fact (`platforms`, `binaries`, `apps`, `version_command`, `macos`) other than its package file says, a package file that gives no platform, or `service` against the service block of the Formula;
+- a `history/<name>/*.json` file fails `#Version`, its `tag` differs from the file's name, its `repository_id` differs from the record's; `history/<name>/` without a card;
 - the file of the record's current tag differs from the record in any of `repository_id`, `tag`, `sha`, `published_at`, `slogan`, `links.release`, `profile`, `publisher`, `package` (a field absent on both sides is a match; on one side only, a difference), or its `notes` differ from `{url, slogan}` of the record's `changelog` neighbour (no neighbour, no `notes`);
+- `install` of a version file is neither `null` nor exactly the command of the rule of addresses for the card's kind, name and tap, whatever the version; with the package file there, it is `null` for the version the package file holds and the card's tag, or not `null` for every other version (Homebrew installs only the current file);
 - the record's `package` differs from the directory of the package file;
+- a package file without a card and without the sign of a revocation (the project publishes it, or `describe` writes a derived one); a package file version other than the card's `tag`, a card behind its package (publish it again, its Hubs workflow by hand, or `describe` writes a derived card of it); both were warnings before v0.2.3;
 - a revoked package (§13) that still has `catalog/<name>/` or `history/<name>/`.
 
-Warnings: a `published` record without the file of its tag (a record written by a publisher on an old pin; the next publication clears it); a package file without a record and without the sign of a revocation (the first filling writes a derived one); a package file version other than the record's `tag`, an "outdated record", cleared by the next publication.
+Warnings: a `published` card without the file of its tag (a record written by a publisher on an old pin; the next publication clears it).
 
 No `catalog/` or no records: exit 0; no root at all: a refusal, exit 1. `cue` is the pinned v0.18.0 from `PATH` or downloaded and checked against its sha256 (`scripts/cue.mjs`); with neither a network nor `cue`, the check prints the reason and exits with 1.
 
 ## 8. Examples
 
-`tests/fixtures/records/` holds records of real projects of the tap, as the action writes them: `published` (maintainer v0.6.2 with its pictures and version file), `mixed` (the tap's `schema: 1` harness beside the published reminders and pulse), `neighbors` (maintainer with the neighbours from `neighbors.links.json` and `notes` in its version file), `derived` (the derived records of `describe`). These are golden fixtures: the tests (`tests/e2e-hub.test.mjs`) run `publish` and `describe` and compare the result byte for byte; `UPDATE_FIXTURES=1` updates them. The tap keeps a copy for its catalog.
+`tests/fixtures/records/` holds records of real projects of the tap, as the action writes them: `published` (maintainer v0.6.2 with its pictures and version file), `mixed` (the published reminders and pulse beside the derived cards of the tap), `neighbors` (maintainer with the neighbours from `neighbors.links.json` and `notes` in its version file), `derived` (the derived records of `describe`). These are golden fixtures: the tests (`tests/e2e-hub.test.mjs`) run `publish` and `describe` and compare the result byte for byte; `UPDATE_FIXTURES=1` updates them. The tap keeps a copy for its catalog.
 
 ## 9. Workflows
 
@@ -166,7 +214,7 @@ At the publisher, the layout the skill installs (`skills/brew-action/scripts/wor
 
 Removed: `publisher.yml` (the publisher's old `brew.yml`), `describe.yml` (the tap's scheduled `describe`), `build.example.yml` (build settings for the sake of `describe.yml`). The tap's build keeps one command, the check of §7; `repository_dispatch` and turning the schedule back on are not needed.
 
-Pins: each `uses:` is `<action>@<sha> # vX.Y.Z`; the brew-action skill resolves the tag of its own version to a commit SHA when it connects a project (an annotated tag is dereferenced) and writes `octomation/brew-action@<sha> # v0.2.2`; without a network or the tag, `octomation/brew-action@v0.2.2` with a note, and connecting again sets the SHA; in the action's own repository, `uses: ./`. The `Publisher:` trailer and the `publisher` field come from `version` in `package.json`, not from the ref.
+Pins: each `uses:` is `<action>@<sha> # vX.Y.Z`; the brew-action skill resolves the tag of its own version to a commit SHA when it connects a project (an annotated tag is dereferenced) and writes `octomation/brew-action@<sha> # v0.2.3`; without a network or the tag, `octomation/brew-action@v0.2.3` with a note, and connecting again sets the SHA; in the action's own repository, `uses: ./`. The `Publisher:` trailer and the `publisher` field come from `version` in `package.json`, not from the ref.
 
 The skill delivers the action's own release: the `skills` job in this repository's `.github/workflows/cd.hub.yml` (skills-action pinned by SHA) publishes it to the skills hub (§10).
 
@@ -190,15 +238,15 @@ Running it again changes nothing. The main delivery path is the skills hub (the 
 
 ## 11. The tap's link for the neighbours: `link` and `link --hub`
 
-A link is one JSON object of the lean form:
+A link is one JSON object: the card's own `link` (§2), the same code path, with the facts for the neighbours after it:
 
 ```json
-{"url":"https://brew.octolab.org/maintainer/","install":[{"id":"brew","command":"brew install octolab/tap/maintainer"}],"name":"maintainer","service":true,"service_url":"http://maintainer.localhost:17841/"}
+{"url":"https://brew.octolab.org/maintainer/","install":[{"id":"brew","command":"brew install --formula octolab/tap/maintainer"}],"life":[{"role":"upgrade","command":"brew upgrade --formula octolab/tap/maintainer"},{"role":"remove","command":"brew uninstall --formula octolab/tap/maintainer"},{"role":"start","command":"brew services start octolab/tap/maintainer"},{"role":"stop","command":"brew services stop octolab/tap/maintainer"}],"name":"maintainer","service":true,"service_url":"http://maintainer.localhost:17841/"}
 ```
 
-**The rule of card URLs.** The catalog of the tap `octolab/homebrew-tap` shows the package `<name>` at `https://brew.octolab.org/<name>/`; `<name>` is the name in the tap (`Formula/<name>.rb`, `Casks/<name>.rb`). The URL is derived from the input `catalog-repository` and the name; the hub is not read for it. For a tap this rule doesn't cover, the URL is unknown and there is no link. The catalog keeps the package's card at this URL; a change of the URL changes this rule and `SITES` in `scripts/link.mjs` in one change of the contract.
+**The rule of card URLs.** The catalog of the tap `octolab/homebrew-tap` shows the package `<name>` at `https://brew.octolab.org/<name>/`; `<name>` is the name in the tap (`Formula/<name>.rb`, `Casks/<name>.rb`). The URL is derived from the input `catalog-repository` and the name; the hub is not read for it. For a tap this rule doesn't cover, the URL is unknown and there is no link. The catalog keeps the package's card at this URL; a change of the URL changes this rule and `SITES` in `scripts/address.mjs` in one change of the contract.
 
-**The rule of commands.** One command, `id` = `brew`: `brew install <tap>/<name>` for a Formula, `brew install --cask <tap>/<name>` for a Cask; `<tap>` is `catalog-repository` without the prefix `homebrew-` (`octolab/tap`). The command installs the tap's current version, with no tag: Homebrew doesn't install old versions from a tap.
+**The rule of commands.** `install` is one command, `id` = `brew`, the kind explicit: `brew install --formula <tap>/<name>` or `brew install --cask <tap>/<name>`; `<tap>` is `catalog-repository` without the prefix `homebrew-`, in lower case (`octolab/tap`). `life` is upgrade and remove in the same form, and `brew services start`/`stop` only when the link knows the package is a service: a Formula whose `brews` entry has a `service` key. The commands install the tap's current version, with no tag: Homebrew doesn't install old versions from a tap.
 
 **The facts** (each may be absent):
 
@@ -214,7 +262,7 @@ The source of the facts is `.goreleaser.yml` (or `.goreleaser.yaml`) of the work
 
 **The inputs of `link`** are those of `publish`: `catalog-repository`, `formula` or `cask`, `name`, `service-url`, `tag` (empty: the latest stable release), `github-token`; plus `link-file`, where to write the link. The output `link` is the same JSON line, or empty. Locally: `npx … link --formula dist/homebrew/Formula/<name>.rb --tag vX.Y.Z [--service-url …] [--dir <working copy>]`.
 
-**`link --hub <tap working copy>`** prints `{ "<repository_id>": { "repository": "owner/name", <link> } }` from the `schema: 2` records in `catalog/*/index.json`: `name` is the name of the record's directory, `service` is `service != null`, `service_url` is `service.url` when there is one; the kind is the record's `package`. Skipped: `schema: 1` records (they have no `repository_id`), packages without a file, revoked ones (§13). The tap has no private packages: a record is written only about a repository the token can read. Several packages of one repository: the main package gives the link, the one named after the repository (case aside), else the one with the newest tag, else the first by name; a note on stderr names the others.
+**`link --hub <tap working copy>`** prints `{ "<repository_id>": { "repository": "owner/name", <link> } }` from the cards in `catalog/*/index.json`: `name` is the name of the record's directory, `service` is `service != null`, `service_url` is `service.url` when there is one; the kind is the record's `package`. Skipped, with a note: anything but a card of schema 1 (a card of v0.2.0 to v0.2.2, a record of v0.1.0 or of a newer schema), packages without a file, revoked ones (§13). The tap has no private packages: a record is written only about a repository the token can read. Several packages of one repository: the main package gives the link, the one named after the repository (case aside), else the one with the newest tag, else the first by name; a note on stderr names the others.
 
 ## 12. The neighbours in the record: the input `links` and the field `neighbors`
 
@@ -232,7 +280,7 @@ The tap's catalog shows the neighbours and takes these fields from them:
 - empty, not JSON or not an object: a record without `neighbors` and one warning;
 - its own link (`brew`) and undeclared neighbours are dropped silently; an unknown field, silently;
 - `url` is required: an `https://` URL on one line, at most 2048 characters; missing or bad, the whole link is dropped with a warning;
-- `install` is an optional list of `{ id, command }`; an element without a string `id` is dropped with a warning; `id` in the open list `brew`, `curl`, `go-install`, `go-get`, `claude`, `codex`, `skills`, `binary`: a command of another `id` is skipped silently; a command of a known `id` whose `command` is not one non-empty line of at most 512 characters is dropped with a warning; the others stay, none left means no `install`; not a list, `install` is dropped with a warning;
+- `install` is an optional list of `{ id, command }`; an element without a string `id` is dropped with a warning; `id` in the open list `brew`, `curl`, `wget`, `go-install`, `go-get`, `claude`, `codex`, `skills`, `binary`: a command of another `id` is skipped silently; a command of a known `id` whose `command` is not one non-empty line of at most 512 characters is dropped with a warning; the others stay, none left means no `install`; not a list, `install` is dropped with a warning;
 - the facts, each optional, a bad one dropped alone with a warning: `since` a stable tag `vX.Y.Z` without leading zeros; `platforms` a non-empty list of `<os>/<arch>` without duplicates; `skills` a non-empty list of skill names without duplicates (at most 64 characters each, as the schema allows), the first the main one; `name` a tap package name; `service` a boolean; `service_url` one line of at most 512 characters; `slogan` one line of 1 to 48 characters, not ending in a single `.`;
 - then the link is cut to the fields of the table; no neighbour left: a record without `neighbors`, no warning (promise 3). The schema is `#Neighbors` in `schema/brew.cue`; the example is `tests/fixtures/records/neighbors/catalog/maintainer/index.json`. The order of keys in the record: `install`, `skills`, `vanity`, `changelog`; the fields in the order of the table.
 
@@ -254,7 +302,8 @@ Publishing the same tag again recomputes `neighbors` (§4, "Publishing again"); 
 | `profile` | `published` or `derived` |
 | `publisher` | `octomation/brew-action@vX.Y.Z` that wrote the file |
 | `package` | `formula` or `cask`, the channel field |
+| `install` | the card's `link.install` when the tap can install this version, the version its package file holds; `null` for every other: Homebrew installs only the current package file |
 
-For `derived` only `schema`, `repository_id`, `tag`, `profile`, `publisher`, `package` are required: what the first filling doesn't know has no field. Homebrew installs only the current package file, so an old version has no install command: it is a list of publications, not a promise of installation.
+For `derived` only `schema`, `repository_id`, `tag`, `profile`, `publisher`, `package` and `install` are required: what the first filling doesn't know has no field. A version file is a list of publications; its `install` says whether the tap installs that version now. A publication that replaces the package turns the file of the replaced version to `null` in the same commit; `rewrite` and `describe` write the same.
 
 **The sign of a revocation** of a package whose file stays in the tap: a `disable!` or `deprecate!` call in the package file (on one line, or continued after a comma or inside parentheses) whose `because:` is a string starting with the word `revoked`, for example `deprecate! date: "2026-12-06", because: "revoked: <reason>"`. The record `catalog/<name>/` and `history/<name>/` are removed on revocation. By the sign: the catalog doesn't show the package; `describe` and the check of the tap don't count it as a "package without a record" and write no derived record; `link --hub` skips it. A `disable!`/`deprecate!` with another reason is an ordinary package.

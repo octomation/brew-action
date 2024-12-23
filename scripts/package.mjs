@@ -9,8 +9,8 @@ export class UsageError extends Error {}
 export class RefusedError extends Error {}
 
 export const KINDS = {
-  formula: { dir: 'Formula', label: 'Formula', install: 'brew install' },
-  cask: { dir: 'Casks', label: 'Cask', install: 'brew install --cask' },
+  formula: { dir: 'Formula', label: 'Formula' },
+  cask: { dir: 'Casks', label: 'Cask' },
 }
 export const REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 // MAX_SIZE is far above any Formula GoReleaser writes: a bigger file is not one
@@ -18,10 +18,6 @@ export const MAX_SIZE = 1024 * 1024
 
 export const packagePath = (kind, name) => `${KINDS[kind].dir}/${name}.rb`
 export const otherKind = (kind) => (kind === 'formula' ? 'cask' : 'formula')
-
-// tapName is how brew names a tap repository: octolab/homebrew-tap is octolab/tap.
-export const tapName = (repository) => repository.replace(/\/homebrew-/, '/')
-export const installCommand = (kind, name, catalog) => `${KINDS[kind].install} ${tapName(catalog)}/${name}`
 
 // NAME is a package name, as schema/brew.cue takes it: one kebab-case segment.
 export const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/

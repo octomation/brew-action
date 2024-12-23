@@ -8,20 +8,23 @@
 // and a warning, never a refusal: publish refuses on the identity,
 // the admission and the artifact only.
 
-import { factsOf, inapplicable, kindAgainstFact, channelWarnings, serviceOf, SERVICE_URL } from './channel.mjs'
+import { installOf, linkOf, siteOf, SITES, versionInstallOf } from './address.mjs'
+import { cardFacts, factsOf, inapplicable, kindAgainstFact, channelWarnings, serviceOf, SERVICE_URL } from './channel.mjs'
 import { admitted } from './gate.mjs'
-import { historyPath, notesOf, utc, versionOf } from './history.mjs'
+import { historyPath, notesOf, utc, versionOf, withInstall } from './history.mjs'
 import { neighborsOf } from './link.mjs'
 import { diagnosticText, logger } from './log.mjs'
 import {
-  checkName, checkPackage, compareVersions, installCommand, isPrerelease, KINDS, otherKind, packagePath, packageVersion, parseVersion, RefusedError,
+  checkName, checkPackage, compareVersions, isPrerelease, KINDS, otherKind, packagePath, packageVersion, parseVersion, RefusedError,
   REPOSITORY, sourcesOf, UsageError,
 } from './package.mjs'
-import { canonical, MEDIA, parseRecord, PUBLISHER, recordDir, recordOf, recordPath, releaseTag, sameRecord, trailers } from './record.mjs'
+import { canonical, isCard, isOldCard, MEDIA, parseRecord, PUBLISHER, recordDir, recordOf, recordPath, releaseTag, sameRecord, trailers } from './record.mjs'
 import { requireCue, vet } from './schema.mjs'
 import { checksumsOf, coreAt, latestStable, releaseMark, releaseOf, tagCommit } from './source.mjs'
 import { ATTEMPTS, backoff, commitOn, createTag, diff, existingTag, headOf, tagHeld, tapFile, tapList } from './tap.mjs'
 
+// a tag as #Tag of the schema takes one: a path of history/ is made of it
+const TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const refuse = (message) => {
   throw new RefusedError(message)
@@ -85,6 +88,8 @@ export async function publish(opts, deps = {}) {
   if (!REPOSITORY.test(catalog || '')) throw new UsageError(`catalog-repository ${catalog || '(none)'} is not owner/name: name the tap, e.g. octolab/homebrew-tap`)
   if (!opts.publisher) throw new UsageError('the publisher is not known')
   const name = checkName(opts.name)
+  // the card carries its link: a tap without a known catalog site has none
+  if (!siteOf(catalog)) throw new UsageError(`catalog-repository ${catalog}: no catalog site this action knows, and the card carries its link to it; the taps with a site are ${Object.keys(SITES).join(', ')}`)
   const cat = deps.catalogClient
   const src = deps.sourceClient
   if (!tag) {
@@ -96,7 +101,7 @@ export async function publish(opts, deps = {}) {
   const label = KINDS[kind].label
   const path = packagePath(kind, name)
   const ctag = releaseTag(name, tag)
-  const base = { name, version: tag, 'catalog-tag': ctag, kind, path, install: installCommand(kind, name, catalog) }
+  const base = { name, version: tag, 'catalog-tag': ctag, kind, path, install: installOf(kind, name, catalog)[0].command }
   const done = (decision, fields) => {
     log(`decision: ${decision}${opts.dryRun ? ' (dry run, nothing written)' : ''}`)
     return { ...base, decision, changed: false, 'catalog-commit': '', warnings: count(), ...fields }
@@ -168,16 +173,19 @@ export async function publish(opts, deps = {}) {
   for (const w of channelWarnings(built.core.project, facts, service)) warn(`${name}: ${w}`)
   const accepted = neighborsOf(opts.links)
   for (const w of accepted.warnings) warn(`${name}: ${w}`)
-  const record = recordOf({ profile: 'published', publisher: opts.publisher, name, core: built.core, pkg: kind, service, neighbors: accepted.neighbors })
+  const link = linkOf({ catalog, name, kind, service: service !== null })
+  const record = recordOf({ profile: 'published', publisher: opts.publisher, name, core: built.core, pkg: kind, service, facts: cardFacts(text, kind), link, neighbors: accepted.neighbors })
   const bytes = Buffer.from(canonical(record))
   const cue = deps.cue || (await requireCue())
   const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#Record')
   if (invalid.length) refuse(`the record of ${name} does not pass schema/brew.cue:\n${invalid.join('\n')}`)
 
   const dir = recordDir(name)
-  const want = new Map([[path, Buffer.from(text)], [recordPath(name), bytes]])
-  if (built.files.thumb) want.set(`${dir}/thumb.png`, built.files.thumb)
-  if (built.files.icon) want.set(`${dir}/icon.svg`, built.files.icon)
+  // the files of every attempt; each attempt builds its own want from them,
+  // so what one attempt read of the tap never stays in the next
+  const files = new Map([[path, Buffer.from(text)], [recordPath(name), bytes]])
+  if (built.files.thumb) files.set(`${dir}/thumb.png`, built.files.thumb)
+  if (built.files.icon) files.set(`${dir}/icon.svg`, built.files.icon)
   // the names the source had: its record keeps the one of the last
   // publication, and a renamed repository keeps its id
   const before = parseRecord(await tapFile(cat.rest, catalog, recordPath(name), await headOf(cat.rest, catalog)))
@@ -198,10 +206,11 @@ export async function publish(opts, deps = {}) {
   const version = versionOf({
     repositoryId: repo.id, tag, sha: release.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links.release,
     listedAt, notes: notesOf(accepted.neighbors), profile: 'published', publisher: opts.publisher, pkg: kind,
+    install: versionInstallOf({ catalog, name, kind, current: true }),
   })
   const vinvalid = (deps.vet || vet)(cue, canonical(version), '#Version')
   if (vinvalid.length) refuse(`the file of version ${tag} of ${name} does not pass schema/brew.cue:\n${vinvalid.join('\n')}`)
-  want.set(hpath, Buffer.from(canonical(version)))
+  files.set(hpath, Buffer.from(canonical(version)))
   const textBytes = Buffer.from(text)
   const keepTag = () => {
     log(`${ctag} already tags ${tagged}; a tag never moves`)
@@ -210,6 +219,7 @@ export async function publish(opts, deps = {}) {
   for (let attempt = 1; ; attempt++) {
     const head = await headOf(cat.rest, catalog)
     const read = (p) => tapFile(cat.rest, catalog, p, head)
+    const want = new Map(files)
 
     const other = packagePath(otherKind(kind), name)
     if (await read(other)) refuse(`${catalog} holds ${other}: a name is either a Formula or a Cask; a maintainer moves it first`)
@@ -241,15 +251,25 @@ export async function publish(opts, deps = {}) {
     const hnow = parseRecord(await read(hpath))
     if (hnow && hnow.repository_id !== repo.id) refuse(`${catalog}: ${hpath} is of repository ${hnow.repository_id}, not ${repo.id}; a maintainer has to look at it`)
     const rnow = parseRecord(await read(recordPath(name)))
-    if (rnow?.schema === 2 && rnow.tag === tag && rnow.sha && rnow.sha !== release.sha) refuse(`${catalog}: ${recordPath(name)} names ${rnow.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`)
+    if ((isCard(rnow) || isOldCard(rnow)) && rnow.tag === tag && rnow.sha && rnow.sha !== release.sha) refuse(`${catalog}: ${recordPath(name)} names ${rnow.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`)
     if (hnow?.sha && hnow.sha !== release.sha) refuse(`${catalog}: ${hpath} names ${hnow.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`)
-    if (hnow?.listed_at && hnow.listed_at !== version.listed_at) {
-      version.listed_at = hnow.listed_at
-      want.set(hpath, Buffer.from(canonical(version)))
+    // version stays as built; each attempt takes the listed_at it reads
+    if (hnow?.listed_at && hnow.listed_at !== version.listed_at) want.set(hpath, Buffer.from(canonical({ ...version, listed_at: hnow.listed_at })))
+    // the file of the version this one replaces in the tap: Homebrew no
+    // longer installs it, so its install turns to null in the same commit
+    const heldNow = current === null ? null : packageVersion(current)
+    const replaced = new Set([rnow?.tag, heldNow && `v${heldNow}`].filter((t) => typeof t === 'string' && TAG.test(t) && t !== tag))
+    for (const t of replaced) {
+      const p = historyPath(name, t)
+      want.delete(p)
+      const was = parseRecord(await read(p))
+      if (was && was.repository_id === repo.id && Array.isArray(was.install)) want.set(p, Buffer.from(canonical(withInstall(was, null))))
     }
     const recordBytes = await read(recordPath(name))
     const recorded = parseRecord(recordBytes)
-    // a record names its repository by id; one of brew-action v0.1.0 by name
+    // a record names its repository by id; one of brew-action v0.1.0, which
+    // this version does not read as a card, still by name: the guard keeps
+    // a publication from replacing the record of another project
     const elsewhere = Number.isSafeInteger(recorded?.repository_id)
       ? recorded.repository_id !== repo.id
       : typeof recorded?.repository === 'string' && !who.sources.some((s) => s.toLowerCase() === recorded.repository.toLowerCase())
@@ -344,9 +364,9 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
     const head = await headOf(cat.rest, catalog)
     const before = parseRecord(await tapFile(cat.rest, catalog, hpath, head))
     const recorded = parseRecord(await tapFile(cat.rest, catalog, recordPath(name), head))
-    // the file of a version stands next to a record of schema 2:
-    // without one the current version is published first
-    if (recorded?.schema !== 2) refuse(`${catalog} has no record of schema 2 for ${name}; publish its current version first, then ${tag} writes its file of the version`)
+    // the file of a version stands next to a card of schema 1: without
+    // one the current version is published first
+    if (!isCard(recorded)) refuse(`${catalog} has no card of schema 1 for ${name}; publish its current version first, then ${tag} writes its file of the version`)
     if (Number.isSafeInteger(recorded?.repository_id) && recorded.repository_id !== repo.id) refuse(`${catalog}: ${recordPath(name)} describes ${recorded.repository}, not ${caller}; set the name input, or a maintainer moves it`)
     if (before && before.repository_id !== repo.id) refuse(`${catalog}: ${hpath} is of repository ${before.repository_id}, not ${repo.id}; a maintainer has to look at it`)
     if (before?.sha && before.sha !== release.sha) refuse(`${catalog}: ${hpath} names ${before.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`)
@@ -362,11 +382,11 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
     const version = of
       ? versionOf({
         repositoryId: repo.id, tag, sha: recorded.sha, publishedAt: recorded.published_at, slogan: recorded.slogan, release: recorded.links?.release ?? null,
-        listedAt, notes: notesOf(recorded.neighbors), profile: recorded.profile, publisher: recorded.publisher, pkg: recorded.package,
+        listedAt, notes: notesOf(recorded.neighbors), profile: recorded.profile, publisher: recorded.publisher, pkg: recorded.package, install: null,
       })
       : versionOf({
         repositoryId: repo.id, tag, sha: release.sha, publishedAt: built.core.published_at, slogan: built.core.slogan, release: built.core.links.release,
-        listedAt, notes: notesOf(accepted.neighbors), profile: 'published', publisher: opts.publisher, pkg: kind,
+        listedAt, notes: notesOf(accepted.neighbors), profile: 'published', publisher: opts.publisher, pkg: kind, install: null,
       })
     const bytes = Buffer.from(canonical(version))
     const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#Version')

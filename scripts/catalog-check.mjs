@@ -4,17 +4,21 @@
 //
 //   node <package>/scripts/catalog-check.mjs [<tap root>]
 //
-// - every record: cue vet -c -d '#Record' with the package's
-//   schema/brew.cue (schema 2, the schema 1 of brew-action v0.1.0 as #V1);
-//   a schema newer than 2 passes (#Newer);
-// - every record: catalog/<name>/ holds index.json and exactly the files the
-//   record names, and its name is the directory's.
+// - every card: cue vet -c -d '#Record' with the package's schema/brew.cue,
+//   the card of schema 1; a newer schema passes (#Newer); the card of
+//   v0.2.0 to v0.2.2 (schema 2) and the record of v0.1.0 are refused, with
+//   the fix (rewrite, publish again, describe);
+// - every card: catalog/<name>/ holds index.json and exactly the files the
+//   card names, its name is the directory's, its link is the one the rule
+//   of addresses gives, and its facts are those of its package file;
+// - the history against its card, install included; a package file without
+//   a card, and a card behind its package file, are refused.
 //
 // No catalog/ or no records: nothing to check, exit 0. Any problem: every one
 // is printed, exit 1. cue is the pinned v0.18.0: the one on PATH when it is
 // that version, else downloaded and checked against its sha256 (cue.mjs).
-// What needs the package files of the tap or its PUB_BREW is the publish and
-// describe commands'. scripts/catalog.mjs holds the check itself.
+// What needs PUB_BREW is the publish command's. scripts/catalog.mjs holds the
+// check itself.
 import fs from 'node:fs'
 import path from 'node:path'
 

@@ -21,7 +21,7 @@ const PUBLISHED = JSON.parse(readFileSync(join(here, 'fixtures', 'records', 'pub
 const ID = PUBLISHED.repository_id
 const src = replayClient(SNAPSHOTS)
 const publisher = 'octomation/brew-action@v0.2.0'
-const one = (previous, text = FORMULA, links = {}) => describeOne({ name: 'maintainer', kind: 'formula', text, previous }, { src, publisher, links })
+const one = (previous, text = FORMULA, links = {}) => describeOne({ name: 'maintainer', kind: 'formula', text, previous }, { src, publisher, catalog: 'octolab/homebrew-tap', links })
 
 async function refusal(promise) {
   try {
@@ -73,6 +73,16 @@ test('a derived record is written anew, with the neighbours of the link files', 
   assert.equal(fresh.record.profile, 'derived')
   assert.equal(fresh.record.tag, 'v0.6.2')
   assert.equal('neighbors' in fresh.record, false)
+  // the card of schema 1: the facts of the package file and the link of the rule of addresses
+  assert.equal(fresh.record.schema, 1)
+  assert.deepEqual(fresh.record.binaries, ['maintainer'])
+  assert.equal(fresh.record.version_command, 'maintainer version')
+  assert.deepEqual(fresh.record.link.install, [{ id: 'brew', command: 'brew install --formula octolab/tap/maintainer' }])
+  assert.deepEqual(fresh.record.link.life.map((l) => l.role), ['upgrade', 'remove', 'start', 'stop'])
+  // a published card of schema 2 is kept, with the fix
+  const old = await one({ ...PUBLISHED, schema: 2, publisher: 'octomation/brew-action@v0.2.2' })
+  assert.equal(old.action, 'kept')
+  assert.match(old.warnings[0], /rewrite the cards first/)
   const links = {
     // by repository_id
     changelog: { [ID]: { url: 'https://changelog.octolab.org/maintainer/', slogan: 'Keeps checkouts' } },

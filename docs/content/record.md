@@ -1,6 +1,6 @@
 ---
 title: The catalog record
-description: How brew-action writes catalog/<name>/ and history/<name>/ into the tap from the project's repository — the record of schema 2 and its two profiles, where each field comes from, the card from the description, topics, README, picture, icon and release, the neighbours, the history, a revoked package, what a project provides and what a tap provides.
+description: How brew-action writes catalog/<name>/ and history/<name>/ into the tap from the project's repository — the card of schema 1 and its two profiles, where each field comes from, the facts of the package file and the link with every command, the card from the description, topics, README, picture, icon and release, the neighbours, the history, a revoked package, what a project provides and what a tap provides.
 ---
 
 # The catalog record
@@ -18,9 +18,9 @@ is first filled.
 
 ```json
 {
-  "schema": 2,
+  "schema": 1,
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.2",
+  "publisher": "octomation/brew-action@v0.2.3",
   "repository_id": 325270885,
   "repository": "octomation/maintainer",
   "tag": "v0.6.2",
@@ -59,18 +59,35 @@ is first filled.
     }
   },
   "package": "formula",
-  "service": { "url": null, "open": "maintainer service open" }
+  "service": { "url": null, "open": "maintainer service open" },
+  "platforms": ["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"],
+  "binaries": ["maintainer"],
+  "apps": [],
+  "version_command": "maintainer version",
+  "macos": null,
+  "link": {
+    "url": "https://brew.octolab.org/maintainer/",
+    "install": [{ "id": "brew", "command": "brew install --formula octolab/tap/maintainer" }],
+    "life": [
+      { "role": "upgrade", "command": "brew upgrade --formula octolab/tap/maintainer" },
+      { "role": "remove", "command": "brew uninstall --formula octolab/tap/maintainer" },
+      { "role": "start", "command": "brew services start octolab/tap/maintainer" },
+      { "role": "stop", "command": "brew services stop octolab/tap/maintainer" }
+    ]
+  }
 }
 ```
 
-Everything from `repository_id` to `icon` is the core every OctoLab hub
-shares: the same repository gives the same card in every hub that shows
-it. `neighbors` is what the other hubs say about the project, and
-`package` and `service` belong to the tap.
+This is the card, `schema: 1`, the one number of the card of every
+OctoLab hub. Everything from `repository_id` to `icon` is the core every
+hub shares: the same repository gives the same card in every hub that
+shows it. `neighbors` is what the other hubs say about the project;
+`package`, `service`, the facts of the package file and `link` belong to
+the tap.
 
 | Field | From |
 |:--|:--|
-| `schema` | `2` |
+| `schema` | `1` |
 | `profile` | `published` for a record `publish` wrote, `derived` for one `describe` wrote |
 | `publisher` | `octomation/brew-action@vX.Y.Z`, the action's own version, in both profiles |
 | `repository_id` | the GitHub id of the repository, which survives a transfer or a rename; `publish` checks it against the repository the workflow runs in |
@@ -90,17 +107,25 @@ it. `neighbors` is what the other hubs say about the project, and
 | `neighbors` | the input `links` of `publish`, or `--links` of `describe`: the declared neighbours, each cut to the fields the tap shows; absent when there are none |
 | `package` | `formula` or `cask`: which file of the tap installs it |
 | `service` | for a Formula with a `service do` block, `url`, the `service-url` input or the first `http://<name>.localhost:<port>/` in its `caveats`, and `open`, the `service-open` input; `null` without a service block, always `null` for a Cask |
+| `platforms` | the Go `os/arch` pairs the package file downloads for, sorted, by the blocks around each `url` (`on_macos`, `on_linux`, `on_arm`, `on_intel`, `if Hardware::CPU.arm?`, `if OS.mac? && Hardware::CPU.arm?`) and `depends_on`, the urls of `resource` and `livecheck` blocks and of a condition with `unless`, `!` or `||` aside; a Cask is `darwin` unless it says otherwise; one at least, or `check` refuses |
+| `binaries` | what the package puts on `PATH`: `bin.install` of a Formula, `binary` of a Cask, sorted |
+| `apps` | the `app` stanzas of a Cask, sorted; `[]` for a Formula |
+| `version_command` | the first `system` call of the Formula's `test do` block, a binary of the package with one version flag (`version`, `--version`, `-version`, `-v`, `-V`), such as `maintainer version`; `null` for a Cask or when the test runs anything else |
+| `macos` | the lowest macOS the package asks for, as Homebrew names it (`depends_on macos: :tahoe`), else `null` |
+| `link` | the card's page and its commands, by the rule of addresses: `url`, `install` (`brew install --formula` or `--cask`, the tap as `brew` names it), and `life`, upgrade and remove in the same form, `brew services` start and stop only for a service |
 
 Every field but `neighbors` is there in every record: what is absent says
-`null`. The
+`null`. A reader runs the commands of `link` as they are and derives
+none; the schema holds each to its exact form. The
 record is written in one byte form: two-space JSON in the schema's key
 order, everything beyond ASCII escaped (the emoji included), a final
 newline. Two runs of one release write the same bytes, and a record that
 differs only in its spelling counts as the same.
 
-Nothing else of the package file goes into the record: the platforms, the
-binaries, the app, the license and the `desc` are the tap's to read from
-the file it holds.
+The facts are read from the text of the package file and never guessed:
+what it does not say plainly is left out, and the check of the tap reads
+them again and refuses a card that disagrees. The license and the `desc`
+stay out of the record: the tap reads them from the file it holds.
 
 One record per package: each publication replaces the record before it.
 Nothing updates it between publications: a project
@@ -204,7 +229,7 @@ An unknown field goes silently, a bad fact goes with a warning, a link
 without an https `url` of one line and at most 2048 characters goes whole
 with a warning. An element of `install` without a string `id` goes with
 a warning; a command of an `id` outside the open list (`brew`,
-`curl`, `go-install`, `go-get`, `claude`, `codex`, `skills`, `binary`)
+`curl`, `wget`, `go-install`, `go-get`, `claude`, `codex`, `skills`, `binary`)
 goes silently, a command of a known `id` that is not one line of at most
 512 characters goes with a warning. Empty, not JSON or not an object:
 no `neighbors` and a warning. What a record says about its
@@ -212,10 +237,9 @@ neighbours is what the publisher passed when it published, and the next
 publication brings it up to date.
 
 The tap's own link, which the other hubs keep, is
-`{ url, install, name, service, service_url }`: the card
-`https://brew.octolab.org/<name>/`, the command
-`brew install octolab/tap/<name>` (`--cask` for a Cask), and the facts of
-the service from `.goreleaser.yml` at the tag. See
+`{ url, install, life, name, service, service_url }`: the card's own
+`link`, from the same code, and the facts of the service from
+`.goreleaser.yml` at the tag. See
 [the link](/reference/#the-link).
 
 ## The history
@@ -234,8 +258,9 @@ per version the tap has held, `#Version` of `schema/brew.cue`:
   "slogan": "Room to breathe",
   "links": { "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2" },
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.2",
-  "package": "formula"
+  "publisher": "octomation/brew-action@v0.2.3",
+  "package": "formula",
+  "install": [{ "id": "brew", "command": "brew install --formula octolab/tap/maintainer" }]
 }
 ```
 
@@ -248,12 +273,15 @@ per version the tap has held, `#Version` of `schema/brew.cue`:
 | `profile` | `derived` becomes `published` |
 | `publisher` | updated |
 | `package` | `formula` or `cask` |
+| `install` | the card's `link.install` while the tap holds this version, `null` for every other |
 
-`publish` writes the file of its tag with the record; a tag older than
-the tap's package writes only its file. `describe` writes derived files
-for the versions the tap has held, leaving out what it can't know. The
-catalog lists the versions from these files; Homebrew installs only the
-current one.
+`publish` writes the file of its tag with the record, and turns the file
+of the version it replaces to `install: null` in the same commit; a tag
+older than the tap's package writes only its file, with `install: null`.
+`describe` writes derived files for the versions the tap has held, leaving
+out what it can't know. The catalog lists the versions from these files;
+Homebrew installs only the current one, so only its file carries a
+command.
 
 ## A revoked package
 
@@ -277,17 +305,18 @@ a history is a problem of the check.
 ## The schema
 
 `schema/brew.cue` is the contract of the record, and the action owns it;
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.2/CONTRACT.md)
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.3/CONTRACT.md)
 says where each field comes from and what each command does with it.
 
 ```bash
 cue vet -c -d '#Record' schema/brew.cue catalog/*/index.json
 ```
 
-`#Record` takes both forms a tap may hold: schema 2, and schema 1 of
-brew-action v0.1.0, until `describe` or a publication replaces it, and
-`#Version` the files of the history. A record of a schema newer than 2
-passes, and `describe` leaves it as it is: a tap
+`#Record` takes the card of schema 1, and `#Version` the files of the
+history. The card of v0.2.0 to v0.2.2, schema 2, is refused by the check
+of the tap with the fix (below), and the record of v0.1.0 is read by
+nothing. A record of a newer schema passes, and `describe` leaves it as
+it is: a tap
 updates its pin before a publisher writes a newer schema. `publish` vets
 every record before anything is written, with cue v0.18.0: the one on the
 runner's `PATH`, or the release it downloads and checks against its pinned
@@ -326,17 +355,23 @@ is missing, and a warning names it.
   node <brew-action>/scripts/catalog-check.mjs .
   ```
 
-  It checks a record of schema 2 against `schema/brew.cue`, a record of
-  schema 1 with the exact rule of v0.1.0, and that each `catalog/<name>/`
-  holds `index.json` and exactly the files its record names, with the
-  name of its directory. It checks the history: every file against
-  `#Version`, named by its tag, of the repository of its record; the file
-  of the record's tag equal to the record; no history without a record;
-  no record or history of a revoked package. It prints every problem and
-  exits 1 on any. It warns, and passes, on a published record without the
-  file of its tag (a publisher on an old pin), a record behind its
-  package file, and a package without a record. What needs `PUB_BREW` —
+  It checks each card against `schema/brew.cue`, that each
+  `catalog/<name>/` holds `index.json` and exactly the files its card
+  names, with the name of its directory, that its `link` is the one the
+  rule of addresses gives and every card is of one tap, and that its facts
+  are what its package file says. It checks the history: every file
+  against `#Version`, named by its tag, of the repository of its card; the
+  file of the card's tag equal to the card; `install` for the version the
+  tap holds and `null` for every other; no history without a card; no
+  card or history of a revoked package. A package without a card and a
+  card behind its package file are problems too. It prints every problem
+  and exits 1 on any. It warns, and passes, on a published card without
+  the file of its tag (a publisher on an old pin). What needs `PUB_BREW` —
   one name for one repository id — `publish` checks.
+- **The move to a new form of the card**, once, locally:
+  `brew-action rewrite --hub .` rewrites the cards and the history in
+  place, offline, and leaves the Formulae and the Casks byte for byte; the
+  tap commits it with the move of its pin.
 - **The first filling**, once, locally:
   [`describe`](/describe/), then a commit of the result.
 - **The gate**, `PUB_BREW` (see [the gate](/publish/#the-gate)), an
@@ -344,11 +379,22 @@ is missing, and a warning names it.
   on the tap with Contents: write and Variables: read, whose key the
   projects have as secrets.
 
+## From brew-action v0.2.2
+
+The card of v0.2.0 to v0.2.2 is `"schema": 2`, without the facts and
+without `link`. The check of the tap refuses it, naming the fix: the
+project publishes again, or the tap runs
+`brew-action rewrite --hub .` (`--catalog` names a tap other than
+`octolab/homebrew-tap`), which writes the
+facts and the link into each card and `install` into each file of the
+history, and keeps every other field, the `publisher` and the `profile`
+included.
+
 ## From brew-action v0.1.0
 
 A record brew-action v0.1.0 wrote from `.github/card.json` is
-`"schema": 1`, of another form, with `icon.svg` and `og.png` beside it.
-The tap reads it as it is; `describe`, when the tap is first filled,
-replaces it with a derived record of schema 2 and removes `og.png`, and
-the next publication makes it published. `.github/card.json` is not read any more. See
+`"schema": 1`, of another form, with `icon.svg` and `og.png` beside it,
+and no `project`. Nothing reads it since v0.2.3: the check of the tap
+refuses it, and `describe` replaces it with a derived card and removes
+`og.png`; the next publication makes it published. `.github/card.json` is not read any more. See
 [From v0.1.0](/migration/).

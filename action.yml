@@ -33,7 +33,10 @@ inputs:
       check reads the tap's package file with it when it is given.
     required: false
   catalog-repository:
-    description: The tap, owner/name, e.g. octolab/homebrew-tap.
+    description: >-
+      The tap, owner/name, e.g. octolab/homebrew-tap. The card carries its
+      link to the tap's catalog site, so a tap without a site this action
+      knows (octolab/homebrew-tap) is refused by publish and check.
     required: true
   formula:
     description: >-

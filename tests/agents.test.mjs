@@ -32,7 +32,7 @@ function permutations(xs) {
 test('the common block is the canonical text, word for word', (t) => {
   assert.equal(parseBlock(PRESENTATION).channel, 'presentation')
   assert.equal(parseBlock(PRESENTATION).version, 2)
-  assert.equal(parseBlock(BREW).version, 2)
+  assert.equal(parseBlock(BREW).version, 3)
   assert.equal(parseBlock(BREW).channel, 'brew')
   if (!process.env.HUB_PRESENTATION) return t.skip('HUB_PRESENTATION is not set')
   const canonical = /````markdown\n([\s\S]*?)````/.exec(readFileSync(process.env.HUB_PRESENTATION, 'utf8'))[1]
@@ -42,7 +42,7 @@ test('the common block is the canonical text, word for word', (t) => {
 test('an empty file gets the section at the end, then the group', () => {
   const { text, notes } = insert('', SKILLS.brew)
   assert.ok(text.startsWith('## Before a release\n\n<!-- hub:presentation v2 -->\n### How the hubs present this project\n'))
-  assert.ok(text.endsWith('<!-- /hub:presentation -->\n\n<!-- hub:brew v2 -->\n### Homebrew tap\n' + BREW.split('\n').slice(2).join('\n')))
+  assert.ok(text.endsWith('<!-- /hub:presentation -->\n\n<!-- hub:brew v3 -->\n### Homebrew tap\n' + BREW.split('\n').slice(2).join('\n')))
   assert.ok(notes.some((n) => n.includes('Before a release')))
   assert.equal(insert(null, SKILLS.brew).text, text)
 })
@@ -65,14 +65,14 @@ test('a section about releases gets the group right after its heading and one bl
 test('headings inside a block follow the level of the section', () => {
   const text = run(read('old-version.md'))
   assert.ok(text.includes('<!-- hub:presentation v2 -->\n#### How the hubs present this project\n'))
-  assert.ok(text.includes('<!-- hub:brew v2 -->\n#### Homebrew tap\n'))
+  assert.ok(text.includes('<!-- hub:brew v3 -->\n#### Homebrew tap\n'))
 })
 
 test('a block of an older version is replaced as a whole, in place', () => {
   const { text, notes } = insert(read('old-version.md'), SKILLS.brew)
   assert.ok(!text.includes('An older text.') && !text.includes('An older channel text.'))
   assert.ok(notes.some((n) => n === 'hub:presentation v0 replaced with v2'))
-  assert.ok(notes.some((n) => n === 'hub:brew v0 replaced with v2'))
+  assert.ok(notes.some((n) => n === 'hub:brew v0 replaced with v3'))
   assert.ok(text.indexOf('#### Old step') < text.indexOf('<!-- hub:presentation v2 -->'))
 })
 
@@ -101,19 +101,19 @@ test('the common block of another channel stays; ours goes after the previous ch
   const byInstall = run(read('release-section.md'), 'install')
   const both = run(byInstall)
   const p = both.indexOf('<!-- hub:presentation v2 -->')
-  const b = both.indexOf('<!-- hub:brew v2 -->')
+  const b = both.indexOf('<!-- hub:brew v3 -->')
   const i = both.indexOf('<!-- hub:install v1 -->')
   assert.ok(p < b && b < i)
   assert.equal(both.split('<!-- hub:presentation').length, 2)
-  assert.ok(both.includes('<!-- /hub:presentation -->\n\n<!-- hub:brew v2 -->'))
+  assert.ok(both.includes('<!-- /hub:presentation -->\n\n<!-- hub:brew v3 -->'))
   assert.ok(both.includes('<!-- /hub:brew -->\n\n<!-- hub:install v1 -->'))
 })
 
 test('a channel block without the common one gets it right before', () => {
   const lone = read('release-section.md').replace('## Releasing\n', '## Releasing\n\n<!-- hub:skills v1 -->\n### Agent skills\n<!-- /hub:skills -->\n')
   const text = run(lone)
-  assert.ok(text.indexOf('<!-- hub:presentation v2 -->') < text.indexOf('<!-- hub:brew v2 -->'))
-  assert.ok(text.indexOf('<!-- hub:brew v2 -->') < text.indexOf('<!-- hub:skills v1 -->'))
+  assert.ok(text.indexOf('<!-- hub:presentation v2 -->') < text.indexOf('<!-- hub:brew v3 -->'))
+  assert.ok(text.indexOf('<!-- hub:brew v3 -->') < text.indexOf('<!-- hub:skills v1 -->'))
 })
 
 test('a second run changes nothing', () => {

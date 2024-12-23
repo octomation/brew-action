@@ -48,7 +48,7 @@ jobs:
       # hub:link:brew v1
       - name: Link brew
         continue-on-error: true
-        uses: octomation/brew-action@v0.2.2 # pin: sha after release
+        uses: octomation/brew-action@v0.2.3 # pin: sha after release
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
@@ -94,7 +94,7 @@ jobs:
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
           owner: octolab
           repositories: homebrew-tap
-      - uses: octomation/brew-action@v0.2.2 # pin: sha after release
+      - uses: octomation/brew-action@v0.2.3 # pin: sha after release
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}

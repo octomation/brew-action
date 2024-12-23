@@ -1,6 +1,6 @@
 ---
 title: Ship the release. brew upgrade picks it up.
-description: brew-action publishes the Formula or Cask of a GoReleaser release to a Homebrew tap, such as the OctoLab tap. After the release, one job of the project’s release workflow checks the file GoReleaser wrote and commits it to the tap it names with the package’s record, checked against the action’s schema, in one commit signed by GitHub, then tags the release. Documentation for brew-action v0.2.2.
+description: brew-action publishes the Formula or Cask of a GoReleaser release to a Homebrew tap, such as the OctoLab tap. After the release, one job of the project’s release workflow checks the file GoReleaser wrote and commits it to the tap it names with the package’s record, checked against the action’s schema, in one commit signed by GitHub, then tags the release. Documentation for brew-action v0.2.3.
 ---
 
 import Link from 'next/link'
@@ -9,11 +9,11 @@ import { Reveal } from '../components/reveal'
 
 <div className="ba-home">
   <section className="ba-hero">
-    <Link className="release-pill" href="/changelog/v0.2.2/">Latest release · v0.2.2 <span aria-hidden="true">↗</span></Link>
+    <Link className="release-pill" href="/changelog/v0.2.3/">Latest release · v0.2.3 <span aria-hidden="true">↗</span></Link>
     <h1>Ship the release. <em>brew upgrade picks it up.</em></h1>
     <p className="ba-lead">brew-action is the GitHub Action that keeps a Homebrew tap, such as the OctoLab tap, up to date. GoReleaser writes the Formula and leaves it on the runner; one job after the release checks it, asks GitHub whether the project may publish to the tap, and commits the Formula with the package’s record to the tap the job names. A rerun of that job never builds the release again.</p>
     <div className="ba-hero-actions">
-      <Command label="the install command" prompt="$">{'brew install octolab/tap/maintainer'}</Command>
+      <Command label="the install command" prompt="$">{'brew install --formula octolab/tap/maintainer'}</Command>
       <Link className="button-text" href="/quick-start/">Get started <span aria-hidden="true">→</span></Link>
     </div>
     <p className="hero-note">A node24 action · no Ruby · GoReleaser’s Formula or a Cask · open source, MIT</p>
@@ -84,14 +84,14 @@ import { Reveal } from '../components/reveal'
     </Reveal>
     <div className="ba-safe-grid">
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M4 7.5l8 4.5 8-4.5M12 12v9" /></svg><b>release</b><span>goreleaser-action builds the archives, publishes the GitHub release and leaves the Formula in <code>dist/homebrew</code>.</span></div>
-      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h9v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" /><path d="M15 9h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2" /></svg><b>brew</b><span>brew-action writes the Formula and its record to octolab/homebrew-tap, for <code>brew install octolab/tap/…</code>.</span></div>
+      <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M6 6h9v12a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z" /><path d="M15 9h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2" /></svg><b>brew</b><span>brew-action writes the Formula and its record to octolab/homebrew-tap, for <code>brew install --formula octolab/tap/…</code>.</span></div>
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></svg><b>skill</b><span>skills-action publishes the tool’s agent skill to octolab/skills.</span></div>
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12h4l3-7 3 14 3-7h3" /></svg><b>vanity</b><span>vanity-action writes the module’s entry to octolab/vanity, for <code>go get go.octolab.org/…</code>.</span></div>
       <div><svg aria-hidden="true" viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4v11" /><path d="M7 10l5 5 5-5" /><path d="M5 20h14" /></svg><b>install</b><span>install-action writes the installer to octolab/install; its job waits for brew and skill, so the site shows only what works.</span></div>
     </div>
   </section>
 
-  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.2 — One vocabulary for every hub action.</h2><p>The outputs speak the vocabulary every hub action shares, a release marked a draft or a prerelease is a green <code>skip</code>, the <code>links</code> input follows the rules every hub shares, and the skill writes the minimal <code>cd.yml</code> that creates the release the hub job needs.</p></div><Link className="button-primary" href="/changelog/v0.2.2/">Read the release <span aria-hidden="true">→</span></Link></section>
+  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.3 — One number, and the card carries its commands.</h2><p>The card of a package is schema 1, with the facts of its package file and its own <code>link</code>: every <code>brew</code> command a reader runs as it is. The check of a tap refuses a card of schema 2, and <code>brew-action rewrite</code> moves a tap in place.</p></div><Link className="button-primary" href="/changelog/v0.2.3/">Read the release <span aria-hidden="true">→</span></Link></section>
 
   <section className="ba-install">
     <div>
@@ -100,9 +100,9 @@ import { Reveal } from '../components/reveal'
       <p>Let GoReleaser keep the Formula, upload it from the release job, call <code>cd.hub.yml</code> after it, then release as usual. The CI checks the card on every pull request, before the tag.</p>
     </div>
     <div className="install">
-      <Command label="the action" prompt="">{'uses: octomation/brew-action@v0.2.2'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/brew-action@v0.2.3'}</Command>
       <Command label="the GoReleaser setting" prompt="">{'brews: [ { name: <name>, skip_upload: true } ]'}</Command>
-      <Command label="check before a tag">{'npx --yes github:octomation/brew-action#v0.2.2 check --name <name>'}</Command>
+      <Command label="check before a tag">{'npx --yes github:octomation/brew-action#v0.2.3 check --name <name>'}</Command>
     </div>
     <p className="ba-install-note">The <Link href="/quick-start/">quick start</Link> walks through the setting, the card, the workflow and the first release; <Link href="/migration/">From v0.1.0</Link> moves a project and a tap.</p>
   </section>

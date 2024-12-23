@@ -15,7 +15,7 @@ follow, it refuses. `scripts/package.mjs` implements this page.
 
 | Input | Path in the tap | Install |
 |:--|:--|:--|
-| `formula: dist/homebrew/Formula/tool.rb` | `Formula/tool.rb` | `brew install octolab/tap/tool` |
+| `formula: dist/homebrew/Formula/tool.rb` | `Formula/tool.rb` | `brew install --formula octolab/tap/tool` |
 | `cask: dist/homebrew/Casks/tool.rb` | `Casks/tool.rb` | `brew install --cask octolab/tap/tool` |
 
 The name is the file name without `.rb`, or the `name` input: one

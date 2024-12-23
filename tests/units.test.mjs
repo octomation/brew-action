@@ -13,10 +13,11 @@ import { caveatsAddress, factsOf, inapplicable, kindAgainstFact, serviceOf } fro
 import { occupancy } from '../scripts/check.mjs'
 import { releaseSource } from '../scripts/describe.mjs'
 import { historyPath, notesOf, utc, versionOf } from '../scripts/history.mjs'
+import { installOf } from '../scripts/address.mjs'
 import { CUE_VERSION, CueError, ensureCue } from '../scripts/cue.mjs'
 import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { RefusedError } from '../scripts/package.mjs'
-import { asciiJSON, canonical, parseTrailers, recordOf, recordPath, releaseTag, sameRecord, trailers } from '../scripts/record.mjs'
+import { asciiJSON, canonical, isCard, isNewer, isOldCard, parseTrailers, recordOf, recordPath, releaseTag, sameRecord, trailers } from '../scripts/record.mjs'
 import { requireCue, vet } from '../scripts/schema.mjs'
 import { scratch, text } from './fake.mjs'
 
@@ -104,13 +105,20 @@ test('check: how full the topics are before a refusal for them', () => {
   assert.equal(occupancy([...full.slice(0, 18), 'kind-cli'], false).short, 1, 'kind-cli is no axis since v0.2.0: kind--cli is')
 })
 
-test('the record: schema 2 in the order of the schema, one byte form, compared by value', () => {
+test('the record: the card of schema 1 in the order of the schema, one byte form, compared by value', () => {
   const r = JSON.parse(RECORD)
-  const { schema, profile, publisher, project: { name, ...project }, package: pkg, service, ...rest } = r
+  const { schema, profile, publisher, project: { name, ...project }, package: pkg, service, platforms, binaries, apps, version_command, macos, link, ...rest } = r
   const core = { ...rest, project }
-  const built = recordOf({ profile, publisher, name, core, pkg, service })
+  const built = recordOf({ profile, publisher, name, core, pkg, service, facts: { platforms, binaries, apps, version_command, macos }, link })
   assert.equal(canonical(built), RECORD)
-  assert.deepEqual(Object.keys(built), ['schema', 'profile', 'publisher', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'project', 'thumb', 'icon', 'package', 'service'])
+  assert.deepEqual(Object.keys(built), ['schema', 'profile', 'publisher', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'project', 'thumb', 'icon', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos', 'link'])
+  assert.equal(schema, 1)
+  // the card of v0.2.0 to v0.2.2, the card of v0.1.0, a newer schema
+  assert.ok(isCard(r) && !isOldCard(r) && !isNewer(r))
+  assert.ok(isOldCard({ ...r, schema: 2, publisher: 'octomation/brew-action@v0.2.1' }) && !isNewer({ ...r, schema: 2, publisher: 'octomation/brew-action@v0.2.1' }))
+  assert.ok(isNewer({ schema: 2, publisher: 'octomation/brew-action@v0.3.0' }), 'schema 2 by a later action is a newer schema')
+  assert.ok(isNewer({ schema: 3 }))
+  assert.ok(!isCard({ schema: 1, name: 'harness', publisher: 'maintainer' }), 'the record of v0.1.0 is no card')
   assert.equal(canonical(JSON.parse(RECORD)), RECORD, 'the bytes survive a round trip')
   assert.match(asciiJSON({ about: 'naïve — “quoted” 🪢\u007f' }), /"na\\u00efve \\u2014 \\u201cquoted\\u201d \\ud83e\\udea2\u007f"/, 'ASCII as Python escapes it: DEL stays')
   assert.ok(sameRecord(JSON.parse(RECORD), Object.fromEntries(Object.entries(r).reverse())), 'key order does not count')
@@ -135,9 +143,32 @@ test('schema/brew.cue takes the record and refuses what breaks it', () => {
     return problems.join('\n')
   }
   assert.deepEqual(vet(cue, canonical({ ...r, profile: 'derived', tag: 'v1.2.3-rc1', links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3-rc1' } })), [], 'a derived record on a pre-release')
-  assert.deepEqual(vet(cue, canonical({ ...r, service: { url: 'http://hello.localhost:8080/', open: 'hello service open' } })), [])
+  const services = { ...r.link, life: [...r.link.life, { role: 'start', command: 'brew services start octolab/tap/hello' }, { role: 'stop', command: 'brew services stop octolab/tap/hello' }] }
+  assert.deepEqual(vet(cue, canonical({ ...r, service: { url: 'http://hello.localhost:8080/', open: 'hello service open' }, link: services })), [])
   assert.deepEqual(vet(cue, canonical({ schema: 3, anything: true })), [], 'a newer schema passes')
-  assert.match(refused((x) => ({ ...x, package: 'cask', service: { url: 'http://hello.localhost:8080/', open: null } }), 'a Cask has no service'), /service/)
+  assert.deepEqual(vet(cue, canonical({ schema: 2, publisher: 'octomation/brew-action@v0.3.0' })), [], 'so does schema 2 of a later action')
+  assert.match(refused((x) => ({ ...x, schema: 2, publisher: 'octomation/brew-action@v0.2.2' }), 'the card of v0.2.0 to v0.2.2 is no newer schema'), /publisher/)
+  assert.match(refused((x) => ({ schema: 1, name: 'hello', publisher: 'maintainer' }), 'the record of v0.1.0 is no card'), /field not allowed|incomplete|required/)
+  // the facts and the link, each command of its one form
+  const tap = 'octolab/tap/hello'
+  assert.deepEqual(vet(cue, canonical({ ...r, service: { url: null, open: null }, link: { ...r.link, life: [...r.link.life, { role: 'start', command: `brew services start ${tap}` }, { role: 'stop', command: `brew services stop ${tap}` }] } })), [], 'a service starts and stops')
+  refused((x) => ({ ...x, service: { url: null, open: null } }), 'a service without start and stop')
+  refused((x) => ({ ...x, link: { ...x.link, life: [...x.link.life, { role: 'start', command: `brew services start ${tap}` }] } }), 'start without a service')
+  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: `brew install ${tap}` }] } }), 'the kind is explicit')
+  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: `brew install --formula ${tap}; rm -rf ~` }] } }), 'one command and nothing else')
+  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: 'brew install --formula octolab/tap/other' }] } }), 'the card\'s own name')
+  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: `brew install --cask ${tap}` }] } }), 'the card\'s own kind')
+  refused((x) => ({ ...x, link: { ...x.link, url: 'https://brew.octolab.org/other/' } }), 'the card\'s own page')
+  refused((x) => ({ ...x, link: { ...x.link, life: x.link.life.slice(1) } }), 'upgrade and remove, in this order')
+  refused((x) => { delete x.link; return x }, 'a card carries its link')
+  refused((x) => ({ ...x, platforms: ['linux/amd64', 'darwin/arm64'] }), 'the platforms sorted')
+  refused((x) => ({ ...x, platforms: [] }), 'at least one platform')
+  refused((x) => ({ ...x, binaries: ['bin/hello'] }), 'a binary is a name')
+  refused((x) => ({ ...x, version_command: 'other --version' }), 'the version command runs a binary of the package')
+  refused((x) => ({ ...x, version_command: 'hello; rm -rf ~' }), 'plain arguments')
+  refused((x) => ({ ...x, apps: ['Hello.app'] }), 'a Formula has no app')
+  refused((x) => ({ ...x, macos: 'Tahoe' }), 'macos is the symbol of Homebrew')
+  assert.match(refused((x) => ({ ...x, package: 'cask', apps: [], version_command: null, service: { url: 'http://hello.localhost:8080/', open: null } }), 'a Cask has no service'), /service/)
   assert.match(refused((x) => ({ ...x, extra: 1 }), 'a closed struct'), /extra: field not allowed/)
   assert.match(refused((x) => ({ ...x, tag: 'v1.2.4' }), 'the release link follows the tag'), /links\.release: conflicting values/)
   refused((x) => ({ ...x, project: { ...x.project, name: 'Hello' } }), 'a kebab-case name')
@@ -160,15 +191,15 @@ test('schema/brew.cue: the neighbours, the open values of the axes', () => {
     vanity: { url: 'https://go.octolab.org/hello', install: [{ id: 'go', command: 'go install go.octolab.org/hello@latest' }] },
     changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' },
   }
-  const { package: pkg, service, ...head } = r
-  ok({ ...head, neighbors, package: pkg, service }, 'every declared neighbour')
-  ok({ ...head, neighbors: { skills: { url: 'https://skills.octolab.org/hello/' } }, package: pkg, service }, 'a url alone')
-  bad({ ...head, neighbors: { brew: { url: 'https://brew.octolab.org/hello/' } }, package: pkg, service }, 'the tap is no neighbour of itself')
-  bad({ ...head, neighbors: { skills: { skills: ['hello'] } }, package: pkg, service }, 'no url')
-  bad({ ...head, neighbors: { skills: { url: 'http://skills.octolab.org/hello/' } }, package: pkg, service }, 'not https')
-  bad({ ...head, neighbors: { skills: { url: 'https://s.example/', skills: [] } }, package: pkg, service }, 'an empty list')
-  bad({ ...head, neighbors: { changelog: { url: 'https://c.example/', slogan: 'x'.repeat(49) } }, package: pkg, service }, 'a slogan of 49 runes')
-  bad({ ...head, neighbors: { install: { url: 'https://i.example/', install: [{ id: 'Curl', command: 'x' }] } }, package: pkg, service }, 'a command id is kebab-case')
+  const with_ = (n) => ({ ...r, neighbors: n })
+  ok(with_(neighbors), 'every declared neighbour')
+  ok(with_({ skills: { url: 'https://skills.octolab.org/hello/' } }), 'a url alone')
+  bad(with_({ brew: { url: 'https://brew.octolab.org/hello/' } }), 'the tap is no neighbour of itself')
+  bad(with_({ skills: { skills: ['hello'] } }), 'no url')
+  bad(with_({ skills: { url: 'http://skills.octolab.org/hello/' } }), 'not https')
+  bad(with_({ skills: { url: 'https://s.example/', skills: [] } }), 'an empty list')
+  bad(with_({ changelog: { url: 'https://c.example/', slogan: 'x'.repeat(49) } }), 'a slogan of 49 runes')
+  bad(with_({ install: { url: 'https://i.example/', install: [{ id: 'Curl', command: 'x' }] } }), 'a command id is kebab-case')
   // values outside the dictionaries are valid; archived is the flag
   ok({ ...r, project: { ...r.project, kind: 'game', theme: 'fun-stuff', family: 'mine' } }, 'open values')
   bad({ ...r, project: { ...r.project, status: 'archived' } }, 'archived is the flag')
@@ -186,12 +217,14 @@ test('the file of a version: history/<name>/<tag>.json, schema #Version', () => 
   const published = versionOf({
     repositoryId: 4242, tag: 'v1.2.3', sha: 'c'.repeat(40), publishedAt: '2026-01-02T03:04:05Z', slogan: 'Says hello', release: 'https://github.com/octomation/hello/releases/tag/v1.2.3',
     listedAt: '2026-02-03T04:05:06Z', notes: notesOf(neighbors), profile: 'published', publisher: 'octomation/brew-action@v0.2.0', pkg: 'formula',
+    install: installOf('formula', 'hello', 'octolab/homebrew-tap'),
   })
-  assert.deepEqual(Object.keys(published), ['schema', 'repository_id', 'tag', 'sha', 'published_at', 'listed_at', 'slogan', 'links', 'notes', 'profile', 'publisher', 'package'])
+  assert.deepEqual(Object.keys(published), ['schema', 'repository_id', 'tag', 'sha', 'published_at', 'listed_at', 'slogan', 'links', 'notes', 'profile', 'publisher', 'package', 'install'])
   assert.deepEqual(vet(cue, canonical(published), '#Version'), [])
-  // derived: what is not known is left out
+  // derived: what is not known is left out; a version the tap no longer
+  // holds installs with nothing
   const derived = versionOf({ repositoryId: 4242, tag: 'v0.1.0-rc.1', listedAt: null, profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', pkg: 'cask' })
-  assert.deepEqual(derived, { schema: 1, repository_id: 4242, tag: 'v0.1.0-rc.1', profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', package: 'cask' })
+  assert.deepEqual(derived, { schema: 1, repository_id: 4242, tag: 'v0.1.0-rc.1', profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', package: 'cask', install: null })
   assert.deepEqual(vet(cue, canonical(derived), '#Version'), [])
   const noRelease = versionOf({ repositoryId: 4242, tag: 'v0.1.0', sha: 'c'.repeat(40), publishedAt: null, slogan: null, release: null, profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', pkg: 'formula' })
   assert.deepEqual(vet(cue, canonical(noRelease), '#Version'), [])
@@ -203,6 +236,11 @@ test('the file of a version: history/<name>/<tag>.json, schema #Version', () => 
   refused({ ...published, extra: 1 }, 'a closed struct')
   refused({ ...published, notes: { slogan: 'x' } }, 'notes need a url')
   refused({ ...published, listed_at: '2026-02-03' }, 'a time')
+  const { install, ...noInstall } = published
+  refused(noInstall, 'install is there, null when the tap cannot install the version')
+  refused({ ...published, install: [{ id: 'brew', command: 'brew install --cask octolab/tap/hello' }] }, 'the kind of the file')
+  refused({ ...published, install: [{ id: 'brew', command: 'brew install --formula octolab/tap/hello && x' }] }, 'one command')
+  refused({ ...published, install: [] }, 'one command or null')
 })
 
 test('cue: an override, or a download checked by its sha256, and a failure is a refusal', async () => {

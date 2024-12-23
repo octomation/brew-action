@@ -78,6 +78,26 @@ record is vetted with cue itself, not with a port of its rules: v0.18.0,
 from the runner's `PATH` or downloaded and checked against its pinned
 sha256, before anything is written.
 
+## The card carries its commands
+
+A page built from the cards of several hubs used to know each hub's rule
+of addresses: how the tap is named, where `--cask` goes, what `brew
+uninstall` takes. Each page repeated the rule, and a page that got it
+wrong showed a command that does not work. So the card carries its own
+`link`: the page and every command a reader runs, written by one module,
+`scripts/address.mjs`, the same code that prints `link` for the other
+hubs, and held by the schema to its exact form. The kind is always named,
+`--formula` or `--cask`: a name that is both a Formula elsewhere and a
+Cask here installs what the card shows. The facts a page shows, the
+platforms, the binaries, the apps, the command that prints the version,
+the lowest macOS, are read once from the package file by the action, and
+the check of the tap reads them again: a page derives nothing. The card
+of every hub is `schema: 1`, one number for one form of the card.
+
+The cost is a breaking patch, v0.2.3, and one move of the tap: `rewrite`
+writes the new fields into every card in place, without the network, and
+the Formulae and the Casks keep their bytes.
+
 ## The card from the repository
 
 A project already says what it is: in the description of its repository,
@@ -134,7 +154,9 @@ one replaces the record before it. `brew` installs only the Formula the
 tap holds now, and the record describes what it installs. Beside it,
 `history/<name>/<tag>.json` is one small file per version the tap has
 held, written in the commit of its publication: the tag, its commit, the
-day the tap got it, the slogan and the release note. The catalog builds
+day the tap got it, the slogan and the release note, and whether the tap
+installs it: `install` is the card's command for the version the tap
+holds and `null` for every other. The catalog builds
 its list of versions from these files, not from the tags of the tap or
 the history of git; no copies of cards or package files are kept, and an
 older version is listed, not installable.

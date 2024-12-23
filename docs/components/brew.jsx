@@ -60,7 +60,7 @@ export function ReleaseStage() {
           <div className="ba-job ba-beat" style={{ '--d': 2 }}>
             <span className="ba-job-dot" aria-hidden="true" />
             <span><b>cd</b> · Publishing the Formula</span>
-            <small>uses: octomation/brew-action@v0.2.2</small>
+            <small>uses: octomation/brew-action@v0.2.3</small>
           </div>
         </section>
 
@@ -94,7 +94,7 @@ export function ReleaseStage() {
       </div>
 
       <div className="ba-goget">
-        <p className="ba-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>$</b> brew upgrade octolab/tap/maintainer</p>
+        <p className="ba-beat" key={`up-${run}`} style={{ '--d': 9.2 }}><b>$</b> brew upgrade --formula octolab/tap/maintainer</p>
         <p className="ba-beat ba-term-out" key={`done-${run}`} style={{ '--d': 9.8 }}>==&gt; Upgrading octolab/tap/maintainer 0.6.1 -&gt; 0.6.2</p>
         <button type="button" className="ba-replay" onClick={() => setRun(run + 1)}>Run it again <span aria-hidden="true">↻</span></button>
       </div>
@@ -123,7 +123,7 @@ export function JobFigure() {
         {'    '}- {c('# the Formula GoReleaser left in the release job')}{'\n'}
         {'      '}{k('uses')}: {s('actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333')} {c('# v8.0.2')}{'\n'}
         {'      '}{k('with')}: {'{'} {k('name')}: homebrew, {k('path')}: dist/homebrew {'}'}{'\n'}
-        <span className="hl">{'    '}- {k('uses')}: {s('octomation/brew-action@v0.2.2')}</span>{'\n'}
+        <span className="hl">{'    '}- {k('uses')}: {s('octomation/brew-action@v0.2.3')}</span>{'\n'}
         <span className="hl">{'      '}{k('with')}:</span>{'\n'}
         <span className="hl">{'        '}{k('token')}: {'${{ steps.tap.outputs.token }}'}</span>{'\n'}
         <span className="hl">{'        '}{k('catalog-repository')}: octolab/homebrew-tap</span>{'\n'}
@@ -176,15 +176,15 @@ const CASES = [
     result: 'Nothing to write. Rerunning a finished job is safe, and a lost tag is put back on the publication that wrote these files: a tag never names a commit the action did not write.',
   },
   {
-    id: 'newer-action', label: 'A newer action', state: 'The record of v0.6.2 was written by brew-action v0.2.3; this run pins v0.2.2.',
+    id: 'newer-action', label: 'A newer action', state: 'The record of v0.6.2 was written by brew-action v0.2.4; this run pins v0.2.3.',
     decision: 'unchanged', changed: false, tone: 'note',
-    log: '::notice::catalog/maintainer/index.json of v0.6.2 was written by octomation/brew-action@v0.2.3, newer than octomation/brew-action@v0.2.2; nothing to do',
+    log: '::notice::catalog/maintainer/index.json of v0.6.2 was written by octomation/brew-action@v0.2.4, newer than octomation/brew-action@v0.2.3; nothing to do',
     result: 'A notice and a green run: a rerun with an older pin never takes the newer record back.',
   },
   {
-    id: 'legacy', label: 'A v0.1.0 record', state: 'Formula/maintainer.rb is v0.6.2, tagged maintainer--v0.6.2; catalog/maintainer/ holds the record brew-action v0.1.0 wrote, with icon.svg and og.png beside it.',
+    id: 'legacy', label: 'An earlier card', state: 'Formula/maintainer.rb is v0.6.2, tagged maintainer--v0.6.2; catalog/maintainer/ holds the card brew-action v0.2.2 wrote, schema 2, without its link.',
     decision: 'publish', changed: true, tone: 'ok',
-    result: 'Writes the record of schema 2 with thumb.png and icon.svg when they pass their checks, and removes og.png, in one publication commit. The tag stays on the commit that first published v0.6.2: a tag never moves.',
+    result: 'Writes the card of schema 1, with the facts of the Formula and its link, and thumb.png and icon.svg when they pass their checks, in one publication commit. The tag stays on the commit that first published v0.6.2: a tag never moves.',
   },
   {
     id: 'newer', label: 'A newer release', state: 'Formula/maintainer.rb says version "0.7.0".',
@@ -249,7 +249,7 @@ export function RecordFigure() {
       <pre className="ba-yaml" tabIndex={0}>
         {c('// catalog/maintainer/index.json of v0.6.2, checked against schema/brew.cue')}{'\n'}
         {'{'}{'\n'}
-        {'  '}{k('"schema"')}: 2, {k('"profile"')}: {s('"published"')}, {k('"publisher"')}: {s('"octomation/brew-action@v0.2.2"')},{'\n'}
+        {'  '}{k('"schema"')}: 1, {k('"profile"')}: {s('"published"')}, {k('"publisher"')}: {s('"octomation/brew-action@v0.2.3"')},{'\n'}
         {'  '}{k('"repository_id"')}: 325270885, {k('"repository"')}: {s('"octomation/maintainer"')},{'\n'}
         {'  '}{k('"tag"')}: {s('"v0.6.2"')}, {k('"sha"')}: {s('"8b73de35…"')}, {k('"published_at"')}: {s('"2026-11-27T18:25:27Z"')},{'\n'}
         <span className="hl">{'  '}{k('"slogan"')}: {s('"Room to breathe"')},</span>{'\n'}
@@ -258,7 +258,12 @@ export function RecordFigure() {
         <span className="hl">{'    '}{k('"about"')}: {s('"Contribution assistant for open-source projects."')}, {k('"url"')}: {s('"https://maintainer.octolab.org/"')},</span>{'\n'}
         <span className="hl">{'    '}{k('"kind"')}: {s('"service"')}, {k('"theme"')}: {s('"dev-workflow"')}, {k('"family"')}: {s('"octolab"')}, {k('"status"')}: {s('"active"')}, … {'}'},</span>{'\n'}
         {'  '}{k('"thumb"')}: {s('"thumb.png"')}, {k('"icon"')}: {s('"icon.svg"')},{'\n'}
-        {'  '}{k('"package"')}: {s('"formula"')}, {k('"service"')}: {'{'} {k('"url"')}: null, {k('"open"')}: {s('"maintainer service open"')} {'}'}{'\n'}
+        {'  '}{k('"package"')}: {s('"formula"')}, {k('"service"')}: {'{'} {k('"url"')}: null, {k('"open"')}: {s('"maintainer service open"')} {'}'},{'\n'}
+        {'  '}{k('"platforms"')}: [{s('"darwin/amd64"')}, {s('"darwin/arm64"')}, {s('"linux/amd64"')}, {s('"linux/arm64"')}],{'\n'}
+        {'  '}{k('"binaries"')}: [{s('"maintainer"')}], {k('"version_command"')}: {s('"maintainer version"')}, …{'\n'}
+        <span className="hl">{'  '}{k('"link"')}: {'{'} {k('"url"')}: {s('"https://brew.octolab.org/maintainer/"')},</span>{'\n'}
+        <span className="hl">{'    '}{k('"install"')}: [{'{'} {k('"id"')}: {s('"brew"')}, {k('"command"')}: {s('"brew install --formula octolab/tap/maintainer"')} {'}'}],</span>{'\n'}
+        <span className="hl">{'    '}{k('"life"')}: [ upgrade, remove, start, stop ] {'}'}</span>{'\n'}
         {'}'}
       </pre>
     </figure>

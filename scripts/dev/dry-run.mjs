@@ -5,9 +5,9 @@
 // with the catalog's stubs by value:
 //
 //   as-is   describe over the fixture tap (tests/fixtures/homebrew-tap): its
-//           Formula/*.rb and Casks/*.rb and a record of brew-action v0.1.0
-//           that describe replaces (catalog/harness, schema 1, with og.png);
-//           sources from the snapshots as they are;
+//           Formula/*.rb and Casks/*.rb and the derived cards of schema 2
+//           brew-action v0.2.0 wrote, which describe replaces with cards of
+//           schema 1; sources from the snapshots as they are;
 //   target  the as-is result, then publish of every package whose record in
 //           the stub target is published (the inputs: its package file,
 //           service-open when the stub names one), then describe of the tap
@@ -31,6 +31,7 @@ import { main, VERSION } from '../action.mjs'
 import { checkCatalog } from '../catalog.mjs'
 import { cli as brewAction } from '../cli.mjs'
 import { ensureCue } from '../cue.mjs'
+import { isCard } from '../record.mjs'
 
 const here = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url))
 export const FIXTURES = {
@@ -63,13 +64,13 @@ export async function describeTap(dir, env) {
 
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 
-// The stubs hold the records of schema 2 as the version of the action that
-// wrote them left them, and their publisher names that version. A stub is
+// The stubs hold the cards as the version of the action that wrote them
+// left them, and their publisher names that version. A stub is
 // compared, and copied into a tap, as this version writes it: with the
 // publisher of the version in package.json, so a release changes no stub.
 const ACTION_PIN = /^octomation\/brew-action@v\d+\.\d+\.\d+$/
 const THIS_ACTION = `octomation/brew-action@v${VERSION}`
-export const asThisVersion = (record) => (record?.schema === 2 && ACTION_PIN.test(record.publisher ?? '') ? { ...record, publisher: THIS_ACTION } : record)
+export const asThisVersion = (record) => (isCard(record) && ACTION_PIN.test(record.publisher ?? '') ? { ...record, publisher: THIS_ACTION } : record)
 
 // copyStubs copies a catalog/ of the stubs to dest with the publisher of
 // this version, keeping the bytes of the records otherwise.
@@ -125,7 +126,7 @@ export async function dryRun(out, { fixtures = FIXTURES, stubs = join(fixtures.t
     throw new Error(`${state}: ${what} exited ${r.code}\n${r.log}`)
   }
   try {
-    // the tap as it is: package files and the record of v0.1.0
+    // the tap as it is: package files and the cards of v0.2.0
     const tap = join(scratch, 'tap')
     mkdirSync(tap)
     for (const d of ['Formula', 'Casks', 'catalog']) cpSync(join(fixtures.tap, d), join(tap, d), { recursive: true })

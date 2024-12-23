@@ -5,8 +5,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
-  checkName, checkPackage, className, compareVersions, installCommand, isPrerelease, packagePath, packageVersion, parseChecksums, parseVersion, readPackage,
-  releaseURL, sourcesOf, tapName, UsageError,
+  checkName, checkPackage, className, compareVersions, isPrerelease, packagePath, packageVersion, parseChecksums, parseVersion, readPackage,
+  releaseURL, sourcesOf, UsageError,
 } from '../scripts/package.mjs'
 import { ASSETS, SOURCE, TAG, text } from './fake.mjs'
 
@@ -35,9 +35,6 @@ test('versions and paths', () => {
   assert.equal(compareVersions('v1.10.0', 'v1.9.9'), 1)
   assert.equal(packagePath('formula', 'hello'), 'Formula/hello.rb')
   assert.equal(packagePath('cask', 'sushi'), 'Casks/sushi.rb')
-  assert.equal(tapName('octolab/homebrew-tap'), 'octolab/tap')
-  assert.equal(installCommand('cask', 'sushi', 'octolab/homebrew-tap'), 'brew install --cask octolab/tap/sushi')
-  assert.equal(installCommand('formula', 'hello', 'octolab/homebrew-tap'), 'brew install octolab/tap/hello')
 })
 
 test('GoReleaser’s Formula passes', () => {

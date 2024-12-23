@@ -2,29 +2,29 @@
 // its neighbours about a package, and the neighbours' links a published
 // record keeps as neighbors.
 //
-//   { url, install: [{ id: "brew", command }], name, service, service_url }
+//   { url, install: [{ id: "brew", command }], life: [{ role, command }],
+//     name, service, service_url }
 //
-// url is the card of the package in the tap's catalog, by the public rule of
-// its addresses (SITES); install is the brew command; the facts come from
-// the inputs and from .goreleaser.yml at the tag (its brews or
+// url, install and life are the link of the card, by the rule of addresses
+// and commands of address.mjs, the code the card is written with; the facts
+// come from the inputs and from .goreleaser.yml at the tag (its brews or
 // homebrew_casks entry of the name), never from the tap. link --hub prints
 // the links of every package of a working copy of the tap, from its records.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { linkOf as cardLinkOf, pageOf } from './address.mjs'
 import { SERVICE_URL } from './channel.mjs'
 import { isHttpsUrl, isLine } from './core.mjs'
-import { checkName, compareVersions, installCommand, isPrerelease, KINDS, parseVersion, REPOSITORY, UsageError } from './package.mjs'
-import { parseRecord, RECORD_FILE, ROOT } from './record.mjs'
+import { checkName, compareVersions, isPrerelease, KINDS, parseVersion, REPOSITORY, UsageError } from './package.mjs'
+import { isCard, parseRecord, RECORD_FILE, ROOT } from './record.mjs'
 import { latestStable, releaseMark } from './source.mjs'
 
-// SITES is the public rule of the card addresses: the catalog built from a
-// tap shows the package <name> at <site><name>/. A tap not listed here has
-// no known catalog, and link gives no link for it.
-export const SITES = { 'octolab/homebrew-tap': 'https://brew.octolab.org/' }
+export { SITES } from './address.mjs'
 
-export const cardUrl = (catalog, name) => (SITES[String(catalog).toLowerCase()] ? `${SITES[String(catalog).toLowerCase()]}${name}/` : null)
+// cardUrl is the card of a package in the tap's catalog, or null.
+export const cardUrl = (catalog, name) => pageOf(catalog, name)
 
 // CHANNEL is the key of the tap in links and in neighbors.
 export const CHANNEL = 'brew'
@@ -40,7 +40,7 @@ export const NEIGHBORS = {
 
 // COMMAND_IDS is the open list of command ids the hubs know: a command of
 // another id is skipped without a word.
-export const COMMAND_IDS = ['brew', 'curl', 'go-install', 'go-get', 'claude', 'codex', 'skills', 'binary']
+export const COMMAND_IDS = ['brew', 'curl', 'wget', 'go-install', 'go-get', 'claude', 'codex', 'skills', 'binary']
 // a stable tag without leading zeros, as #Tag of the schema reads one
 const STABLE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const SKILL = /^[a-z0-9]+(-[a-z0-9]+)*$/
@@ -162,12 +162,13 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 // ---------------------------------------------------------------- the link
 
-// linkOf builds the link of a package from what is known of it; a fact that
-// is not known stays out.
+// linkOf builds the link of a package from what is known of it: the link
+// of the card, then the facts; a fact that is not known stays out, and a
+// service not known to be one has no start and stop.
 export function linkOf({ catalog, name, kind, service, serviceUrl }) {
-  const url = cardUrl(catalog, name)
-  if (!url) return null
-  const link = { url, install: [{ id: 'brew', command: installCommand(kind, name, catalog) }], name }
+  const card = cardLinkOf({ catalog, name, kind, service: service === true })
+  if (!card) return null
+  const link = { ...card, name }
   if (typeof service === 'boolean') link.service = service
   if (service !== false && serviceUrl) link.service_url = serviceUrl
   return link
@@ -230,8 +231,8 @@ export const REVOKED = /^[ \t]*(disable|deprecate)!(?:\s*\([^)]*?\bbecause:\s*([
 export const isRevoked = (text) => REVOKED.test(String(text).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'))
 
 // hubLinks prints the links of every package of a working copy of the tap,
-// keyed by repository_id: records of schema 2 only (a record of
-// schema 1 has no id), revoked packages and private sources left out (the
+// keyed by repository_id: cards of schema 1 only (a card of brew-action
+// v0.2.0 to v0.2.2 is rewritten first), revoked packages and private sources left out (the
 // tap holds none: a record is only written for a repository its token
 // reads, so it is not checked again here). One link per repository: when
 // several packages share one, the link is the main package's, the one
@@ -245,8 +246,8 @@ export function hubLinks(dir, { catalog = 'octolab/homebrew-tap' } = {}) {
   for (const name of existsSync(root) ? readdirSync(root).sort() : []) {
     const record = parseRecord(existsSync(join(root, name, RECORD_FILE)) ? readFileSync(join(root, name, RECORD_FILE)) : null)
     if (!record) continue
-    if (record.schema !== 2) {
-      notes.push(`${name}: a record of schema ${record.schema} has no repository_id, left out`)
+    if (!isCard(record)) {
+      notes.push(`${name}: a record of schema ${JSON.stringify(record.schema ?? null)} is not a card of schema 1, left out`)
       continue
     }
     const kind = record.package

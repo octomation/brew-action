@@ -134,7 +134,17 @@ What the project leaves out or gets wrong is a warning, and the record
 says `null` for it. A declared kind the package contradicts (a service
 block without `kind--service`, or the reverse) is a warning too, and the
 record keeps the declared kind; so is a Formula `license` other than the
-repository's, and a service without an address. Then the record must pass
+repository's, and a service without an address.
+
+The record is the card of schema 1: with the core and the neighbours come
+the facts of the package file, read from its text (the platforms, the
+binaries, the apps of a Cask, the command its test runs to print the
+version, the lowest macOS), and the card's own `link`, by the rule of
+addresses of `catalog-repository`, from the same code as `link`: the page
+`https://brew.octolab.org/<name>/`, `brew install --formula` or `--cask`,
+upgrade and remove, and `brew services` start and stop for a service. A
+tap without a catalog site this action knows gets no card: `publish`
+refuses. Then the record must pass
 `schema/brew.cue`, the action's own schema, with
 `cue vet -c -d '#Record'`: cue v0.18.0, from the runner's `PATH` or
 downloaded and checked against its pinned sha256. A record that fails
@@ -152,7 +162,7 @@ kind's path of the same name, the record and the files beside it.
 | a release marked a draft or a prerelease | `skip`: decided after the gate, nothing written |
 | no `Formula/<name>.rb` | `publish`: the package and its record |
 | the package of an older release | `publish` |
-| a derived record, or a record of brew-action v0.1.0 | `publish`: the published record; whatever else is in `catalog/<name>/` goes, `og.png` included |
+| a derived card, a card of v0.2.0 to v0.2.2, or a record of brew-action v0.1.0 | `publish`: the published card; whatever else is in `catalog/<name>/` goes, `og.png` included |
 | the same package; the record differs or is missing | `publish`: only what differs, e.g. the record of a Formula GoReleaser pushed before, or a new description |
 | the same files, the record included | `unchanged`: success, nothing written |
 | the published record of this release written by a newer brew-action | `unchanged`: success, a notice, nothing written |
@@ -177,7 +187,7 @@ The changes go to the tap in one commit made with GraphQL
 chore(tool): publish v1.2.3
 
 Source: owner/tool@3f9c2d…
-Publisher: octomation/brew-action@v0.2.2
+Publisher: octomation/brew-action@v0.2.3
 ```
 
 The tap tells a publication from any other commit by these trailers. The
@@ -187,7 +197,9 @@ ref a workflow pins it by; the record says the same in its `publisher`.
 The commit adds or replaces the package, `index.json`, `thumb.png`,
 `icon.svg` and `history/<name>/vX.Y.Z.json`, and deletes everything else
 in `catalog/<name>/`: a picture or an icon that no longer passes, the
-`og.png` of a record of v0.1.0. The commit expects the `main` the
+`og.png` of a record of v0.1.0. When the package replaces another
+version, the file of that version turns to `install: null` in the same
+commit. The commit expects the `main` the
 decision was made on; when another publication moved it meanwhile, the
 action reads the tap again, decides again and retries, up to five times.
 
@@ -197,19 +209,20 @@ Each version the tap has held has a file `history/<name>/<tag>.json`,
 `#Version` of `schema/brew.cue`: the repository id, the tag and its
 commit, the date and page of the release, its slogan, `listed_at` (when
 the version came to the tap), the release note of the `changelog`
-neighbour as `notes`, the profile, the publisher, and `package`,
-`formula` or `cask`. `publish` writes the file of its tag in the same
-commit as the record. `listed_at` never changes once written; a first
+neighbour as `notes`, the profile, the publisher, `package`, `formula`
+or `cask`, and `install`: the card's command while the tap holds the
+version, `null` for every other. `publish` writes the file of its tag in
+the same commit as the record. `listed_at` never changes once written; a first
 file takes the date of the tap's tag `<name>--vX.Y.Z` when there is one,
 else the moment of the publication. A file whose `sha` is not the tag's
 commit, or of another repository, is refused: a version never changes
 its commit.
 
 A tag older than the tap's package writes or updates only the file of its
-version, in a commit `chore(<name>): record vX.Y.Z`; the package, the
-record and the tags of the tap stay. Homebrew installs only the current
-Formula: the history lists the publications, it does not make an older
-version installable.
+version, with `install: null`, in a commit `chore(<name>): record
+vX.Y.Z`; the package, the record and the tags of the tap stay. Homebrew
+installs only the current Formula: the history lists the publications, it
+does not make an older version installable, and its `install` says so.
 
 ## The tag
 

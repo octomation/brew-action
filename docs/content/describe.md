@@ -1,19 +1,19 @@
 ---
 title: Fill a tap once
-description: The describe command of brew-action — run once, locally, on a working copy of a tap, it writes a derived record for every package without a published one, with the neighbours of the other hubs' link files and the history of the versions the tap has held; its cases, the check before it writes, and link --hub.
+description: The describe command of brew-action — run once, locally, on a working copy of a tap, it writes a derived card for every package without a published one, with the neighbours of the other hubs' link files and the history of the versions the tap has held; its cases, the check before it writes, and link --hub.
 ---
 
 # Fill a tap once
 
 A tap holds packages before any of them is published with the action:
 Formulae GoReleaser pushed, Casks written by hand, records of v0.1.0.
-`describe` gives each a record of schema 2 once, when the tap is prepared
+`describe` gives each a card of schema 1 once, when the tap is prepared
 for the catalog. It runs locally, by the owner or an agent the owner
 asks, on a working copy of the tap; the result is committed as an
 ordinary change of the tap.
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.2 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.3 \
   describe --hub ../homebrew-tap \
   --links install=install.links.json --links skills=skills.links.json --links vanity=vanity.links.json
 ```
@@ -30,21 +30,25 @@ the repositories. A project brings its record up to date by
 For each `Formula/*.rb` and `Casks/*.rb`, from the package file and the
 record beside it:
 
-- **A published record** (schema 2, profile `published`): kept as it is.
-  A record behind its package file is a warning,
-  `stale record: its tag is …, the package file is at …`; the next
-  publication fixes it.
-- **A record of a schema newer than 2**: left as it is and listed as
-  skipped. A newer action wrote it.
+- **A published card** (schema 1, profile `published`): kept as it is.
+  A card behind its package file is a warning,
+  `stale record: the published record is of …, the package file of …`;
+  the next publication fixes it, and the check of the tap refuses it until
+  then. A published card of v0.2.0 to v0.2.2 (schema 2) is kept too, with
+  a warning to [rewrite](/check-command/#rewrite-a-tap) the cards first.
+- **A record of a newer schema**: left as it is and listed as skipped. A
+  newer action wrote it.
 - **A revoked package**, whose file carries
   [the sign of a revocation](/record/#a-revoked-package): skipped, no
   record.
-- **Anything else**: no record, a record of v0.1.0, a derived record. A
-  derived record is written anew from the package file: the repository and
-  the tag its downloads come from, the release of that tag if there is one,
-  and `README.md`, `docs/public/thumb.png` and `docs/public/icon.svg` at
-  the tag. `catalog/<name>/` keeps exactly the files the record names, so
-  the `og.png` of a record of v0.1.0 goes.
+- **Anything else**: no record, a record of v0.1.0, a derived card of
+  either schema. A derived card is written anew from the package file: the
+  repository and the tag its downloads come from, the release of that tag
+  if there is one, and `README.md`, `docs/public/thumb.png` and
+  `docs/public/icon.svg` at the tag; the facts of the package file and the
+  card's `link` by the rule of addresses of `--catalog`.
+  `catalog/<name>/` keeps exactly the files the record names, so the
+  `og.png` of a record of v0.1.0 goes.
 
 A derived record needs no admission: it says what the tap already holds.
 Its tag may be a prerelease, and without a GitHub release its
@@ -63,7 +67,7 @@ packages, keyed by repository id, with its action's `link --hub`; the
 tap's own is
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.2 link --hub ../homebrew-tap > brew.links.json
+npx --yes github:octomation/brew-action#v0.2.3 link --hub ../homebrew-tap > brew.links.json
 ```
 
 `--links <channel>=<file>` hands `describe` the file of a neighbour,
@@ -81,7 +85,9 @@ Then, for every package it describes, `describe` writes a derived file
 versions of the package file in the git history of the tap, and the
 tap's tags `<name>--vX.Y.Z`. Its facts come from the publisher's tag;
 what is not known is left out, never guessed, and `listed_at` is the
-date of the tap's tag when there is one. A file already there stays. The
+date of the tap's tag when there is one, and `install` is the card's
+command for the version the package file holds, `null` for every other.
+A file already there stays. The
 releases of the repository are not imported one by one: only what the tap
 has held.
 
@@ -91,7 +97,9 @@ A package that fails keeps what it has, is listed with the reason, and
 the others go on. Before anything is written, the records the working
 copy would hold pass the check of the tap,
 `scripts/catalog-check.mjs`, and every new file of a version passes
-`#Version` of `schema/brew.cue`; a problem writes nothing. `--dry-run`
+`#Version` of `schema/brew.cue`; a problem writes nothing. A package
+file without a card and a card behind its package file are warnings
+here, which name that the check of the tap refuses them. `--dry-run`
 decides and logs, and writes nothing.
 
 The log has a line per package with the files it changes, its warnings,
@@ -103,7 +111,7 @@ maintainer: kept
 sushi: written, 6 file(s)
 warning: sushi: thumb: warning, no docs/public/thumb.png; the field is null
 the records pass the check of the tap: 11 record(s)
-wrote 12 and deleted 1 file(s); commit them as a change of the tap, with the trailer Publisher: octomation/brew-action@v0.2.2
+wrote 12 and deleted 1 file(s); commit them as a change of the tap, with the trailer Publisher: octomation/brew-action@v0.2.3
 ```
 
 `--name` describes one package; `--catalog` names the tap, by default

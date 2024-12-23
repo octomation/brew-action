@@ -6,7 +6,7 @@ description: The reference of brew-action — the three commands, every input an
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/brew-action@v0.2.2
+- uses: octomation/brew-action@v0.2.3
   with:
     command: publish
     tag: ${{ needs.tag.outputs.tag }}
@@ -91,7 +91,7 @@ the picture or the release note. They come from the repository; see
 
 | Package | Release | Decision | Tag | Install |
 |:--|:--|:--|:--|:--|
-| Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 | brew install octolab/tap/tool |
+| Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 | brew install --formula octolab/tap/tool |
 ```
 
 A dry run says `publish (dry run)`; `check` gives the number of refusals
@@ -135,10 +135,11 @@ whatever else is in `catalog/<name>/`.
 ## The record
 
 `catalog/<name>/index.json` follows `schema/brew.cue` and
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.2/CONTRACT.md),
-schema 2: the core every OctoLab hub shares, the neighbours, and the
-fields of the tap, `package` and `service`. `publish` checks every record
-with `cue vet -c -d '#Record'` (cue v0.18.0) before it writes.
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.3/CONTRACT.md),
+the card of schema 1: the core every OctoLab hub shares, the neighbours,
+the fields of the tap, `package` and `service`, the facts of the package
+file, and the card's own `link`. `publish` checks every record with
+`cue vet -c -d '#Record'` (cue v0.18.0) before it writes.
 
 ```text
 schema  profile  publisher  repository_id  repository  tag  sha
@@ -147,6 +148,8 @@ project { name title about description emoji url kind theme family status
           archived fork upstream license }
 thumb  icon  neighbors { install skills vanity changelog }?
 package  service { url open } | null
+platforms  binaries  apps  version_command  macos
+link { url  install [{ id command }]  life [{ role command }] }
 ```
 
 [The catalog record](/record/) says where each field comes from.
@@ -159,10 +162,13 @@ of `schema/brew.cue`:
 ```text
 schema  repository_id  tag  sha  published_at  listed_at  slogan
 links { release }  notes { url slogan }?  profile  publisher  package
+install [{ id command }] | null
 ```
 
 `publish` writes the file of its tag in the commit of the record;
-`listed_at` stays as first written. See
+`listed_at` stays as first written. `install` is the card's command while
+the tap holds the version, and `null` for every other: Homebrew installs
+only the current file. See
 [the record](/record/#the-history).
 
 ## The link
@@ -171,12 +177,15 @@ links { release }  notes { url slogan }?  profile  publisher  package
 package:
 
 ```json
-{"url":"https://brew.octolab.org/tool/","install":[{"id":"brew","command":"brew install octolab/tap/tool"}],"name":"tool","service":true,"service_url":"http://tool.localhost:8080/"}
+{"url":"https://brew.octolab.org/tool/","install":[{"id":"brew","command":"brew install --formula octolab/tap/tool"}],"life":[{"role":"upgrade","command":"brew upgrade --formula octolab/tap/tool"},{"role":"remove","command":"brew uninstall --formula octolab/tap/tool"},{"role":"start","command":"brew services start octolab/tap/tool"},{"role":"stop","command":"brew services stop octolab/tap/tool"}],"name":"tool","service":true,"service_url":"http://tool.localhost:8080/"}
 ```
 
-`url` is the card of the package in the tap's catalog, by the rule
-`https://brew.octolab.org/<name>/` for octolab/homebrew-tap; the command
-is `brew install octolab/tap/<name>`, with `--cask` for a Cask. `name`,
+`url`, `install` and `life` are the card's own `link`, from the same
+code: the card of the package in the tap's catalog, by the rule
+`https://brew.octolab.org/<name>/` for octolab/homebrew-tap; `brew
+install --formula octolab/tap/<name>`, or `--cask` for a Cask; upgrade and
+remove in the same form, and `brew services` start and stop when the
+package is a service. `name`,
 `service` and `service_url` come from `.goreleaser.yml` at the tag (the
 `brews` or `homebrew_casks` entry of the name) and the input
 `service-url`; a fact that can't be read is left out. There is no link
@@ -225,4 +234,4 @@ project, and pins the tag, marked `# pin: sha after release` on the same
 line and with a note, when there is no network or no such tag yet; a
 later run with the network replaces it by the SHA. The snippets here show
 the version. Dependabot updates the pins of `uses:`, with the comment; it
-does not update the tag of `npx github:octomation/brew-action#v0.2.2`.
+does not update the tag of `npx github:octomation/brew-action#v0.2.3`.

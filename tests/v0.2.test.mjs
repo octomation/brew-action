@@ -6,12 +6,13 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { checkCatalog } from '../scripts/catalog.mjs'
+import { check } from '../scripts/check.mjs'
 import { cli } from '../scripts/cli.mjs'
 import { ensureCue } from '../scripts/cue.mjs'
 import { describe, versionsHeld } from '../scripts/describe.mjs'
@@ -43,14 +44,28 @@ const git = (dir, ...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t
 
 // ------------------------------------------------------------------ link
 
+// the link of a card in the tap, as address.mjs writes it
+const card = (name, kind = 'formula', service = false) => ({
+  url: `https://brew.octolab.org/${name}/`,
+  install: [{ id: 'brew', command: `brew install --${kind} octolab/tap/${name}` }],
+  life: [
+    { role: 'upgrade', command: `brew upgrade --${kind} octolab/tap/${name}` },
+    { role: 'remove', command: `brew uninstall --${kind} octolab/tap/${name}` },
+    ...(service ? [{ role: 'start', command: `brew services start octolab/tap/${name}` }, { role: 'stop', command: `brew services stop octolab/tap/${name}` }] : []),
+  ],
+})
+
 test('the card address is the public rule of the catalog; an unknown tap has none', () => {
   assert.equal(cardUrl('octolab/homebrew-tap', 'hello'), 'https://brew.octolab.org/hello/')
   assert.equal(cardUrl('Octolab/Homebrew-Tap', 'hello'), 'https://brew.octolab.org/hello/')
   assert.equal(cardUrl('someone/homebrew-tap', 'hello'), null)
   assert.deepEqual(linkOf({ catalog: 'octolab/homebrew-tap', name: 'hello', kind: 'formula', service: true, serviceUrl: 'http://hello.localhost:17999/' }), {
-    url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello', service: true, service_url: 'http://hello.localhost:17999/',
+    ...card('hello', 'formula', true), name: 'hello', service: true, service_url: 'http://hello.localhost:17999/',
   })
-  assert.deepEqual(linkOf({ catalog: 'octolab/homebrew-tap', name: 'hello', kind: 'formula' }), { url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello' }, 'what is not known stays out')
+  assert.deepEqual(linkOf({ catalog: 'octolab/homebrew-tap', name: 'hello', kind: 'formula' }), { ...card('hello'), name: 'hello' }, 'what is not known stays out, start and stop too')
+  assert.deepEqual(linkOf({ catalog: 'Octolab/Homebrew-Tap', name: 'sushi', kind: 'cask', service: false }), { ...card('sushi', 'cask'), name: 'sushi', service: false }, 'the tap as brew names it, in lower case')
+  assert.throws(() => linkOf({ catalog: 'octolab/homebrew-tap', name: 'a;b', kind: 'formula' }), /kebab-case/, 'no command of a bad name')
+  assert.throws(() => linkOf({ catalog: 'octolab/homebrew-tap', name: 'a', kind: 'bottle' }), /formula or cask/)
   assert.equal('service_url' in linkOf({ catalog: 'octolab/homebrew-tap', name: 'a', kind: 'formula', service: false, serviceUrl: 'http://a.localhost:1/' }), false, 'no service, no address')
   assert.equal(linkOf({ catalog: 'someone/tap', name: 'a', kind: 'formula' }), null)
 })
@@ -91,7 +106,7 @@ test('link: no link for a prerelease, a private source or an unknown tap; usage 
   const cwd = scratch('link-')
   const opts = { catalog: 'octolab/homebrew-tap', repository: 'octomation/hello', name: 'hello', kind: 'formula', tag: 'v1.2.3', cwd }
   let a = await link(opts, rest(repo))
-  assert.deepEqual(a.link, { url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install octolab/tap/hello' }], name: 'hello' })
+  assert.deepEqual(a.link, { ...card('hello'), name: 'hello' })
   assert.equal(a.note, 'no .goreleaser.yml at the tag: the service facts are left out')
   a = await link({ ...opts, serviceUrl: 'http://hello.localhost:17999/' }, rest(repo))
   assert.equal(a.link.service_url, 'http://hello.localhost:17999/', 'the input names the address')
@@ -136,13 +151,13 @@ function tapWith({ formula = [], cask = [], records = [] } = {}) {
 
 test('link --hub: the links of a working copy of the tap, keyed by repository_id', async () => {
   const dir = tapWith({ formula: ['maintainer', 'reminders', 'harness'], records: ['maintainer', 'reminders'] })
-  // a record of schema 1 and a revoked package are left out
+  // a card of schema 2 (v0.2.0 to v0.2.2) and a revoked package are left out
   cpSync(join(TAP, 'catalog/harness'), join(dir, 'catalog/harness'), { recursive: true })
   let { links, notes } = hubLinks(dir)
   assert.deepEqual(Object.keys(links), ['325270885', '1477481831'])
-  assert.deepEqual(links['325270885'], { repository: 'octomation/maintainer', url: 'https://brew.octolab.org/maintainer/', install: [{ id: 'brew', command: 'brew install octolab/tap/maintainer' }], name: 'maintainer', service: true })
-  assert.deepEqual(links['1477481831'], { repository: 'tact-app/reminders', url: 'https://brew.octolab.org/reminders/', install: [{ id: 'brew', command: 'brew install octolab/tap/reminders' }], name: 'reminders', service: true, service_url: 'http://reminders.localhost:17843/' })
-  assert.deepEqual(notes, ['harness: a record of schema 1 has no repository_id, left out'])
+  assert.deepEqual(links['325270885'], { repository: 'octomation/maintainer', ...card('maintainer', 'formula', true), name: 'maintainer', service: true })
+  assert.deepEqual(links['1477481831'], { repository: 'tact-app/reminders', ...card('reminders', 'formula', true), name: 'reminders', service: true, service_url: 'http://reminders.localhost:17843/' })
+  assert.deepEqual(notes, ['harness: a record of schema 2 is not a card of schema 1, left out'])
   const f = join(dir, 'Formula/reminders.rb')
   writeFileSync(f, readFileSync(f, 'utf8').replace(/^(class .*< Formula)$/m, '$1\n  disable! date: "2026-12-06", because: "revoked: test"'))
   ;({ links, notes } = hubLinks(dir))
@@ -191,7 +206,7 @@ test('link: the command prints the link of a working copy from its .goreleaser.y
   let err = ''
   const io = { env: { PATH: process.env.PATH, BREW_ACTION_SNAPSHOTS: SNAPSHOTS }, stdout: { write: (s) => (out += s) }, stderr: { write: (s) => (err += s) } }
   assert.equal(await cli(['link', '--formula', 'dist/homebrew/Formula/maintainer.rb', '--repository', 'octomation/maintainer', '--tag', 'v0.6.2', '--dir', cwd], io), 0, err)
-  assert.deepEqual(JSON.parse(out), { url: 'https://brew.octolab.org/maintainer/', install: [{ id: 'brew', command: 'brew install octolab/tap/maintainer' }], name: 'maintainer', service: true })
+  assert.deepEqual(JSON.parse(out), { ...card('maintainer', 'formula', true), name: 'maintainer', service: true })
   assert.equal(await cli(['link', '--formula', 'x.rb', '--service-open', 'x'], io), 2)
   assert.equal(await cli(['check', '--formula', 'x.rb', '--links', 'skills=x'], io), 2, '--links is describe’s')
 })
@@ -228,7 +243,7 @@ test('neighborsOf: the declared neighbours, cut to their fields, with a warning 
 const VALID = {
   brew: { url: 'https://brew.octolab.org/x/', install: [{ id: 'brew', command: 'brew install octolab/tap/x' }], name: 'x', service: true, service_url: 'http://x.localhost:17999/' },
   changelog: { url: 'https://changelog.octolab.org/x/v1.2.3/', slogan: 'Says hello' },
-  install: { url: 'https://install.octolab.org/x/', install: [{ id: 'curl', command: 'curl -sSfL https://install.octolab.org/x | sh' }], since: 'v1.2.3', platforms: ['darwin/arm64', 'linux/amd64'] },
+  install: { url: 'https://install.octolab.org/x/', install: [{ id: 'curl', command: 'curl -sSf https://install.octolab.org/x | sh -s -- -b ~/.local/bin' }, { id: 'wget', command: 'wget -qO- https://install.octolab.org/x | sh -s -- -b ~/.local/bin' }], since: 'v1.2.3', platforms: ['darwin/arm64', 'linux/amd64'] },
   skills: { url: 'https://skills.octolab.org/x/', install: [{ id: 'claude', command: 'claude plugin install x@octolab' }], skills: ['x', 'x-extra'] },
   vanity: { url: 'https://go.octolab.org/x', install: [{ id: 'go-install', command: 'go install go.octolab.org/x@latest' }] },
 }
@@ -313,7 +328,7 @@ test('the shared table of links: the edges every hub action decides the same way
 function published() {
   const dir = tapWith({ formula: ['maintainer'], records: ['maintainer'] })
   const r = json(join(dir, 'catalog/maintainer/index.json'))
-  const v = versionOf({ repositoryId: r.repository_id, tag: r.tag, sha: r.sha, publishedAt: r.published_at, slogan: r.slogan, release: r.links.release, listedAt: '2026-11-30T10:00:00Z', profile: r.profile, publisher: r.publisher, pkg: r.package })
+  const v = versionOf({ repositoryId: r.repository_id, tag: r.tag, sha: r.sha, publishedAt: r.published_at, slogan: r.slogan, release: r.links.release, listedAt: '2026-11-30T10:00:00Z', profile: r.profile, publisher: r.publisher, pkg: r.package, install: r.link.install })
   mkdirSync(join(dir, 'history/maintainer'), { recursive: true })
   writeFileSync(join(dir, historyPath('maintainer', r.tag)), canonical(v))
   return { dir, record: r, version: v }
@@ -362,17 +377,97 @@ test('the check of the tap: the history agrees with the record, the package file
   // a history without its record
   mkdirSync(join(dir, 'history/gone'))
   writeFileSync(join(dir, 'history/gone/v1.0.0.json'), canonical({ ...version, tag: 'v1.0.0' }))
-  assert.ok((await findings()).includes('history/gone/: no record catalog/gone/index.json of schema 2; a revocation removes both'))
+  assert.ok((await findings()).includes('history/gone/: no card catalog/gone/index.json of schema 1; a revocation removes both'))
   rmSync(join(dir, 'history/gone'), { recursive: true })
-  // warnings: a published record without its file, a package without a record, a stale record
+  // install: the card's for the version the tap holds, null for every other
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', install: record.link.install }))
+  p = await findings()
+  assert.ok(p.includes('history/maintainer/v0.6.1.json: install [{"id":"brew","command":"brew install --formula octolab/tap/maintainer"}], but the tap holds v0.6.2 and Homebrew installs only that: null'), p.join('\n'))
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', install: null }))
+  writeFileSync(file, canonical({ ...version, install: null }))
+  p = await findings()
+  assert.ok(p.includes('history/maintainer/v0.6.2.json: install null, the card\'s [{"id":"brew","command":"brew install --formula octolab/tap/maintainer"}]: the tap installs v0.6.2'), p.join('\n'))
+  writeFileSync(file, canonical(version))
+  // install is always judged: null, or exactly the command of the rule of
+  // addresses, whatever the version
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', install: [{ id: 'brew', command: 'brew install octolab/tap/maintainer' }] }))
+  p = await findings()
+  assert.ok(p.includes('history/maintainer/v0.6.1.json: install [{"id":"brew","command":"brew install octolab/tap/maintainer"}], neither null nor [{"id":"brew","command":"brew install --formula octolab/tap/maintainer"}], the command of the rule of addresses for maintainer'), p.join('\n'))
+  rmSync(join(dir, 'history/maintainer/v0.6.1.json'))
+  // a card without its package file, in a tap; the same without the file of
+  // the history's version, install judged all the same
+  const formulaText = readFileSync(join(dir, 'Formula/maintainer.rb'))
+  rmSync(join(dir, 'Formula/maintainer.rb'))
+  writeFileSync(file, canonical({ ...version, install: [{ id: 'brew', command: 'brew install --cask octolab/tap/maintainer' }] }))
+  p = await findings()
+  assert.ok(p.includes('catalog/maintainer/index.json: no Formula/maintainer.rb or Casks/maintainer.rb; a card goes with its package file, and a revocation keeps the file with the sign'), p.join('\n'))
+  assert.ok(p.some((x) => x.startsWith('history/maintainer/v0.6.2.json: install [{"id":"brew","command":"brew install --cask octolab/tap/maintainer"}], neither null nor')), p.join('\n'))
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formulaText)
+  writeFileSync(file, canonical(version))
+  // a package file whose platforms cannot be read
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formulaText.toString('utf8').replace(/^\s*url\s.*$/gm, ''))
+  p = await findings()
+  assert.ok(p.some((x) => x.startsWith('Formula/maintainer.rb: its platforms are not said clearly')), p.join('\n'))
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formulaText)
+  // what is not a directory in catalog/ or history/, a symbolic link included
+  symlinkSync(join(dir, 'catalog/maintainer'), join(dir, 'catalog/alias'))
+  writeFileSync(join(dir, 'history/stray.json'), '{}')
+  p = await findings()
+  assert.ok(p.includes('catalog/alias: not a directory; a card and its history are directories of the tap'), p.join('\n'))
+  assert.ok(p.includes('history/stray.json: not a directory; a card and its history are directories of the tap'), p.join('\n'))
+  rmSync(join(dir, 'catalog/alias'))
+  rmSync(join(dir, 'history/stray.json'))
+  // a name with a leading dot is no entry of the tap
+  writeFileSync(join(dir, 'catalog/.DS_Store'), 'x')
+  writeFileSync(join(dir, 'history/.DS_Store'), 'x')
+  assert.deepEqual(await findings(), [])
+  rmSync(join(dir, 'catalog/.DS_Store'))
+  rmSync(join(dir, 'history/.DS_Store'))
+  // a name too long for a package is named, not a stack trace
+  const long = 'a'.repeat(101)
+  mkdirSync(join(dir, 'catalog', long))
+  writeFileSync(join(dir, 'catalog', long, 'index.json'), canonical({ ...record, project: { ...record.project, name: long } }))
+  p = await findings()
+  assert.ok(p.includes(`catalog/${long}/index.json: the directory "${long}" is not a package name, kebab-case of at most 100 characters`), p.join('\n'))
+  rmSync(join(dir, 'catalog', long), { recursive: true })
+  // a card whose link names no tap this package knows: any install is named so
+  writeFileSync(join(dir, 'catalog/maintainer/index.json'), canonical({ ...record, link: { ...record.link, url: 'https://elsewhere.example/maintainer/' } }))
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', install: record.link.install }))
+  p = await findings()
+  assert.ok(p.includes(`history/maintainer/v0.6.1.json: install ${JSON.stringify(record.link.install)}, but the card's link names no tap this package knows: null`), p.join('\n'))
+  assert.ok(!p.some((x) => x.includes('neither null nor null')))
+  writeFileSync(join(dir, 'catalog/maintainer/index.json'), canonical(record))
+  rmSync(join(dir, 'history/maintainer/v0.6.1.json'))
+  assert.deepEqual(await findings(), [])
+  // the link and the facts: those of the rule of addresses and of the package file
+  const card = join(dir, 'catalog/maintainer/index.json')
+  writeFileSync(card, canonical({ ...record, link: { ...record.link, url: 'https://elsewhere.example/maintainer/' } }))
+  assert.ok((await findings()).includes('catalog/maintainer/index.json: link.url "https://elsewhere.example/maintainer/" is not the card of maintainer in the catalog of a tap this package knows'))
+  writeFileSync(card, canonical({ ...record, link: { ...record.link, life: record.link.life.slice(0, 2) } }))
+  p = await findings()
+  assert.ok(p.some((x) => x.startsWith('catalog/maintainer/index.json: the link is not the one the rule of addresses gives for maintainer in octolab/homebrew-tap: {"url":')), p.join('\n'))
+  writeFileSync(card, canonical({ ...record, platforms: ['darwin/arm64'], version_command: null }))
+  p = await findings()
+  assert.ok(p.includes('catalog/maintainer/index.json: platforms ["darwin/arm64"], Formula/maintainer.rb says ["darwin/amd64","darwin/arm64","linux/amd64","linux/arm64"]'), p.join('\n'))
+  assert.ok(p.includes('catalog/maintainer/index.json: version_command null, Formula/maintainer.rb says "maintainer version"'), p.join('\n'))
+  writeFileSync(card, canonical(record))
+  // a card of schema 2, which v0.2.0 to v0.2.2 wrote: refused with the fix, its history left to the fix
+  writeFileSync(card, canonical({ ...record, schema: 2, publisher: 'octomation/brew-action@v0.2.2' }))
+  p = await findings()
+  assert.deepEqual(p.filter((x) => !x.startsWith('history/')), ['catalog/maintainer/index.json: a card of schema 2, which brew-action v0.2.0 to v0.2.2 wrote; the card is schema 1 now, with its link and the facts of its package file: publish maintainer again, or rewrite the cards and the files of the history: brew-action rewrite --hub .'])
+  writeFileSync(card, canonical({ schema: 1, name: 'maintainer', repository: 'octomation/maintainer', publisher: 'maintainer' }))
+  assert.deepEqual(await findings(), ['catalog/maintainer/index.json: a record of the form brew-action v0.1.0 wrote, which this version does not read: publish maintainer again, or describe writes a derived card in its place'])
+  writeFileSync(card, canonical(record))
+  // refusals: a package without a card, a card behind its package; a warning: a published card without its file
   rmSync(file)
   cpSync(join(TAP, 'Casks/sushi.rb'), join(dir, 'Casks/sushi.rb'))
   writeFileSync(join(dir, 'Formula/maintainer.rb'), readFileSync(join(dir, 'Formula/maintainer.rb'), 'utf8').replaceAll('0.6.2', '0.6.3'))
   r = catalogCheck(dir)
-  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.status, 1, r.stderr)
   assert.match(r.stderr, /^warning: catalog\/maintainer\/index\.json: version v0\.6\.2 has no file history\/maintainer\/v0\.6\.2\.json; a publication on the new pin writes it$/m)
-  assert.match(r.stderr, /^warning: Casks\/sushi\.rb: no record; describe writes a derived one$/m)
-  assert.match(r.stderr, /^warning: catalog\/maintainer\/index\.json: stale record of v0\.6\.2, the package file is at 0\.6\.3; the next publication fixes it$/m)
+  assert.match(r.stderr, /^Casks\/sushi\.rb: no card catalog\/sushi\/index\.json; the project publishes it with brew-action, or describe writes a derived one$/m)
+  assert.match(r.stderr, /^catalog\/maintainer\/index\.json: the card is of v0\.6\.2, Formula\/maintainer\.rb is at 0\.6\.3; publish maintainer v0\.6\.3 again \(its Hubs workflow by hand\), or describe writes a derived card of it$/m)
+  assert.match(r.stdout, /^FAIL 1 record\(s\), 2 problem\(s\)$/m)
   // a package file of another kind than its record; a revoked one that keeps its record
   cpSync(join(dir, 'Formula/maintainer.rb'), join(dir, 'Casks/maintainer.rb'))
   rmSync(join(dir, 'Formula/maintainer.rb'))
@@ -388,12 +483,36 @@ test('the file of a derived record\'s tag agrees with it field by field; an olde
   const { dir, record } = published()
   const derived = { ...record, profile: 'derived' }
   writeFileSync(join(dir, 'catalog/maintainer/index.json'), canonical(derived))
-  writeFileSync(join(dir, 'history/maintainer/v0.6.2.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.2', sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links.release, profile: 'derived', publisher: record.publisher, pkg: 'formula' })))
+  writeFileSync(join(dir, 'history/maintainer/v0.6.2.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.2', sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links.release, profile: 'derived', publisher: record.publisher, pkg: 'formula', install: record.link.install })))
   writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.1', profile: 'derived', publisher: record.publisher, pkg: 'formula' })))
   assert.deepEqual((await checkCatalog(dir, { cue: () => cue })).problems, [])
-  writeFileSync(join(dir, 'history/maintainer/v0.6.2.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.2', profile: 'derived', publisher: record.publisher, pkg: 'formula' })))
+  writeFileSync(join(dir, 'history/maintainer/v0.6.2.json'), canonical(versionOf({ repositoryId: record.repository_id, tag: 'v0.6.2', profile: 'derived', publisher: record.publisher, pkg: 'formula', install: record.link.install })))
   const problems = (await checkCatalog(dir, { cue: () => cue })).problems
   assert.ok(problems.some((p) => p.startsWith('history/maintainer/v0.6.2.json: sha ')), problems.join('\n'))
+})
+
+test('check refuses a tap without a catalog site, and a package file whose platforms are not said', async () => {
+  const cwd = scratch('working-copy-')
+  const formula = readFileSync(join(TAP, 'Formula/maintainer.rb'), 'utf8')
+  writeFileSync(join(cwd, 'maintainer.rb'), formula)
+  const run = (o) => check({ cwd, repository: 'octomation/maintainer', name: 'maintainer', formula: 'maintainer.rb', ...o }, { sourceClient: replayClient(SNAPSHOTS) })
+  let out = await run({ catalog: 'someone/homebrew-tap' })
+  assert.ok(out.refusals.includes('catalog-repository someone/homebrew-tap: no catalog site this action knows, and the card carries its link to it; the taps with a site are octolab/homebrew-tap'), out.refusals.join('\n'))
+  assert.equal(out.preview.link, null)
+  out = await run({ catalog: 'octolab/homebrew-tap' })
+  assert.ok(!out.refusals.some((r) => /platforms|catalog site/.test(r)), out.refusals.join('\n'))
+  writeFileSync(join(cwd, 'maintainer.rb'), formula.replace(/^\s*url\s.*$/gm, ''))
+  out = await run({ catalog: 'octolab/homebrew-tap' })
+  assert.ok(out.refusals.some((r) => r.startsWith('the formula of maintainer: its platforms are not said clearly')), out.refusals.join('\n'))
+})
+
+test('describe refuses a tap without a catalog site this action knows, and writes nothing', async () => {
+  const dir = scratch('tap-nosite-')
+  await assert.rejects(
+    describe({ dir, catalog: 'someone/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0' }, { sourceClient: replayClient(SNAPSHOTS), cue, log: () => {}, warning: () => {} }),
+    (err) => /^catalog someone\/homebrew-tap: no catalog site this action knows, and a card carries its link to it; the taps with a site are octolab\/homebrew-tap$/.test(err.message),
+  )
+  assert.deepEqual(readdirSync(dir), [])
 })
 
 test('describe writes the derived history of the versions the tap held: its git log and its tags', async () => {
@@ -586,6 +705,8 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   const { dir: tap } = published()
   for (const d of ['Formula', 'catalog', 'history']) cpSync(join(tap, d), join(seed, d), { recursive: true })
   cpSync(join(TAP, 'Casks'), join(seed, 'Casks'), { recursive: true })
+  // every package of the tap has its card
+  cpSync(join(TAP, 'stubs/as-is/catalog/sushi'), join(seed, 'catalog/sushi'), { recursive: true })
   git(seed, 'add', '-A')
   git(seed, 'commit', '-q', '-m', 'the tap')
   git(seed, 'remote', 'add', 'origin', origin)
@@ -618,7 +739,7 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   assert.equal(r.status, 0, r.stderr + r.stdout)
   assert.match(r.stdout, /^PUB_BREW: removed maintainer$/m)
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, '{"sushi":1}')
-  assert.match(r.stdout, /^OK 0 record\(s\)$/m, 'the check of the tap ran before the commit')
+  assert.match(r.stdout, /^OK 1 record\(s\)$/m, 'the check of the tap ran before the commit')
   assert.match(r.stdout, /^1 commit\(s\) not pushed \(--no-push\)$/m)
   assert.ok(!existsSync(join(hub, 'catalog/maintainer')) && !existsSync(join(hub, 'history/maintainer')))
   assert.ok(isRevoked(readFileSync(join(hub, 'Formula/maintainer.rb'), 'utf8')))

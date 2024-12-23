@@ -271,7 +271,21 @@ exits 1 on any; warnings pass.
 
 | Problem | Fix |
 |:--|:--|
-| `history/tool/: no record catalog/tool/index.json; a revocation removes both` | remove the history, or restore the record |
+| `catalog/tool/index.json: a card of schema 2, which brew-action v0.2.0 to v0.2.2 wrote; …: publish tool again, or rewrite the cards and the files of the history: brew-action rewrite --hub .` | the tap moves to the card of v0.2.3: [rewrite](/check-command/#rewrite-a-tap), then move the pin, in one commit |
+| `catalog/tool/index.json: a record of the form brew-action v0.1.0 wrote, which this version does not read: …` | publish again, or `describe` writes a derived card |
+| `catalog/tool/index.json: the link is not the one the rule of addresses gives for tool in octolab/homebrew-tap: …` | a card edited by hand, or of another kind or service than its package file: rewrite, or publish again |
+| `catalog/tool/index.json: link.url "…" is not the card of tool in the catalog of a tap this package knows` | the card points at another site |
+| `the links of the cards are of 2 taps, and a tap has one catalog: …` | a card copied from another tap |
+| `catalog/tool/index.json: platforms […], Formula/tool.rb says […]` (also `binaries`, `apps`, `version_command`, `macos`, `service`) | the package file changed without the action: publish again, or rewrite when its version is the card's |
+| `catalog/tool/index.json: no Formula/tool.rb or Casks/tool.rb; a card goes with its package file, …` | a package file removed by hand: restore it, or revoke the package |
+| `catalog/tool: not a directory; a card and its history are directories of the tap` | a symbolic link or a stray file in `catalog/` or `history/`: remove it |
+| `Formula/tool.rb: its platforms are not said clearly: …` | no `url` the blocks of the file place: GoReleaser writes them; a hand-made file names its downloads in `on_macos`, `on_arm` and the like |
+| `Formula/tool.rb: no card catalog/tool/index.json; the project publishes it with brew-action, or describe writes a derived one` | a package nobody published yet; a warning before v0.2.3 |
+| `catalog/tool/index.json: the card is of v1.2.2, Formula/tool.rb is at 1.2.3; publish tool v1.2.3 again (its Hubs workflow by hand), or describe writes a derived card of it` | the Formula was updated without the action; a warning before v0.2.3 |
+| `history/tool/v1.2.3.json: install null, the card's […]: the tap installs v1.2.3` | the file of the version the tap holds carries the card's command: rewrite |
+| `history/tool/v1.2.2.json: install […], but the tap holds v1.2.3 and Homebrew installs only that: null` | an older version installs with nothing: rewrite |
+| `history/tool/v1.2.2.json: install […], neither null nor […], the command of the rule of addresses for tool` | an install edited by hand or of another kind: rewrite |
+| `history/tool/: no card catalog/tool/index.json of schema 1; a revocation removes both` | remove the history, or restore the card |
 | `history/tool/v1.2.3.json: its tag is "v1.2.4", the file name v1.2.3.json` | the file is named by its tag |
 | `history/tool/v1.2.3.json: repository_id …, the record's …` | the history belongs to the record's repository |
 | `history/tool/v1.2.3.json: slogan "…", the record's "…"` (any common field, `package`, `notes`) | the file of the record's tag says what the record says: publish again |
@@ -280,8 +294,6 @@ exits 1 on any; warnings pass.
 | Warning | |
 |:--|:--|
 | `catalog/tool/index.json: version v1.2.3 has no file history/tool/v1.2.3.json; a publication on the new pin writes it` | a publisher on an old pin of the action: the next publication on v0.2.0 writes it |
-| `catalog/tool/index.json: stale record of v1.2.2, the package file is at 1.2.3; the next publication fixes it` | the Formula was updated without the action |
-| `Formula/tool.rb: no record; describe writes a derived one` | a package nobody published yet |
 
 ## describe
 
@@ -297,13 +309,15 @@ what it has and is listed with the reason; the others go on.
 | `the downloads come from the release v1.2.2, not v1.2.3 of the version line` | the package file disagrees with itself |
 | `Formula/tool.rb has no version line` | the package file must say its version |
 | `the tap holds both Formula/tool.rb and Casks/tool.rb` | a maintainer removes one |
-| `schema 3 is newer than 2, which this action writes` | a newer action wrote the record: run the newer action |
+| `schema 3 is newer than 1, which this action writes` | a newer action wrote the record: run the newer action |
 
 Warnings of a run:
 
 | Warning | |
 |:--|:--|
-| `tool: stale record: its tag is v1.2.2, the package file is at 1.2.3` | a published record is kept; the next publication fixes it |
+| `tool: stale record: the published record is of v1.2.2, the package file of 1.2.3; the next publication fixes it` | a published card is kept; the next publication fixes it, and the check of the tap refuses it until then |
+| `tool: a published card of schema 2, which brew-action v0.2.0 to v0.2.2 wrote: rewrite the cards first (brew-action rewrite --hub <tap>)` | [rewrite](/check-command/#rewrite-a-tap) the tap, then describe |
+| `Formula/tool.rb: no card catalog/tool/index.json; …; the check of the tap refuses it` | describe did not write a card of it (a refusal above); the check of the tap refuses it |
 | `tool: the package downloads from owner/old-tool, the repository 123456789 is now owner/tool: renamed` | the record follows the new name; the Formula keeps the old URLs until the next release |
 | `tool: catalog/tool/index.json is not JSON; it is replaced` | |
 
@@ -311,6 +325,23 @@ Warnings of a run:
 |:--|:--|
 | `the working copy describe would leave does not pass the check of the tap; nothing is written:` and the problems | the problems name the records and the history files |
 | `describe needs --hub DIR, a working copy of the tap` | name the working copy |
+
+## rewrite
+
+[`rewrite`](/check-command/#rewrite-a-tap) prints `left:` and the reason
+for every file it does not write, and exits 1 when there is one; it
+writes the others.
+
+| Left | Fix |
+|:--|:--|
+| `catalog/tool/index.json: the card is of v1.2.2, Formula/tool.rb is at 1.2.3, and the facts of the card are those of its tag; …` | publish tool v1.2.3 again, or `describe` writes a derived card |
+| `catalog/tool/index.json: not a card of schema 1 or 2, such as a record of brew-action v0.1.0, …` | publish again, or `describe` writes a derived card |
+| `catalog/tool/index.json: schema 3, newer than this version knows; left as it is` | a newer action wrote it |
+| `catalog/tool/index.json: the card of "other" in the directory of tool; left as it is` | a card copied by hand |
+| `catalog/tool/index.json: no Formula/tool.rb; left as it is` | the package file is gone: revoke the package, or restore the file |
+| `catalog/tool: not a directory; left as it is`, `…: not a regular file; left as it is` | a symbolic link or another kind of file: rewrite follows none |
+| `history/tool/v1.2.3.json: no card of tool this run wrote; left as it is` | the card of tool was left: fix it first |
+| `--catalog octolab/other-tap: no catalog site this action knows, …` | the tap has no catalog site: no card |
 
 ## The tag is not created
 
@@ -325,7 +356,7 @@ the next publication of the package writes its commit and its tag.
 ## Notices
 
 ```text
-::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.3, newer than octomation/brew-action@v0.2.2; nothing to do
+::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.4, newer than octomation/brew-action@v0.2.3; nothing to do
 ```
 
 A rerun with an older pin of the action keeps what a newer one wrote.
@@ -348,6 +379,7 @@ A rerun with an older pin of the action keeps what a newer one wrote.
 | `name "Tool": kebab-case, at most 100 characters, e.g. maintainer` | the `name` input, or the file name |
 | `dry-run must be true or false, not yes` | |
 | `catalog-repository … is not owner/name: name the tap, e.g. octolab/homebrew-tap` | |
+| `catalog-repository octolab/other-tap: no catalog site this action knows, and the card carries its link to it; …` | `publish` and `check`: the action knows the site of a tap from its own table; a new tap comes with a release that names its site |
 
 ## The check command
 
