@@ -6,7 +6,7 @@ description: The reference of brew-action — the three commands, every input an
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/brew-action@v0.2.3
+- uses: octomation/brew-action@v0.2.4
   with:
     command: publish
     tag: ${{ needs.tag.outputs.tag }}
@@ -23,7 +23,7 @@ One action, three commands, chosen by the input `command`:
 |:--|:--|:--|
 | `check` | the project's CI, on every pull request and push to `main` | prints the card the tap would get from the working copy, the axes as read, what refuses it and the warnings; writes nothing |
 | `publish` | `cd.hub.yml`, after a stable release or by hand | the package file, its record and the file of its version in one commit to the tap, tagged `<name>--vX.Y.Z` |
-| `link` | `cd.hub.yml`, before the publications | the link the other hubs keep about the package; reads no tap and writes nothing to it |
+| `link` | `cd.hub.yml`, before the publications | the `#BrewRef` the other showcases keep about the package; reads no tap and writes nothing to it |
 
 [What publish does](/publish/) and [Check before a tag](/check-command/)
 describe them. `describe` is no command of the action: it
@@ -35,22 +35,22 @@ package.
 | Input | Commands | Default | |
 |:------|:---------|:--------|:--|
 | `command` | | `publish` | `check`, `publish` or `link` |
-| `catalog-repository` | all | required | the tap, `owner/name`, e.g. `octolab/homebrew-tap`; there is no default tap |
+| `catalog-repository` | all | required | the tap, `owner/name`, e.g. `octolab/homebrew-tap`: the showcase of the link, the tap `publish` writes into and `check` reads; there is no default tap. `publish` refuses a tap whose `hugs.json` is missing, of another type than `brew`, or takes a contract older than 1 |
 | `token` | `publish`; `check` optionally | | token of the tap, minted without `permission-*` inputs: it writes the commit and the tag (Contents: write) and reads `PUB_BREW`, the organization variable shared with the tap (Variables: read). `check` with a token also asks the gate |
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, relative to the workspace, e.g. `dist/homebrew/Formula/<name>.rb`. `publish` reads it when the artifact is there, else takes the tap's file of the version; `link` reads only its path, for the kind and the name; `check` compares the declared kind with it, else with the tap's file of the name |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
 | `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the key in `PUB_BREW`, the tag `<name>--vX.Y.Z`; one kebab-case word of at most 100 characters |
 | `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`, of the workflow's repository. Empty: the latest stable `vX.Y.Z` release, neither a draft nor a prerelease (a run by hand). Replaces `source-tag` of v0.1.0 |
-| `links` | `publish` | | the output `links` of the job `links` of `cd.hub.yml`, `{ "<channel>": <link> }`; the record keeps the declared neighbours as `neighbors`, by the rules of [the record](/record/). Empty, not JSON or not an object: no `neighbors`, a warning |
+| `links` | `publish` | | the output `links` of the job `links` of `cd.hub.yml`, the list of the links of the release, `jq -s . .hub-links/*.json`; the record keeps them as `neighbors`, by the rules of [the record](/record/#neighbors). Empty: `neighbors: []`, a warning. Not a JSON list, a link of no form of the contract, or two links of one type into one showcase: refused |
 | `link-file` | `link` | | the file to write the link to, e.g. `.hub-links/brew.json`; no file when there is no link |
-| `service-url` | `publish`, `check`, `link` | | the address of the local service, `http://<name>.localhost:<port>/`, when the `caveats` of the Formula do not name it; it overrides the one in `caveats`. A Formula with a `service do` block only |
+| `service-url` | `publish`, `check` | | the address of the local service, `http://<name>.localhost:<port>/`, when the `caveats` of the Formula do not name it; it overrides the one in `caveats`. A Formula with a `service do` block only |
 | `service-open` | `publish`, `check` | | the command that opens the service when its plain address shows nothing, e.g. `maintainer service open`; a Formula with a `service do` block only |
 | `github-token` | all | `github.token` | token that reads the source repository: its metadata and topics, the release, its checksums, the commit of the tag, and `README.md` and `docs/public/` at the tag |
 | `dry-run` | `publish` | `false` | decide and log every change, write nothing and tag nothing |
 
 An input a command does not take is a usage error: `check` takes no
 `tag`, `links`, `link-file` or `dry-run`, `publish` no `link-file`, and
-`link` no `links`, `dry-run` or `service-open`. `source-tag` is no input
+`link` no `links`, `dry-run`, `service-url` or `service-open`. `source-tag` is no input
 any more: the action does not read it, GitHub warns
 `Unexpected input(s) 'source-tag'`, and the skill rewrites it to `tag`.
 Nothing describes the card: no input sets the description,
@@ -67,7 +67,7 @@ the picture or the release note. They come from the repository; see
 | `catalog-tag` | `publish` | the tap's tag of the release, `<name>--vX.Y.Z`; empty for `skip` and `history` |
 | `name` | `publish`, `check` | the package's name in the tap |
 | `version` | `publish` | the release tag, `vX.Y.Z` |
-| `link` | `link` | the link as one line of JSON; empty when there is none |
+| `link` | `link` | the `#BrewRef` as one line of JSON: `type`, `showcase` (the tap), `name`, `tag`, `package` and `service`; empty when there is none |
 
 ## The decisions
 
@@ -75,7 +75,7 @@ the picture or the release note. They come from the repository; see
 |:--|:--|
 | a prerelease tag | `skip`, before anything is read |
 | a release marked a draft or a prerelease | `skip`, after the gate, nothing written |
-| no package of the name, an older release, a derived record, or the same package with another record | `publish` |
+| no package of the name, an older release, a derived record, a record of the contract before number 1, or the same package with another record | `publish` |
 | a package of a newer release than the tag | `history`: the file of the tag's version only |
 | the same files, or the published record of this release by a newer brew-action | `unchanged` |
 | the same version with other content, a package or record of another repository, the other kind of the same name, anything else than a file at a path | the step fails |
@@ -89,9 +89,9 @@ the picture or the release note. They come from the repository; see
 ```markdown
 ### octolab/homebrew-tap · publish
 
-| Package | Release | Decision | Tag | Install |
-|:--|:--|:--|:--|:--|
-| Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 | brew install --formula octolab/tap/tool |
+| Package | Release | Decision | Tag |
+|:--|:--|:--|:--|
+| Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 |
 ```
 
 A dry run says `publish (dry run)`; `check` gives the number of refusals
@@ -134,64 +134,58 @@ whatever else is in `catalog/<name>/`.
 
 ## The record
 
-`catalog/<name>/index.json` follows `schema/brew.cue` and
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.3/CONTRACT.md),
-the card of schema 1: the core every OctoLab hub shares, the neighbours,
-the fields of the tap, `package` and `service`, the facts of the package
-file, and the card's own `link`. `publish` checks every record with
-`cue vet -c -d '#Record'` (cue v0.18.0) before it writes.
+`catalog/<name>/index.json` is `#BrewRecord` of contract 1 of Hugs, the
+package `hugs` in `schema/hugs/`, and
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.4/CONTRACT.md):
+the core every showcase shares, the neighbours, the fields of the tap,
+`package` and `service`, and the facts of the package file. No address
+and no command. `publish` checks every record with
+`cue vet -c -d '#BrewRecord'` (cue v0.18.0) before it writes. Every field
+is there, `null` when it is not known.
 
 ```text
-schema  profile  publisher  repository_id  repository  tag  sha
-published_at  slogan  links { release }
+schema  type  profile  repository_id  repository  tag  sha
+published_at  slogan  links { release }  written_by
 project { name title about description emoji url kind theme family status
           archived fork upstream license }
-thumb  icon  neighbors { install skills vanity changelog }?
+neighbors [ { type showcase name tag … } ]
 package  service { url open } | null
-platforms  binaries  apps  version_command  macos
-link { url  install [{ id command }]  life [{ role command }] }
+platforms  binaries  apps  version_command  macos  icon  thumb
 ```
 
 [The catalog record](/record/) says where each field comes from.
 
 ## The history
 
-`history/<name>/<tag>.json`, one per version the tap has held, `#Version`
-of `schema/brew.cue`:
+`history/<name>/<tag>.json`, one per version the tap has held,
+`#BrewVersion` of the contract:
 
 ```text
-schema  repository_id  tag  sha  published_at  listed_at  slogan
-links { release }  notes { url slogan }?  profile  publisher  package
-install [{ id command }] | null
+schema  type  profile  repository_id  tag  sha  published_at  listed_at
+slogan  links { release }  notes { url slogan } | null  written_by  package
 ```
 
 `publish` writes the file of its tag in the commit of the record;
-`listed_at` stays as first written. `install` is the card's command while
-the tap holds the version, and `null` for every other: Homebrew installs
-only the current file. See
-[the record](/record/#the-history).
+`listed_at` stays as first written. Every field is there, `null` when it
+is not known; no command. See [the record](/record/#the-history).
 
 ## The link
 
-`link` prints one JSON object, the link the other hubs keep about the
-package:
+`link` prints one `#BrewRef` of the contract, the link the other
+showcases keep about the package:
 
 ```json
-{"url":"https://brew.octolab.org/tool/","install":[{"id":"brew","command":"brew install --formula octolab/tap/tool"}],"life":[{"role":"upgrade","command":"brew upgrade --formula octolab/tap/tool"},{"role":"remove","command":"brew uninstall --formula octolab/tap/tool"},{"role":"start","command":"brew services start octolab/tap/tool"},{"role":"stop","command":"brew services stop octolab/tap/tool"}],"name":"tool","service":true,"service_url":"http://tool.localhost:8080/"}
+{"type":"brew","showcase":"octolab/homebrew-tap","name":"tool","tag":"v1.2.3","package":"formula","service":true}
 ```
 
-`url`, `install` and `life` are the card's own `link`, from the same
-code: the card of the package in the tap's catalog, by the rule
-`https://brew.octolab.org/<name>/` for octolab/homebrew-tap; `brew
-install --formula octolab/tap/<name>`, or `--cask` for a Cask; upgrade and
-remove in the same form, and `brew services` start and stop when the
-package is a service. `name`,
-`service` and `service_url` come from `.goreleaser.yml` at the tag (the
-`brews` or `homebrew_casks` entry of the name) and the input
-`service-url`; a fact that can't be read is left out. There is no link
-for a prerelease tag, a release marked a draft or a prerelease, a private
-repository, or a tap without a known catalog site: `decision` is `none`,
-the output is empty and no file is written.
+`showcase` is `catalog-repository`; `name` and `tag` are the package's;
+`package` is `formula` or `cask`, from the input; `service` is `true` only
+for a Formula whose `brews` entry of the name in `.goreleaser.yml` at the
+tag has a `service` block, else `false`. It carries no address and no
+command: the site of each showcase makes them. There is no link for a
+prerelease tag, a release marked a draft or a prerelease, or a private
+repository: `decision` is `none`, the output is empty and no file is
+written.
 
 ## The tag
 
@@ -234,4 +228,4 @@ project, and pins the tag, marked `# pin: sha after release` on the same
 line and with a note, when there is no network or no such tag yet; a
 later run with the network replaces it by the SHA. The snippets here show
 the version. Dependabot updates the pins of `uses:`, with the comment; it
-does not update the tag of `npx github:octomation/brew-action#v0.2.3`.
+does not update the tag of `npx github:octomation/brew-action#v0.2.4`.

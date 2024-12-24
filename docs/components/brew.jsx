@@ -2,10 +2,11 @@
 
 // The illustrations of the landing page (content/index.mdx). They show sample
 // runs: the commit hashes are made up; the Formula of octomation/maintainer
-// v0.6.2 is tests/fixtures/tap/maintainer.rb, the record is the one the check
-// command prints for it, and the checks, decisions, messages, the commit and
-// the tag are the action's own (scripts/package.mjs, scripts/publish.mjs,
-// scripts/gate.mjs, scripts/record.mjs and schema/brew.cue).
+// v0.6.2 is tests/fixtures/tap/maintainer.rb, and the checks, decisions,
+// messages, the commit and the tag are the action's own (scripts/package.mjs, scripts/publish.mjs,
+// scripts/gate.mjs, scripts/record.mjs and schema/hugs/, contract 1 of Hugs);
+// the record figure shows a made-up project, after the card of the contract's
+// examples, with the kind its service block asks for.
 import { useState } from 'react'
 
 /* ——— A command with a copy button ——— */
@@ -35,7 +36,7 @@ const CHECKS = [
   ['class Maintainer', 'the Formula of the name maintainer'],
   ['version "0.6.2"', 'the release, nothing else'],
   ['4 downloads', 'each an asset of v0.6.2 with its own sha256'],
-  ['schema/brew.cue', 'the record from the repository, with thumb.png'],
+  ['#BrewRecord', 'the record from the repository, with thumb.png'],
 ]
 
 // Every element of the stage enters at its own beat (--d), in CSS: the page
@@ -182,9 +183,9 @@ const CASES = [
     result: 'A notice and a green run: a rerun with an older pin never takes the newer record back.',
   },
   {
-    id: 'legacy', label: 'An earlier card', state: 'Formula/maintainer.rb is v0.6.2, tagged maintainer--v0.6.2; catalog/maintainer/ holds the card brew-action v0.2.2 wrote, schema 2, without its link.',
+    id: 'legacy', label: 'An earlier card', state: 'Formula/maintainer.rb is v0.6.2, tagged maintainer--v0.6.2; catalog/maintainer/ holds the card brew-action v0.2.3 wrote, before contract 1: publisher, link and commands.',
     decision: 'publish', changed: true, tone: 'ok',
-    result: 'Writes the card of schema 1, with the facts of the Formula and its link, and thumb.png and icon.svg when they pass their checks, in one publication commit. The tag stays on the commit that first published v0.6.2: a tag never moves.',
+    result: 'Writes the card of contract 1, type brew, written_by, the facts of the Formula and the neighbours as a list, no link and no command, and thumb.png and icon.svg when they pass their checks, in one publication commit. The tag stays on the commit that first published v0.6.2: a tag never moves.',
   },
   {
     id: 'newer', label: 'A newer release', state: 'Formula/maintainer.rb says version "0.7.0".',
@@ -247,24 +248,26 @@ export function RecordFigure() {
   return (
     <figure className="ba-tile" aria-label="The catalog record a publication writes, shortened">
       <pre className="ba-yaml" tabIndex={0}>
-        {c('// catalog/maintainer/index.json of v0.6.2, checked against schema/brew.cue')}{'\n'}
+        {c('// catalog/rocket/index.json of v1.2.0, a made-up project; #BrewRecord of contract 1')}{'\n'}
         {'{'}{'\n'}
-        {'  '}{k('"schema"')}: 1, {k('"profile"')}: {s('"published"')}, {k('"publisher"')}: {s('"octomation/brew-action@v0.2.3"')},{'\n'}
-        {'  '}{k('"repository_id"')}: 325270885, {k('"repository"')}: {s('"octomation/maintainer"')},{'\n'}
-        {'  '}{k('"tag"')}: {s('"v0.6.2"')}, {k('"sha"')}: {s('"8b73de35…"')}, {k('"published_at"')}: {s('"2026-11-27T18:25:27Z"')},{'\n'}
-        <span className="hl">{'  '}{k('"slogan"')}: {s('"Room to breathe"')},</span>{'\n'}
-        {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/…/releases/tag/v0.6.2"')} {'}'},{'\n'}
-        <span className="hl">{'  '}{k('"project"')}: {'{'} {k('"name"')}: {s('"maintainer"')}, {k('"title"')}: {s('"I\'m a maintainer"')}, {k('"emoji"')}: {s('"👨‍🔧"')},</span>{'\n'}
-        <span className="hl">{'    '}{k('"about"')}: {s('"Contribution assistant for open-source projects."')}, {k('"url"')}: {s('"https://maintainer.octolab.org/"')},</span>{'\n'}
-        <span className="hl">{'    '}{k('"kind"')}: {s('"service"')}, {k('"theme"')}: {s('"dev-workflow"')}, {k('"family"')}: {s('"octolab"')}, {k('"status"')}: {s('"active"')}, … {'}'},</span>{'\n'}
-        {'  '}{k('"thumb"')}: {s('"thumb.png"')}, {k('"icon"')}: {s('"icon.svg"')},{'\n'}
-        {'  '}{k('"package"')}: {s('"formula"')}, {k('"service"')}: {'{'} {k('"url"')}: null, {k('"open"')}: {s('"maintainer service open"')} {'}'},{'\n'}
+        {'  '}{k('"schema"')}: 1, {k('"type"')}: {s('"brew"')}, {k('"profile"')}: {s('"published"')},{'\n'}
+        {'  '}{k('"repository_id"')}: 700000001, {k('"repository"')}: {s('"acme/rocket"')},{'\n'}
+        {'  '}{k('"tag"')}: {s('"v1.2.0"')}, {k('"sha"')}: {s('"5b7a9aba…"')}, {k('"published_at"')}: {s('"2026-11-15T10:30:00Z"')},{'\n'}
+        <span className="hl">{'  '}{k('"slogan"')}: {s('"Launch from anywhere"')},</span>{'\n'}
+        {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/acme/rocket/releases/tag/v1.2.0"')} {'}'},{'\n'}
+        {'  '}{k('"written_by"')}: {s('"octomation/brew-action@v0.2.4"')},{'\n'}
+        <span className="hl">{'  '}{k('"project"')}: {'{'} {k('"name"')}: {s('"rocket"')}, {k('"title"')}: {s('"Rocket"')}, {k('"emoji"')}: {s('"🚀"')},</span>{'\n'}
+        <span className="hl">{'    '}{k('"about"')}: {s('"Launches local services from the command line."')},</span>{'\n'}
+        <span className="hl">{'    '}{k('"kind"')}: {s('"service"')}, {k('"theme"')}: {s('"dev-workflow"')}, {k('"family"')}: {s('"acme"')}, {k('"status"')}: {s('"active"')}, … {'}'},</span>{'\n'}
+        <span className="hl">{'  '}{k('"neighbors"')}: [</span>{'\n'}
+        <span className="hl">{'    '}{'{'} {k('"type"')}: {s('"install"')}, {k('"showcase"')}: {s('"example/install"')}, {k('"name"')}: {s('"rocket"')}, {k('"tag"')}: {s('"v1.2.0"')}, … {'}'},</span>{'\n'}
+        <span className="hl">{'    '}{'{'} {k('"type"')}: {s('"changelog"')}, {k('"showcase"')}: {s('"example/changelog"')}, {k('"name"')}: {s('"rocket"')}, {k('"tag"')}: {s('"v1.2.0"')}, … {'}'} ],</span>{'\n'}
+        {'  '}{k('"package"')}: {s('"formula"')}, {k('"service"')}: {'{'} {k('"url"')}: {s('"http://rocket.localhost:18080/"')}, {k('"open"')}: null {'}'},{'\n'}
         {'  '}{k('"platforms"')}: [{s('"darwin/amd64"')}, {s('"darwin/arm64"')}, {s('"linux/amd64"')}, {s('"linux/arm64"')}],{'\n'}
-        {'  '}{k('"binaries"')}: [{s('"maintainer"')}], {k('"version_command"')}: {s('"maintainer version"')}, …{'\n'}
-        <span className="hl">{'  '}{k('"link"')}: {'{'} {k('"url"')}: {s('"https://brew.octolab.org/maintainer/"')},</span>{'\n'}
-        <span className="hl">{'    '}{k('"install"')}: [{'{'} {k('"id"')}: {s('"brew"')}, {k('"command"')}: {s('"brew install --formula octolab/tap/maintainer"')} {'}'}],</span>{'\n'}
-        <span className="hl">{'    '}{k('"life"')}: [ upgrade, remove, start, stop ] {'}'}</span>{'\n'}
-        {'}'}
+        {'  '}{k('"binaries"')}: [{s('"rocket"')}], {k('"apps"')}: [], {k('"version_command"')}: {s('"rocket version"')}, {k('"macos"')}: null,{'\n'}
+        {'  '}{k('"icon"')}: {s('"icon.svg"')}, {k('"thumb"')}: {s('"thumb.png"')}{'\n'}
+        {'}'}{'\n'}
+        {c('// no page address and no command: the site of the tap makes them from these facts')}
       </pre>
     </figure>
   )

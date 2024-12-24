@@ -10,12 +10,14 @@ what the record holds. The tap reads both forms of the record while it
 moves, so the tap moves first and the projects follow, each at its next
 release.
 
-Since v0.2.3 the record is the card of schema 1, and nothing reads the
-record of v0.1.0 any more: a tap still on v0.1.0 moves straight to v0.2.3,
-fills itself once with `describe` of v0.2.3 (step 4), and only then moves
-the pin of its check. A tap on v0.2.0 to v0.2.2 moves with
-[`rewrite`](/check-command/#rewrite-a-tap): see
-[the record](/record/#from-brew-action-v022).
+Since v0.2.4 the record is the card of contract 1 of Hugs, and nothing
+reads the record of v0.1.0 any more: a tap still on v0.1.0 moves straight
+to v0.2.4, adds `hugs.json` at its root
+(`{"schema": 1, "type": "brew", "site": "https://<host>"}`), fills itself
+once with `describe` of v0.2.4 (step 4), and only then moves the pin of
+its check. A tap on v0.2.0 to v0.2.3 moves as its projects publish again,
+or by `describe`: see
+[the record](/record/#from-brew-action-v023).
 
 ## What changes
 
@@ -50,8 +52,8 @@ the pin of its check. A tap on v0.2.0 to v0.2.2 moves with
    ```
 
    v0.2.0 to v0.2.2 accept a record of v0.1.0 as it is, so the tap passes
-   before anything is rewritten; v0.2.3 refuses it, so on v0.2.3 the
-   first filling comes before the move of the pin.
+   before anything is rewritten; v0.2.3 and later refuse it, so the first
+   filling comes before the move of the pin.
 4. **The first filling.** Once, locally, on a working copy of the tap:
    [`describe`](/describe/) replaces every record of v0.1.0 with a
    derived card and removes its `og.png`, writes a derived
@@ -59,9 +61,6 @@ the pin of its check. A tap on v0.2.0 to v0.2.2 moves with
    hubs' link files, and the history of the versions the tap has held.
    Commit the result as a change of the tap. Nothing runs it again: a
    project publishes again to bring its record up to date.
-
-The site of the tap reads both forms while there are records of
-v0.1.0 in it.
 
 ## A project, at its next release
 

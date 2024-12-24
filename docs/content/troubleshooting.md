@@ -1,6 +1,6 @@
 ---
 title: Troubleshooting
-description: Every warning, notice and refusal of brew-action's check, publish and link, of the check of the tap and of describe, quoted, with what causes it and how to fix it.
+description: Every warning, notice and refusal of brew-action's check, publish and link, of hugs.json of the tap, of the check of the tap and of describe, quoted, with what causes it and how to fix it.
 ---
 
 # Troubleshooting
@@ -12,6 +12,19 @@ It reads the artifact of the same run, and GoReleaser does not run again.
 Once the artifact has expired, publish by hand: **Actions → Hubs → Run
 workflow** with the tag, and `publish` takes the package file of that
 version from the tap, if it holds one.
+
+## The tap is not a showcase of contract 1
+
+`publish` reads `hugs.json` at the root of the tap before the gate, and
+writes nothing when it refuses:
+
+| Message | Fix |
+|:--|:--|
+| `octolab/homebrew-tap has no hugs.json: it is not a showcase of Hugs; its owner adds the configuration of a tap, {"schema": 1, "type": "brew", "site": "https://<host>"}` | the owner of the tap adds the file at its root |
+| `octolab/homebrew-tap: hugs.json is not JSON; its owner fixes it`, `… is not a JSON object; …` | the file must be one JSON object |
+| `octolab/other is a showcase of type "skills", not brew: brew-action publishes into a tap; name the tap in catalog-repository` | `catalog-repository` names another showcase |
+| `octolab/homebrew-tap: hugs.json names no contract number (schema); its owner fixes it` | `schema` is an integer, `1` |
+| `octolab/homebrew-tap accepts contract 0, and this action writes contract 1: the tap moves to a version of Hugs that accepts 1 first` | the tap moves first, then the projects publish |
 
 ## The tap does not admit the package
 
@@ -224,7 +237,7 @@ A record the schema refuses is a refusal of `publish`, before anything is
 written:
 
 ```text
-the record of tool does not pass schema/brew.cue:
+the record of tool does not pass the contract (#BrewRecord):
 project.about: invalid value …
 ```
 
@@ -240,14 +253,18 @@ not expect; report it. cue itself can fail too:
 
 ## The neighbours
 
-`publish` warns about the input `links` and goes on; no neighbour is no
-error:
+`publish` reads the input `links` before the record is checked. No
+neighbour is no error:
 
-| Warning | |
-|:--|:--|
-| `links: none given; the record has no neighbors`, `links: the input is not JSON; …`, `… not a JSON object …` | pass `${{ needs.links.outputs.links }}` |
-| `links.install: no https url of one line and at most 2048 characters; the link is left out` | the neighbour's `link` step gave a link without its card |
-| `links.skills.skills: not a valid skills; left out`, `links.install.install: the curl command is not one line of at most 512 characters; left out` | a bad fact or command of a neighbour: the rest of its link stays |
+| Message | Class | Fix |
+|:--|:--|:--|
+| `links: none given; the record has no neighbours` | warning | pass `${{ needs.links.outputs.links }}` |
+| `links: the input is not JSON; it is the list of the links of the release, jq -s . .hub-links/*.json`, `… is not a JSON list; …` | refusal | the job `links` merges with `jq -c -s '.'` over `.hub-links/*.json` (none: `[]`; a broken file fails the step): run the skill of v0.2.4, which moves an old object merge to the list |
+| `links[2]: not an object, a link of the contract` | refusal | a link file of another form |
+| `links[3]: a second link of skills into octolab/skills (the first is links[1]); a record keeps one link of a type into a showcase` | refusal | two link steps of one hub: keep one |
+| `tool: links: a link of no form of the contract (#Neighbor):` and what cue reports | refusal | a link step of a hub on a version before contract 1: move its pin |
+
+The link into the tap itself is left out without a word.
 
 `link` gives no link, exits 0 and logs `no link:` with the reason:
 
@@ -257,12 +274,11 @@ error:
 | `the release v1.2.3 is marked a draft: the tap publishes stable releases only` | as intended; also `a prerelease` |
 | `owner/tool has no stable vX.Y.Z release` | an empty `tag` in a repository without a published stable release |
 | `owner/tool is not public: its links stay out of the neighbours' records` | as intended |
-| `octolab/other-tap has no catalog site this action knows: the card address is unknown` | the tap has no catalog whose addresses the action knows |
 | `owner/tool is not readable with the github-token` | the token |
 
-and notes `no .goreleaser.yml at the tag: the service facts are left out`
-or `.goreleaser.yml has no brews entry tool: …` when it can't read the
-facts of the service.
+and notes `no .goreleaser.yml at the tag: service is false` or
+`.goreleaser.yml has no brews entry tool: service is false` when it can't
+read the service of a Formula.
 
 ## The check of the tap
 
@@ -271,29 +287,25 @@ exits 1 on any; warnings pass.
 
 | Problem | Fix |
 |:--|:--|
-| `catalog/tool/index.json: a card of schema 2, which brew-action v0.2.0 to v0.2.2 wrote; …: publish tool again, or rewrite the cards and the files of the history: brew-action rewrite --hub .` | the tap moves to the card of v0.2.3: [rewrite](/check-command/#rewrite-a-tap), then move the pin, in one commit |
-| `catalog/tool/index.json: a record of the form brew-action v0.1.0 wrote, which this version does not read: …` | publish again, or `describe` writes a derived card |
-| `catalog/tool/index.json: the link is not the one the rule of addresses gives for tool in octolab/homebrew-tap: …` | a card edited by hand, or of another kind or service than its package file: rewrite, or publish again |
-| `catalog/tool/index.json: link.url "…" is not the card of tool in the catalog of a tap this package knows` | the card points at another site |
-| `the links of the cards are of 2 taps, and a tap has one catalog: …` | a card copied from another tap |
-| `catalog/tool/index.json: platforms […], Formula/tool.rb says […]` (also `binaries`, `apps`, `version_command`, `macos`, `service`) | the package file changed without the action: publish again, or rewrite when its version is the card's |
+| `catalog/tool/index.json: a record of the contract before number 1 (it names its writer in publisher): publish tool again with brew-action v0.2.4 or later, or describe writes a derived card in its place` | a record brew-action v0.1.0 to v0.2.3 wrote; the sign may also be `it carries a link` or `it has no type` |
+| `catalog/tool/index.json: platforms […], Formula/tool.rb says […]` (also `binaries`, `apps`, `version_command`, `macos`, `service`) | the package file changed without the action: publish again |
 | `catalog/tool/index.json: no Formula/tool.rb or Casks/tool.rb; a card goes with its package file, …` | a package file removed by hand: restore it, or revoke the package |
 | `catalog/tool: not a directory; a card and its history are directories of the tap` | a symbolic link or a stray file in `catalog/` or `history/`: remove it |
 | `Formula/tool.rb: its platforms are not said clearly: …` | no `url` the blocks of the file place: GoReleaser writes them; a hand-made file names its downloads in `on_macos`, `on_arm` and the like |
 | `Formula/tool.rb: no card catalog/tool/index.json; the project publishes it with brew-action, or describe writes a derived one` | a package nobody published yet; a warning before v0.2.3 |
 | `catalog/tool/index.json: the card is of v1.2.2, Formula/tool.rb is at 1.2.3; publish tool v1.2.3 again (its Hubs workflow by hand), or describe writes a derived card of it` | the Formula was updated without the action; a warning before v0.2.3 |
-| `history/tool/v1.2.3.json: install null, the card's […]: the tap installs v1.2.3` | the file of the version the tap holds carries the card's command: rewrite |
-| `history/tool/v1.2.2.json: install […], but the tap holds v1.2.3 and Homebrew installs only that: null` | an older version installs with nothing: rewrite |
-| `history/tool/v1.2.2.json: install […], neither null nor […], the command of the rule of addresses for tool` | an install edited by hand or of another kind: rewrite |
-| `history/tool/: no card catalog/tool/index.json of schema 1; a revocation removes both` | remove the history, or restore the card |
+| `history/tool/v1.2.3.json: a file of the contract before number 1 (it names its writer in publisher): publish tool again with brew-action v0.2.4 or later, or describe writes the history anew` | the file of a version v0.2.0 to v0.2.3 wrote |
+| `history/tool/: no card catalog/tool/index.json of contract 1; a revocation removes both` | remove the history, or restore the card |
 | `history/tool/v1.2.3.json: its tag is "v1.2.4", the file name v1.2.3.json` | the file is named by its tag |
 | `history/tool/v1.2.3.json: repository_id …, the record's …` | the history belongs to the record's repository |
-| `history/tool/v1.2.3.json: slogan "…", the record's "…"` (any common field, `package`, `notes`) | the file of the record's tag says what the record says: publish again |
+| `history/tool/v1.2.3.json: slogan "…", the record's "…"` (any common field, `written_by`, `package`) | the file of the record's tag says what the record says: publish again |
+| `history/tool/v1.2.3.json: notes …, the record's changelog neighbour gives …` | `notes` is `{ url, slogan }` of the card's `changelog` neighbour, or `null`: publish again |
 | `Formula/tool.rb: revoked, but catalog/tool/ or history/tool/ is still there` | a revocation removes both: run `revoke.mjs` again |
 
 | Warning | |
 |:--|:--|
-| `catalog/tool/index.json: version v1.2.3 has no file history/tool/v1.2.3.json; a publication on the new pin writes it` | a publisher on an old pin of the action: the next publication on v0.2.0 writes it |
+| `catalog/tool/index.json: version v1.2.3 has no file history/tool/v1.2.3.json; the next publication writes it` | a publisher on an old pin of the action: the next publication writes it |
+| `catalog/tool/index.json: contract 2, newer than 1, which this check knows; left to the check of that version` | a newer action wrote it: the tap moves its pin |
 
 ## describe
 
@@ -309,14 +321,14 @@ what it has and is listed with the reason; the others go on.
 | `the downloads come from the release v1.2.2, not v1.2.3 of the version line` | the package file disagrees with itself |
 | `Formula/tool.rb has no version line` | the package file must say its version |
 | `the tap holds both Formula/tool.rb and Casks/tool.rb` | a maintainer removes one |
-| `schema 3 is newer than 1, which this action writes` | a newer action wrote the record: run the newer action |
+| `contract 2 is newer than 1, which this action writes` | a newer action wrote the record: run the newer action |
 
 Warnings of a run:
 
 | Warning | |
 |:--|:--|
 | `tool: stale record: the published record is of v1.2.2, the package file of 1.2.3; the next publication fixes it` | a published card is kept; the next publication fixes it, and the check of the tap refuses it until then |
-| `tool: a published card of schema 2, which brew-action v0.2.0 to v0.2.2 wrote: rewrite the cards first (brew-action rewrite --hub <tap>)` | [rewrite](/check-command/#rewrite-a-tap) the tap, then describe |
+| `tool: a published record of the contract before number 1: a derived card takes its place; the project publishes again with brew-action v0.2.4 or later for the published one` | a warning: describe writes a derived card and the files of its versions anew; the next publication writes the published card |
 | `Formula/tool.rb: no card catalog/tool/index.json; …; the check of the tap refuses it` | describe did not write a card of it (a refusal above); the check of the tap refuses it |
 | `tool: the package downloads from owner/old-tool, the repository 123456789 is now owner/tool: renamed` | the record follows the new name; the Formula keeps the old URLs until the next release |
 | `tool: catalog/tool/index.json is not JSON; it is replaced` | |
@@ -325,23 +337,9 @@ Warnings of a run:
 |:--|:--|
 | `the working copy describe would leave does not pass the check of the tap; nothing is written:` and the problems | the problems name the records and the history files |
 | `describe needs --hub DIR, a working copy of the tap` | name the working copy |
-
-## rewrite
-
-[`rewrite`](/check-command/#rewrite-a-tap) prints `left:` and the reason
-for every file it does not write, and exits 1 when there is one; it
-writes the others.
-
-| Left | Fix |
-|:--|:--|
-| `catalog/tool/index.json: the card is of v1.2.2, Formula/tool.rb is at 1.2.3, and the facts of the card are those of its tag; …` | publish tool v1.2.3 again, or `describe` writes a derived card |
-| `catalog/tool/index.json: not a card of schema 1 or 2, such as a record of brew-action v0.1.0, …` | publish again, or `describe` writes a derived card |
-| `catalog/tool/index.json: schema 3, newer than this version knows; left as it is` | a newer action wrote it |
-| `catalog/tool/index.json: the card of "other" in the directory of tool; left as it is` | a card copied by hand |
-| `catalog/tool/index.json: no Formula/tool.rb; left as it is` | the package file is gone: revoke the package, or restore the file |
-| `catalog/tool: not a directory; left as it is`, `…: not a regular file; left as it is` | a symbolic link or another kind of file: rewrite follows none |
-| `history/tool/v1.2.3.json: no card of tool this run wrote; left as it is` | the card of tool was left: fix it first |
-| `--catalog octolab/other-tap: no catalog site this action knows, …` | the tap has no catalog site: no card |
+| `describe needs --catalog OWNER/NAME, the tap the working copy is of` | name the tap |
+| `--links FILE: not an object keyed by repository_id` | pass the output of `link --hub` of another showcase; the form `<channel>=<file>` is gone |
+| `--links: links[1]: a second link of skills into octolab/skills …` | a package with two links of one type into one showcase: fix the link files |
 
 ## The tag is not created
 
@@ -356,7 +354,7 @@ the next publication of the package writes its commit and its tag.
 ## Notices
 
 ```text
-::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.4, newer than octomation/brew-action@v0.2.3; nothing to do
+::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.5, newer than octomation/brew-action@v0.2.4; nothing to do
 ```
 
 A rerun with an older pin of the action keeps what a newer one wrote.
@@ -378,8 +376,8 @@ A rerun with an older pin of the action keeps what a newer one wrote.
 | `tag main: release tags look like vX.Y.Z` | pass the released tag as `tag`, or leave it empty for the latest stable release |
 | `name "Tool": kebab-case, at most 100 characters, e.g. maintainer` | the `name` input, or the file name |
 | `dry-run must be true or false, not yes` | |
-| `catalog-repository … is not owner/name: name the tap, e.g. octolab/homebrew-tap` | |
-| `catalog-repository octolab/other-tap: no catalog site this action knows, and the card carries its link to it; …` | `publish` and `check`: the action knows the site of a tap from its own table; a new tap comes with a release that names its site |
+| `catalog-repository … is not owner/name: name the tap, e.g. acme/homebrew-tap` | |
+| `link does not take the input(s): service-url` | `link` gives `service` as a fact; drop the input from the link step |
 
 ## The check command
 
@@ -394,6 +392,7 @@ own:
 | `--formula dist/homebrew/Formula/tool.rb: no such file`, `formula …: no such file` | the path, from the current directory or `--dir` |
 | `--tag: only with --release; check runs before the tag` | `--tag` belongs to `--release` |
 | `--catalog, --service-url: not with --release` | the card's flags don't apply to the release check |
+| `link needs --catalog OWNER/NAME, the tap the channel publishes into` | `link` and `link --hub` name the tap |
 | `one of --formula or --cask is required`, `--formula and --cask exclude each other` | `--release` checks one file |
 | `--tag (none): release tags look like vX.Y.Z` | pass `--tag`, or a file with a `version` |
 | `no package file: neither the formula or cask input nor octolab/homebrew-tap has tool; the declared kind is not compared with it` | a warning: pass a snapshot build's file with `--formula`, or publish first |

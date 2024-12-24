@@ -17,13 +17,14 @@ the same places. Six steps get a project there.
 
 `skills/brew-action/` is an agent skill that connects a project: it puts
 the hub blocks into the project's `AGENTS.md`, adds the workflows of steps
-4 and 5 with `scripts/workflows.mjs`, names what the owner of the tap does
-and runs the check of step 6.
+4 and 5 with `scripts/workflows.mjs --catalog <owner/name> --name <name>`,
+names what the owner of the tap does and runs the check of step 6. It asks
+for the tap once and reads it back from its areas on a later run.
 The skills hub serves it as a plugin once a release of the action
 publishes it there; until then copy it from a tag:
 
 ```bash
-gh api repos/octomation/brew-action/tarball/v0.2.3 | tar -xz --strip-components=2 --wildcards '*/skills/brew-action'
+gh api repos/octomation/brew-action/tarball/v0.2.4 | tar -xz --strip-components=2 --wildcards '*/skills/brew-action'
 ```
 
 The steps below are what it does, and what it leaves to you.
@@ -110,6 +111,11 @@ overwrites a variable the organization has. Nothing is written until the
 pair is there, and a renamed or moved repository keeps its id. See
 [the gate](/publish/#the-gate).
 
+The tap itself carries `hugs.json` at its root, the configuration of a
+showcase of Hugs: `{"schema": 1, "type": "brew", "site": "https://<host>"}`.
+`publish` reads it before anything else and refuses a tap without it, of
+another type, or that takes a contract older than 1.
+
 The workflow also needs the secrets of the OctoLab Releaser App,
 `OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY`, as organization or
 repository secrets, and the App installed on octolab/homebrew-tap with the
@@ -124,9 +130,9 @@ connected to. Its skeleton is shared by the skills of the hub actions;
 each skill puts only its own areas between the `# hub:` markers, in the
 order of the channels, and never touches text outside them. The skill
 writes it from the
-[skeleton](https://github.com/octomation/brew-action/blob/v0.2.3/skills/brew-action/workflows/cd.hub.yml)
+[skeleton](https://github.com/octomation/brew-action/blob/v0.2.4/skills/brew-action/templates/cd.hub.yml)
 and puts the tap's areas into it;
-[the result for a new project](https://github.com/octomation/brew-action/blob/v0.2.3/tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml)
+[the result for a new project](https://github.com/octomation/brew-action/blob/v0.2.4/tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml)
 is a fixture the tests compare with the skill's output. It has three jobs:
 
 - **tag**: the tag of the call, or of the run by hand; empty, the latest
@@ -134,13 +140,14 @@ is a fixture the tests compare with the skill's output. It has three jobs:
 - **links**: checks out the tag and runs the `link` step of every hub,
   each with `continue-on-error`: what the tap tells the other hubs about
   the package, and they about theirs. A step that fails or gives nothing
-  stops no publication;
+  stops no publication. The job merges the link files into one list,
+  `jq -c -s '.'` over `.hub-links/*.json` (none: `[]`; a broken file fails the step), its output `links`;
 
   ```yaml
         # hub:link:brew v1
         - name: Link brew
           continue-on-error: true
-          uses: octomation/brew-action@v0.2.3
+          uses: octomation/brew-action@v0.2.4
           with:
             command: link
             tag: ${{ needs.tag.outputs.tag }}
@@ -157,7 +164,7 @@ is a fixture the tests compare with the skill's output. It has three jobs:
   links of the other hubs:
 
   ```yaml
-        - uses: octomation/brew-action@v0.2.3
+        - uses: octomation/brew-action@v0.2.4
           with:
             command: publish
             tag: ${{ needs.tag.outputs.tag }}
@@ -170,10 +177,13 @@ is a fixture the tests compare with the skill's output. It has three jobs:
             # service-open: tool service open    # when the address alone shows nothing
   ```
 
+  The token step before it mints the token of the tap with `owner:
+  octolab` and `repositories: homebrew-tap`.
+
 Inputs are only for what the repository can't tell: `service-open` when
 the service's address alone shows nothing, `service-url` when `caveats`
 do not name the address. `catalog-repository` names the tap and has no
-default. Every `uses:` is pinned by its commit SHA with the version in a
+default: the action knows no tap of its own. Every `uses:` is pinned by its commit SHA with the version in a
 comment, `@<sha> # vX.Y.Z`; the skill resolves brew-action's tag to its
 commit; the snippets here show the version.
 
@@ -209,7 +219,7 @@ artifact it downloads:
 The condition on the ref keeps a run of the release workflow on a branch
 (a snapshot) from publishing. A project without a release workflow, such
 as a library released by its tags, gets a minimal
-[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.3/skills/brew-action/workflows/cd.yml):
+[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.4/skills/brew-action/templates/cd.yml):
 a job `release` creates the GitHub release of the tag from its annotation
 when there is none, then the job `hub` runs. A failed publication is a job of its own: rerun
 only it; GoReleaser does not run again, and the links are not computed
@@ -229,14 +239,14 @@ is in the tap.
 
 The CI checks the card on every pull request and push to `main`: the job
 `hub-check` in the project's CI workflow, or
-[`ci.hub.yml`](https://github.com/octomation/brew-action/blob/v0.2.3/skills/brew-action/workflows/ci.hub.yml)
+[`ci.hub.yml`](https://github.com/octomation/brew-action/blob/v0.2.4/skills/brew-action/templates/ci.hub.yml)
 when the project has none, with a step per hub:
 
 ```yaml
       # hub:check:brew v1
       - name: Check brew
         if: ${{ !cancelled() }}
-        uses: octomation/brew-action@v0.2.3
+        uses: octomation/brew-action@v0.2.4
         with:
           command: check
           catalog-repository: octolab/homebrew-tap
@@ -249,7 +259,7 @@ record, so it is fixed before the tag. The same check runs on your
 machine:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.3 check --name tool
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.4 check --name tool
 ```
 
 See [Check before a tag](/check-command/). Then tag and push as usual. The
@@ -258,9 +268,9 @@ writes `Formula/tool.rb`, `catalog/tool/` and `history/tool/v1.2.3.json`
 to the tap in one commit, `chore(tool): publish v1.2.3`, and tags it
 `tool--v1.2.3`. Its step summary says what it did:
 
-| Package | Release | Decision | Tag | Install |
-|:--|:--|:--|:--|:--|
-| Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 | brew install --formula octolab/tap/tool |
+| Package | Release | Decision | Tag |
+|:--|:--|:--|:--|
+| Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 |
 
 A rerun of the job is safe: the same files write nothing. A prerelease tag
 is a `skip`: the job stays green and writes nothing. To bring the card up

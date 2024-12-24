@@ -1,6 +1,6 @@
 ---
 title: Ship the release. brew upgrade picks it up.
-description: brew-action publishes the Formula or Cask of a GoReleaser release to a Homebrew tap, such as the OctoLab tap. After the release, one job of the project’s release workflow checks the file GoReleaser wrote and commits it to the tap it names with the package’s record, checked against the action’s schema, in one commit signed by GitHub, then tags the release. Documentation for brew-action v0.2.3.
+description: brew-action publishes the Formula or Cask of a GoReleaser release to a Homebrew tap, such as the OctoLab tap. After the release, one job of the project’s release workflow checks the file GoReleaser wrote and commits it to the tap it names with the package’s record, checked against contract 1 of Hugs, in one commit signed by GitHub, then tags the release. Documentation for brew-action v0.2.4.
 ---
 
 import Link from 'next/link'
@@ -9,7 +9,7 @@ import { Reveal } from '../components/reveal'
 
 <div className="ba-home">
   <section className="ba-hero">
-    <Link className="release-pill" href="/changelog/v0.2.3/">Latest release · v0.2.3 <span aria-hidden="true">↗</span></Link>
+    <Link className="release-pill" href="/changelog/v0.2.4/">Latest release · v0.2.4 <span aria-hidden="true">↗</span></Link>
     <h1>Ship the release. <em>brew upgrade picks it up.</em></h1>
     <p className="ba-lead">brew-action is the GitHub Action that keeps a Homebrew tap, such as the OctoLab tap, up to date. GoReleaser writes the Formula and leaves it on the runner; one job after the release checks it, asks GitHub whether the project may publish to the tap, and commits the Formula with the package’s record to the tap the job names. A rerun of that job never builds the release again.</p>
     <div className="ba-hero-actions">
@@ -27,7 +27,7 @@ import { Reveal } from '../components/reveal'
     </Reveal>
     <div className="ba-principles-grid">
       <div><p className="eyebrow">FIG 0.1</p><h3>GoReleaser writes, the action publishes</h3><p><code>brews</code> with <code>skip_upload: true</code> leaves <code>dist/homebrew/Formula/&lt;name&gt;.rb</code>. The action checks it and writes it to the tap; GoReleaser never touches the tap.</p></div>
-      <div><p className="eyebrow">FIG 0.2</p><h3>One commit, one record</h3><p>The Formula, <code>catalog/&lt;name&gt;/index.json</code>, its <code>thumb.png</code> and <code>icon.svg</code>, and the file of the version in <code>history/&lt;name&gt;/</code> land together: the record built from the repository, the release and the other hubs’ links, and checked against the action’s schema first.</p></div>
+      <div><p className="eyebrow">FIG 0.2</p><h3>One commit, one record</h3><p>The Formula, <code>catalog/&lt;name&gt;/index.json</code>, its <code>thumb.png</code> and <code>icon.svg</code>, and the file of the version in <code>history/&lt;name&gt;/</code> land together: the record built from the repository, the release and the other hubs’ links, and checked against the contract first.</p></div>
       <div><p className="eyebrow">FIG 0.3</p><h3>Admitted in GitHub</h3><p>One organization variable, <code>PUB_BREW</code>, maps each name to the id of the repository that may publish it. A refusal names the command that admits it.</p></div>
     </div>
   </section>
@@ -69,7 +69,7 @@ import { Reveal } from '../components/reveal'
     <Reveal className="ba-feature-copy">
       <p className="eyebrow">04 / THE RECORD</p>
       <h2>What the tap says about you, from your repository.</h2>
-      <p>The emoji and the line of the repository’s description, its homepage, its topics, the heading of its README, the picture <code>docs/public/thumb.png</code>, the icon <code>docs/public/icon.svg</code>, the slogan of the release: every publication brings them to the tap in the same commit as the Formula, checked against the action’s schema, with what the other hubs say about the project. Changed something between releases? Run <code>cd.hub.yml</code> by hand: the tap does not follow your repository on its own. No pull request to the tap.</p>
+      <p>The emoji and the line of the repository’s description, its homepage, its topics, the heading of its README, the picture <code>docs/public/thumb.png</code>, the icon <code>docs/public/icon.svg</code>, the slogan of the release: every publication brings them to the tap in the same commit as the Formula, checked against the contract, with what the other hubs say about the project. Changed something between releases? Run <code>cd.hub.yml</code> by hand: the tap does not follow your repository on its own. No pull request to the tap.</p>
       <p>Something missing or wrong: the record says <code>null</code> for it, with a warning, and the Formula is published all the same. <code>check</code> shows it on the pull request, before the tag.</p>
       <Link className="ba-more" href="/record/">The record and its schema <span aria-hidden="true">→</span></Link>
     </Reveal>
@@ -91,7 +91,7 @@ import { Reveal } from '../components/reveal'
     </div>
   </section>
 
-  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.3 — One number, and the card carries its commands.</h2><p>The card of a package is schema 1, with the facts of its package file and its own <code>link</code>: every <code>brew</code> command a reader runs as it is. The check of a tap refuses a card of schema 2, and <code>brew-action rewrite</code> moves a tap in place.</p></div><Link className="button-primary" href="/changelog/v0.2.3/">Read the release <span aria-hidden="true">→</span></Link></section>
+  <section className="release-band"><div><p className="eyebrow">THE LATEST RELEASE</p><h2>v0.2.4 — Facts in the tap, the commands on its site.</h2><p>The card of a package is <code>#BrewRecord</code> of contract 1 of Hugs: facts only, its type, its writer and the links of the other showcases. The site of the tap makes the page and every <code>brew</code> command from them, and <code>publish</code> writes only into a tap whose <code>hugs.json</code> takes contract 1.</p></div><Link className="button-primary" href="/changelog/v0.2.4/">Read the release <span aria-hidden="true">→</span></Link></section>
 
   <section className="ba-install">
     <div>
@@ -100,9 +100,9 @@ import { Reveal } from '../components/reveal'
       <p>Let GoReleaser keep the Formula, upload it from the release job, call <code>cd.hub.yml</code> after it, then release as usual. The CI checks the card on every pull request, before the tag.</p>
     </div>
     <div className="install">
-      <Command label="the action" prompt="">{'uses: octomation/brew-action@v0.2.3'}</Command>
+      <Command label="the action" prompt="">{'uses: octomation/brew-action@v0.2.4'}</Command>
       <Command label="the GoReleaser setting" prompt="">{'brews: [ { name: <name>, skip_upload: true } ]'}</Command>
-      <Command label="check before a tag">{'npx --yes github:octomation/brew-action#v0.2.3 check --name <name>'}</Command>
+      <Command label="check before a tag">{'npx --yes github:octomation/brew-action#v0.2.4 check --name <name>'}</Command>
     </div>
     <p className="ba-install-note">The <Link href="/quick-start/">quick start</Link> walks through the setting, the card, the workflow and the first release; <Link href="/migration/">From v0.1.0</Link> moves a project and a tap.</p>
   </section>

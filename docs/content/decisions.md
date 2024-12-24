@@ -1,6 +1,6 @@
 ---
 title: Why it works this way
-description: The decisions behind brew-action — a job after the release instead of GoReleaser's push, the file GoReleaser wrote instead of a renderer, one variable keyed by repository id that fails closed, the tap the caller names, a schema the action owns, the card from the repository, a card that never stops a release, the promises of the catalog, one record per package and a file per version, neighbours the publisher reports, one workflow for every hub, one commit, tags that never move, the checksums, pins by SHA, and the Publisher.
+description: The decisions behind brew-action — a job after the release instead of GoReleaser's push, the file GoReleaser wrote instead of a renderer, one variable keyed by repository id that fails closed, the tap the caller names, a schema the action owns, contract 1 of Hugs with facts in the tap and the commands on its site, the card from the repository, a card that never stops a release, the promises of the catalog, one record per package and a file per version, neighbours the publisher reports, one workflow for every hub, one commit, tags that never move, the checksums, pins by SHA, and the Publisher.
 ---
 
 # Why it works this way
@@ -78,6 +78,10 @@ record is vetted with cue itself, not with a port of its rules: v0.18.0,
 from the runner's `PATH` or downloaded and checked against its pinned
 sha256, before anything is written.
 
+Since v0.2.4 the action no longer owns the schema: it copies contract 1 of
+Hugs into `schema/hugs/` (below). The tap still pins the action and checks
+with it.
+
 ## The card carries its commands
 
 A page built from the cards of several hubs used to know each hub's rule
@@ -97,6 +101,30 @@ of every hub is `schema: 1`, one number for one form of the card.
 The cost is a breaking patch, v0.2.3, and one move of the tap: `rewrite`
 writes the new fields into every card in place, without the network, and
 the Formulae and the Casks keep their bytes.
+
+## Facts in the tap, the commands on its site
+
+v0.2.4 turns the decision above around. The tap, the install script, the
+skills, the vanity import path and the changelog are all showcases of
+Hugs, and one contract, number 1, now holds their records: the package
+`hugs`, which the action copies word for word into `schema/hugs/` instead
+of owning a schema of its own. A record keeps facts only: the core of the
+repository and the release, the facts of the package file, its type, its
+writer in `written_by`, and the links of the other showcases as a list.
+The site of the tap, built by Hugs from its `hugs.json` and the lock of
+the family, makes the page and every `brew` command from those facts, so
+the rule of addresses lives in one place again, and it is not the
+action. The action knows no tap and no site: any tap that carries a
+`hugs.json` of type `brew` and contract 1 takes the same records, and
+`publish` refuses a tap that does not, before it writes.
+
+The link follows: `link` gives a `#BrewRef`, the tap, the name, the tag,
+Formula or Cask and whether it runs a service, and no url or command. The
+cost is another breaking patch: every record v0.1.0 to v0.2.3 wrote is of
+the former contract, and the check of the tap refuses it until its
+project publishes again or `describe` writes a derived card. `rewrite`
+goes: one move in place per form of the card is a tool nobody needs once
+the records hold only facts.
 
 ## The card from the repository
 
@@ -154,9 +182,10 @@ one replaces the record before it. `brew` installs only the Formula the
 tap holds now, and the record describes what it installs. Beside it,
 `history/<name>/<tag>.json` is one small file per version the tap has
 held, written in the commit of its publication: the tag, its commit, the
-day the tap got it, the slogan and the release note, and whether the tap
-installs it: `install` is the card's command for the version the tap
-holds and `null` for every other. The catalog builds
+day the tap got it, the slogan and the release note. Until v0.2.4 it also
+said whether the tap installs it, with the card's command in `install`;
+since then it holds no command, and which version the tap installs is the
+card's `tag`. The catalog builds
 its list of versions from these files, not from the tags of the tap or
 the history of git; no copies of cards or package files are kept, and an
 older version is listed, not installable.
@@ -166,9 +195,10 @@ older version is listed, not installable.
 A project is in several hubs: the tap, the install script, the skills,
 the vanity import path, the changelog. Each hub shows what the others say
 about the project, but none reads another: `cd.hub.yml` first runs the
-`link` step of every hub, each a thin `{ url, install, facts }`, and
-hands the lot to every publication as `links`. The record keeps the
-neighbours the tap's catalog shows, cut to the fields it takes. A link is
+`link` step of every hub, each a thin link of facts of the contract, and
+hands the list to every publication as `links`. The record keeps them as
+they came, the link into the tap itself aside, in the order of the
+types. A link is
 computed from the tag and the inputs alone, never from a hub, so a
 failed `link` costs a block on a card and nothing else.
 
