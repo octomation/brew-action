@@ -7,12 +7,16 @@
 // algorithm, each with its own areas, so any order of the four skills gives
 // one file, byte for byte, and a second run changes nothing.
 //
-//   node workflows.mjs [--dir .] [--name NAME] [--cask] [--package FILE]
-//                      [--service-url URL] [--service-open CMD] [--check]
+//   node workflows.mjs [--dir .] [--catalog OWNER/NAME] [--name NAME] [--cask]
+//                      [--package FILE] [--service-url URL]
+//                      [--service-open CMD] [--check]
 //
-// - cd.hub.yml: created from the skeleton (../workflows/cd.hub.yml) when
+// - cd.hub.yml: created from the skeleton (../templates/cd.hub.yml) when
 //   missing; the areas hub:link:brew and hub:publish:brew go between their
-//   markers, in the order of the channels;
+//   markers, in the order of the channels; link writes its link to
+//   .hub-links/brew.json, and the job links merges the files into the list
+//   publish takes (jq -s . .hub-links/*.json); a skeleton of the earlier
+//   merge into an object is moved to the list;
 // - the release workflow (pushed tags, a job with GoReleaser or a release):
 //   the job hub, when there is none; without a release workflow, a minimal
 //   cd.yml; when the job that releases is not found for sure, nothing is
@@ -24,8 +28,9 @@
 // replaced whole, its diff printed; a newer one stays and is named. Text
 // outside the markers is never changed. A pair of markers that does not
 // close, or one area twice, changes nothing and exits 2. --check prints what
-// would change and exits 1 if anything would. NAME and the package file
-// default to what the areas already hold.
+// would change and exits 1 if anything would. The tap (--catalog), NAME and
+// the package file default to what the areas already hold; the skill names
+// no tap of its own.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -34,7 +39,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const TEMPLATES = join(HERE, '../workflows')
+const TEMPLATES = join(HERE, '../templates')
 export const CHANNEL = 'brew'
 export const AREA_VERSION = 1
 export const REPOSITORY = 'octomation/brew-action'
@@ -98,20 +103,24 @@ export class LayoutError extends Error {}
 
 const template = (f) => readFileSync(join(TEMPLATES, f), 'utf8')
 
-// inputs are the lines of the inputs a step of the tap needs: name, the
-// package file and the service inputs.
-function inputs(p, indent, { forCheck = false } = {}) {
+// REPOSITORY_NAME is owner/name of a repository on GitHub.
+const REPOSITORY_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
+
+// inputs are the lines of the inputs a step of the tap needs: the tap, the
+// name, the package file, and for publish the service address.
+function inputs(p, indent, { forCheck = false, service = false } = {}) {
   const pad = ' '.repeat(indent)
-  const out = [`${pad}catalog-repository: octolab/homebrew-tap`, `${pad}name: ${p.name}`]
+  const out = [`${pad}catalog-repository: ${p.catalog}`, `${pad}name: ${p.name}`]
   if (forCheck) return out
   out.push(`${pad}${p.kind}: ${p.package}`)
-  if (p.serviceUrl) out.push(`${pad}service-url: ${p.serviceUrl}`)
+  if (service && p.serviceUrl) out.push(`${pad}service-url: ${p.serviceUrl}`)
   return out
 }
 
 // areas builds the three areas of the tap for a project: { link, publish,
 // check }, each a list of lines, markers included.
 export function areas(p) {
+  const [owner, repository] = p.catalog.split('/')
   const link = [
     `      # hub:link:${CHANNEL} v${AREA_VERSION}`,
     `      - name: Link ${CHANNEL}`,
@@ -152,15 +161,15 @@ export function areas(p) {
     '        with:',
     '          client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}',
     '          private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}',
-    '          owner: octolab',
-    '          repositories: homebrew-tap',
+    `          owner: ${owner}`,
+    `          repositories: ${repository}`,
     `      - uses: ${p.uses ?? PIN}`,
     '        with:',
     '          command: publish',
     '          tag: ${{ needs.tag.outputs.tag }}',
     '          links: ${{ needs.links.outputs.links }}',
     '          token: ${{ steps.token.outputs.token }}',
-    ...inputs(p, 10),
+    ...inputs(p, 10, { service: true }),
     ...(p.serviceOpen ? [`          service-open: ${p.serviceOpen}`] : []),
     `  # /hub:publish:${CHANNEL}`,
   ]
@@ -186,7 +195,65 @@ export function fromAreas(text) {
   const body = lines.slice(at, end < 0 ? undefined : end)
   const val = (k) => body.map((l) => new RegExp(`^\\s+${k}: (.+)$`).exec(l)?.[1]).filter(Boolean).at(-1)
   const kind = val('cask') ? 'cask' : 'formula'
-  return { name: val('name'), kind, package: val(kind), serviceUrl: val('service-url'), serviceOpen: val('service-open') }
+  return { catalog: val('catalog-repository'), name: val('name'), kind, package: val(kind), serviceUrl: val('service-url'), serviceOpen: val('service-open') }
+}
+
+// MERGE is the run of the step of the job links that merges the link files
+// into the list publish takes: no file, an empty list; a broken file fails
+// the step. EARLIER are the runs it replaces: the earlier skeleton's, which
+// merged the files into an object keyed by the channel, and the list that
+// hid a broken file behind an empty one.
+export const MERGE = [
+  'shopt -s nullglob',
+  'files=(.hub-links/*.json)',
+  "links='[]'",
+  `if ((\${#files[@]})); then links="$(jq -c -s '.' "\${files[@]}")"; fi`,
+  'echo "links=${links}" >> "${GITHUB_OUTPUT}"',
+]
+export const EARLIER = [
+  [
+    'mkdir -p .hub-links',
+    `links=$(jq -cn 'reduce inputs as $l ({}; . + {(input_filename | split("/")[-1] | rtrimstr(".json")): $l})' .hub-links/*.json 2>/dev/null || echo '{}')`,
+    'echo "links=$links" >> "$GITHUB_OUTPUT"',
+  ],
+  [
+    'mkdir -p .hub-links',
+    `links=$(jq -cs '.' .hub-links/*.json 2>/dev/null || echo '[]')`,
+    'echo "links=$links" >> "$GITHUB_OUTPUT"',
+  ],
+]
+
+// mergeStep finds the step of the job links whose id is merge and brings it
+// to the skeleton's: kept when it is that step, written as it when its run
+// is MERGE or one of EARLIER, refused with its line otherwise. Returns
+// { text, changed }.
+export function mergeStep(text) {
+  const lines = text.split('\n')
+  const job = lines.findIndex((l) => /^ {2}links:\s*$/.test(l))
+  const jobEnd = job < 0 ? -1 : lines.findIndex((l, i) => i > job && /^ {2}[^\s#]/.test(l))
+  const at = job < 0 ? -1 : lines.findIndex((l, i) => i > job && (jobEnd < 0 || i < jobEnd) && /^\s*(-\s+)?id:\s*merge\s*$/.test(l))
+  if (at < 0) throw new LayoutError('the job links has no step with id: merge, which merges the link files')
+  const start = lines.slice(0, at + 1).findLastIndex((l) => /^\s*-\s/.test(l))
+  const indent = lines[start].search(/-/)
+  let end = start + 1
+  while (end < lines.length && (lines[end].trim() === '' || lines[end].search(/\S/) > indent)) end++
+  while (end > start + 1 && lines[end - 1].trim() === '') end--
+  const run = lines.slice(start, end).findIndex((l) => /^\s*(-\s+)?run:\s*\|\s*$/.test(l))
+  if (run < 0) throw new LayoutError(`the step merge at line ${start + 1}: no run: | block to bring to the list of links`)
+  const body = lines.slice(start + run + 1, end)
+  const plain = body.map((l) => l.trim()).filter((l) => l !== '')
+  const same = (a) => a.length === plain.length && a.every((l, i) => l === plain[i])
+  if (!same(MERGE) && !EARLIER.some(same)) throw new LayoutError(`the step merge at line ${start + 1} merges the link files in a way this skill does not know (line ${start + run + 2}: ${body[0]?.trim() ?? ''}); write it as the skeleton's step: ${MERGE.join('; ')}`)
+  const pad = ' '.repeat(indent + 4)
+  const step = [
+    `${' '.repeat(indent)}- name: Merge the links`,
+    `${' '.repeat(indent + 2)}id: merge`,
+    `${' '.repeat(indent + 2)}run: |`,
+    ...MERGE.map((l) => pad + l),
+  ]
+  const now = lines.slice(start, end)
+  if (now.length === step.length && now.every((l, i) => l === step[i])) return { text, changed: false }
+  return { text: [...lines.slice(0, start), ...step, ...lines.slice(end)].join('\n'), changed: true }
 }
 
 // place puts an area between the begin and end markers of a pair.
@@ -377,10 +444,14 @@ export function connect(dir, given = {}) {
   // the project's values: the options, else what the areas hold
   let hubText = read(wf('cd.hub.yml'))
   const held = hubText ? fromAreas(hubText) : {}
+  const catalog = given.catalog ?? held.catalog
+  if (!catalog) throw new LayoutError('--catalog: the tap the package is published into, owner/name, e.g. acme/homebrew-tap')
+  if (!REPOSITORY_NAME.test(catalog)) throw new LayoutError(`--catalog ${catalog}: owner/name of the tap`)
   const name = given.name ?? held.name
   if (!name) throw new LayoutError('--name: the name of the package in the tap, e.g. maintainer')
   const kind = given.cask ? 'cask' : given.package?.includes('/Casks/') ? 'cask' : held.kind ?? 'formula'
   const p = {
+    catalog,
     name,
     kind,
     package: given.package ?? held.package ?? `dist/homebrew/${kind === 'cask' ? 'Casks' : 'Formula'}/${name}.rb`,
@@ -401,6 +472,11 @@ export function connect(dir, given = {}) {
     hubText = template('cd.hub.yml')
     notes.push(`${wf('cd.hub.yml')}: created from the skeleton`)
   } else if (!hubText.startsWith('# hub:cd.hub v1 ')) notes.push(`${wf('cd.hub.yml')}: its first line is not the skeleton's # hub:cd.hub v1; the areas go in all the same`)
+  const merged = mergeStep(hubText)
+  if (merged.changed) {
+    hubText = merged.text
+    notes.push(`${wf('cd.hub.yml')}: the job links merges the link files into a list, as publish takes them: jq -c -s . over .hub-links/*.json, a broken file fails the step`)
+  }
   for (const [pair, k, area] of [['links', 'link', a.link], ['publish', 'publish', a.publish]]) {
     const r = place(hubText, pair, k, area)
     hubText = r.text
@@ -528,6 +604,7 @@ export function main(argv, out = console) {
     args: argv,
     options: {
       dir: { type: 'string', default: '.' },
+      catalog: { type: 'string' },
       name: { type: 'string' },
       cask: { type: 'boolean' },
       package: { type: 'string' },
@@ -539,7 +616,7 @@ export function main(argv, out = console) {
     },
   })
   try {
-    const { files, notes } = connect(values.dir, { name: values.name, cask: values.cask, package: values.package, serviceUrl: values['service-url'], serviceOpen: values['service-open'], repository: values.repository, sha: values.sha })
+    const { files, notes } = connect(values.dir, { catalog: values.catalog, name: values.name, cask: values.cask, package: values.package, serviceUrl: values['service-url'], serviceOpen: values['service-open'], repository: values.repository, sha: values.sha })
     for (const n of notes) out.log(n)
     if (values.check) {
       out.log(files.size ? `would change ${[...files.keys()].join(', ')}` : 'up to date')

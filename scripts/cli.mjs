@@ -12,7 +12,6 @@ import { check } from './check.mjs'
 import { describe } from './describe.mjs'
 import { hubLinks, link } from './link.mjs'
 import { publisherOf } from './record.mjs'
-import { rewriteTap } from './rewrite.mjs'
 import { clientsFromEnv } from './offline.mjs'
 import { checkName, checkPackage, KINDS, packagePath, packageVersion, parseVersion, readPackage, RefusedError, REPOSITORY, UsageError } from './package.mjs'
 import { sourceRelease } from './publish.mjs'
@@ -23,56 +22,45 @@ export const USAGE = `usage: brew-action check [--name NAME] [--formula FILE | -
                          [--service-url URL] [--service-open CMD] [--dir DIR]
        brew-action check --release (--formula FILE | --cask FILE) [--name NAME]
                          [--tag TAG] [--repository OWNER/NAME]
-       brew-action link (--formula FILE | --cask FILE) [--name NAME] [--tag TAG]
-                         [--repository OWNER/NAME] [--catalog OWNER/NAME]
-                         [--service-url URL] [--dir DIR]
-       brew-action link --hub DIR [--catalog OWNER/NAME]
-       brew-action describe --hub DIR [--catalog OWNER/NAME] [--name NAME]
-                         [--links CHANNEL=FILE]... [--dry-run]
-       brew-action rewrite --hub DIR [--catalog OWNER/NAME]
+       brew-action link --catalog OWNER/NAME (--formula FILE | --cask FILE)
+                         [--name NAME] [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
+       brew-action link --hub DIR --catalog OWNER/NAME
+       brew-action describe --hub DIR --catalog OWNER/NAME [--name NAME]
+                         [--links FILE]... [--dry-run]
 
-check prints the card the tap's catalog would get before the release:
-repository_id, repository, project.*, thumb, icon, package, service, the
-facts of the package file and the link of the card, from the repository's metadata and topics on GitHub and
-README.md and docs/public/ of the working copy (--dir, the current
-directory by default); then the refusals and the warnings. The package and
-the service come from --formula or --cask (a snapshot build's file), else
-from the tap's file of the name (--catalog, octolab/homebrew-tap by
-default). --name defaults to the file name; --repository to
-GITHUB_REPOSITORY, then to the origin remote. GITHUB_TOKEN reads the API.
-Exit 1 on a refusal.
+check prints the card the tap would get before the release:
+repository_id, repository, project.*, thumb, icon, package, service and the
+facts of the package file, from the repository's metadata and topics on
+GitHub and README.md and docs/public/ of the working copy (--dir, the
+current directory by default); then the refusals and the warnings. The
+package and the service come from --formula or --cask (a snapshot build's
+file), else from the tap's file of the name when --catalog names the tap.
+--name defaults to the file name; --repository to GITHUB_REPOSITORY, then
+to the origin remote. GITHUB_TOKEN reads the API. Exit 1 on a refusal.
 
 check --release checks the package file as publish does: the class or the
 cask token against the name, the version against the tag (--tag,
 GITHUB_REF_NAME, then the version of the file) and every download against
 the published release of the repository, its assets and checksums.
 
-link prints the link other hubs keep about the package (CONTRACT.md 4):
-the link of its card (the page in the tap's catalog, the brew command and
-the commands of its life), the name, whether it runs a service and its
-address, from the inputs and .goreleaser.yml of DIR (the
-working copy at the tag; without --tag, the latest stable release). The
-file of --formula or --cask is not read: its path gives the kind and the
-name. No link (a prerelease tag, a release marked a draft or a prerelease,
-a private repository): nothing on stdout, the reason on stderr, exit 0.
+link prints the link the other showcases keep about the package, the
+contract's #BrewRef: the tap (--catalog), the name, the tag, the kind and
+whether it runs a service, read from .goreleaser.yml of DIR (the working
+copy at the tag; without --tag, the latest stable release). The file of
+--formula or --cask is not read: its path gives the kind and the name. No
+link (a prerelease tag, a release marked a draft or a prerelease, a private
+repository): nothing on stdout, the reason on stderr, exit 0.
 
-link --hub prints the links of every package of a working copy of the tap,
-from its records: { "<repository_id>": { repository, url, install, … } }.
+link --hub prints the links of every package of a working copy of the tap
+--catalog, from its records: { "<repository_id>": { repository, type, … } }.
 
-describe fills a working copy of the tap once (CONTRACT.md 4): a derived
-record for every package without a published one, with the neighbours of
-the link files of --links (install=FILE, skills=FILE, vanity=FILE: their
-link --hub), and a derived file history/<name>/<tag>.json for every version
-the tap's git history holds. It reads GitHub (GET only, GITHUB_TOKEN) and
-writes into DIR, nothing else: commit the result as a change of the tap.
-
-rewrite writes the cards and the files of the history of a working copy of
-the tap in the form of this version, in place, without the network: a card
-of schema 2 (brew-action v0.2.0 to v0.2.2) becomes schema 1 with the facts
-of its package file and its link, each history/<name>/<tag>.json gets
-install. The package files and every other field stay as they are. It
-prints the paths it wrote; what it left is on stderr, with exit 1. Run the
-check of the tap after it: node <package>/scripts/catalog-check.mjs DIR.`
+describe fills a working copy of the tap --catalog once (CONTRACT.md 4): a
+derived record for every package without a published one, with the
+neighbours of the link files of --links (the link --hub of the other
+showcases' actions), and a derived file history/<name>/<tag>.json for every
+version the tap's git history holds. It reads GitHub (GET only,
+GITHUB_TOKEN) and writes into DIR, nothing else: commit the result as a
+change of the tap.`
 
 // originRepository reads owner/name from the origin remote of a checkout.
 export function originRepository(cwd) {
@@ -124,7 +112,7 @@ export async function cli(argv, io = {}) {
     out.write(`${USAGE}\n`)
     return command ? 0 : 2
   }
-  if (!['check', 'link', 'describe', 'rewrite'].includes(command)) {
+  if (!['check', 'link', 'describe'].includes(command)) {
     err.write(`unknown command ${command}\n${USAGE}\n`)
     return 2
   }
@@ -161,7 +149,6 @@ export async function cli(argv, io = {}) {
   try {
     if (command === 'link') return await linkCommand(values, { out, err, env, deps: io.deps })
     if (command === 'describe') return await describeCommand(values, { out, err, env, deps: io.deps })
-    if (command === 'rewrite') return rewriteCommand(values, { out, err })
     for (const k of ['links', 'dry-run']) if (values[k] !== undefined) throw new UsageError(`--${k}: only with describe`)
     if (values.hub !== undefined) throw new UsageError('--hub: only with link')
     if (values.release) {
@@ -172,8 +159,9 @@ export async function cli(argv, io = {}) {
     }
     if (values.tag !== undefined) throw new UsageError('--tag: only with --release; check runs before the tag')
     const cwd = resolve(values.dir || process.cwd())
-    const catalog = values.catalog || 'octolab/homebrew-tap'
-    const clients = io.deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, token: env.GITHUB_TOKEN, catalog })
+    const catalog = values.catalog
+    if (catalog !== undefined && !REPOSITORY.test(catalog)) throw new UsageError(`--catalog ${catalog}: owner/name of the tap`)
+    const clients = io.deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, token: env.GITHUB_TOKEN, catalog: catalog ?? '' })
     const result = await check(
       {
         cwd,
@@ -201,10 +189,11 @@ export async function cli(argv, io = {}) {
 
 // linkCommand runs link and link --hub.
 async function linkCommand(values, { out, err, env, deps }) {
-  const catalog = values.catalog || 'octolab/homebrew-tap'
+  const catalog = values.catalog
   if (values.release) throw new UsageError('--release: not with link')
+  if (!catalog) throw new UsageError('link needs --catalog OWNER/NAME, the tap the channel publishes into')
   if (values.hub !== undefined) {
-    const loose = ['formula', 'cask', 'name', 'tag', 'repository', 'service-url', 'service-open', 'dir'].filter((k) => values[k] !== undefined)
+    const loose = ['formula', 'cask', 'name', 'tag', 'repository', 'service-url', 'service-open', 'dir', 'links', 'dry-run'].filter((k) => values[k] !== undefined)
     if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with --hub`)
     const { links, notes } = hubLinks(resolve(values.hub), { catalog })
     for (const n of notes) err.write(`${n}\n`)
@@ -212,7 +201,7 @@ async function linkCommand(values, { out, err, env, deps }) {
     err.write(`${Object.keys(links).length} link(s)\n`)
     return 0
   }
-  if (values['service-open'] !== undefined) throw new UsageError('--service-open: not with link')
+  for (const k of ['service-url', 'service-open', 'links', 'dry-run']) if (values[k] !== undefined) throw new UsageError(`--${k}: not with link`)
   const given = ['formula', 'cask'].filter((k) => values[k])
   if (given.length !== 1) throw new UsageError(given.length ? '--formula and --cask exclude each other' : 'one of --formula or --cask is required')
   const cwd = resolve(values.dir || process.cwd())
@@ -224,7 +213,6 @@ async function linkCommand(values, { out, err, env, deps }) {
       kind: given[0],
       name: values.name || basename(values[given[0]], '.rb'),
       tag: values.tag,
-      serviceUrl: values['service-url'],
       cwd,
     },
     { sourceClient: clients.source },
@@ -235,24 +223,13 @@ async function linkCommand(values, { out, err, env, deps }) {
   return 0
 }
 
-// rewriteCommand runs rewrite on a working copy of the tap.
-function rewriteCommand(values, { out, err }) {
-  if (values.hub === undefined) throw new UsageError('rewrite needs --hub DIR, a working copy of the tap')
-  const loose = ['formula', 'cask', 'name', 'tag', 'repository', 'service-url', 'service-open', 'dir', 'release', 'links', 'dry-run'].filter((k) => values[k] !== undefined)
-  if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with rewrite`)
-  const { rewritten, problems } = rewriteTap({ dir: resolve(values.hub), catalog: values.catalog || 'octolab/homebrew-tap' })
-  for (const p of rewritten) out.write(`${p}\n`)
-  for (const p of problems) err.write(`left: ${p}\n`)
-  err.write(`rewrote ${rewritten.length} file(s), left ${problems.length}\n`)
-  return problems.length ? 1 : 0
-}
-
 // describeCommand runs describe on a working copy of the tap.
 async function describeCommand(values, { out, err, env, deps }) {
   if (values.hub === undefined) throw new UsageError('describe needs --hub DIR, a working copy of the tap')
   const loose = ['formula', 'cask', 'tag', 'repository', 'service-url', 'service-open', 'dir', 'release'].filter((k) => values[k] !== undefined)
   if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with describe`)
-  const catalog = values.catalog || 'octolab/homebrew-tap'
+  const catalog = values.catalog
+  if (!catalog) throw new UsageError('describe needs --catalog OWNER/NAME, the tap the working copy is of')
   const clients = deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, catalog })
   const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
   const result = await describe(

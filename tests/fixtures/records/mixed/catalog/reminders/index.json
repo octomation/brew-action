@@ -1,7 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.3",
   "repository_id": 1477481831,
   "repository": "tact-app/reminders",
   "tag": "v0.1.0",
@@ -11,6 +11,7 @@
   "links": {
     "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.0"
   },
+  "written_by": "octomation/brew-action@v0.2.4",
   "project": {
     "name": "reminders",
     "title": "Tact Reminders",
@@ -27,8 +28,7 @@
     "upstream": null,
     "license": "MIT"
   },
-  "thumb": "thumb.png",
-  "icon": null,
+  "neighbors": [],
   "package": "formula",
   "service": {
     "url": "http://reminders.localhost:17843/",
@@ -47,31 +47,6 @@
   "apps": [],
   "version_command": "reminders version",
   "macos": null,
-  "link": {
-    "url": "https://brew.octolab.org/reminders/",
-    "install": [
-      {
-        "id": "brew",
-        "command": "brew install --formula octolab/tap/reminders"
-      }
-    ],
-    "life": [
-      {
-        "role": "upgrade",
-        "command": "brew upgrade --formula octolab/tap/reminders"
-      },
-      {
-        "role": "remove",
-        "command": "brew uninstall --formula octolab/tap/reminders"
-      },
-      {
-        "role": "start",
-        "command": "brew services start octolab/tap/reminders"
-      },
-      {
-        "role": "stop",
-        "command": "brew services stop octolab/tap/reminders"
-      }
-    ]
-  }
+  "icon": null,
+  "thumb": "thumb.png"
 }

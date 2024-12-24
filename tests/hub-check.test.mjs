@@ -18,6 +18,7 @@ after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 function tapOf(catalog) {
   const dir = mkdtempSync(join(tmpdir(), 'hub-check-test-'))
   dirs.push(dir)
+  cpSync(join(TAP, 'hugs.json'), join(dir, 'hugs.json'))
   for (const d of ['Formula', 'Casks']) cpSync(join(TAP, d), join(dir, d), { recursive: true })
   if (catalog) copyStubs(catalog, join(dir, 'catalog'))
   else mkdirSync(join(dir, 'catalog'))
@@ -43,9 +44,9 @@ test('a package describe refuses fails the check, though nothing changes', async
   assert.ok(problems.includes('describe: exit 1'), problems.join('\n'))
 })
 
-test('a record describe skips (a newer schema) fails the check: it proves nothing', async () => {
+test('a record describe skips (a newer contract) fails the check: it proves nothing', async () => {
   const tap = tapOf(join(TAP, 'stubs', 'as-is', 'catalog'))
-  writeFileSync(join(tap, 'catalog', 'pulse', 'index.json'), '{"schema":3}\n')
+  writeFileSync(join(tap, 'catalog', 'pulse', 'index.json'), '{"schema":3,"type":"brew"}\n')
   const problems = await hubCheck(tap)
   assert.ok(problems.some((p) => /^describe: pulse: skipped/.test(p)), problems.join('\n'))
 })

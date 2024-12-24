@@ -1,5 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
+  "profile": "published",
   "repository_id": 325270885,
   "tag": "v0.6.2",
   "sha": "8b73de35768ff20dada7cd4930983e92c0513ba4",
@@ -9,13 +11,7 @@
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
-  "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.3",
-  "package": "formula",
-  "install": [
-    {
-      "id": "brew",
-      "command": "brew install --formula octolab/tap/maintainer"
-    }
-  ]
+  "notes": null,
+  "written_by": "octomation/brew-action@v0.2.4",
+  "package": "formula"
 }

@@ -10,7 +10,7 @@
 //      unchanged (kept, or derived anew with no file to write): one that
 //      describe left untouched (refused) or skipped proves nothing and fails.
 //
-//   node scripts/dev/hub-check.mjs <root> [--log]
+//   node scripts/dev/hub-check.mjs <root> [--catalog OWNER/NAME] [--log]
 //
 // <root> is read only. Exit 1 on any failure. Nothing leaves the machine
 // when cue v0.18.0 is on PATH (or cached); otherwise ensureCue downloads it
@@ -29,7 +29,7 @@ const CHECK = fileURLToPath(new URL('../catalog-check.mjs', import.meta.url))
 
 const snapshotOf = (dir) => Object.fromEntries(tree(dir).map((p) => [p, readFileSync(join(dir, p)).toString('base64')]))
 
-export async function hubCheck(root, { log = () => {} } = {}) {
+export async function hubCheck(root, { log = () => {}, catalog = 'octolab/homebrew-tap' } = {}) {
   const problems = []
   const c = spawnSync(process.execPath, [CHECK, root], { encoding: 'utf8' })
   log(`$ node scripts/catalog-check.mjs ${root}\n${c.stdout}${c.stderr}exit ${c.status}`)
@@ -39,7 +39,7 @@ export async function hubCheck(root, { log = () => {} } = {}) {
   try {
     for (const d of ['Formula', 'Casks', 'catalog', 'history']) if (existsSync(join(root, d))) cpSync(join(root, d), join(tap, d), { recursive: true })
     const before = snapshotOf(tap)
-    const r = await describeTap(tap, { BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_ASSETS: FIXTURES.assets })
+    const r = await describeTap(tap, { BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_ASSETS: FIXTURES.assets }, catalog)
     log(`$ describe\n${r.log}\nexit ${r.code}`)
     if (r.code !== 0) problems.push(`describe: exit ${r.code}`)
     if (r.written.length) problems.push(`describe: would write ${r.written.join(', ')}`)
@@ -61,12 +61,14 @@ export async function hubCheck(root, { log = () => {} } = {}) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2)
-  const root = args.find((a) => !a.startsWith('--'))
+  const at = args.indexOf('--catalog')
+  const catalog = at >= 0 ? args[at + 1] : undefined
+  const root = args.find((a, i) => !a.startsWith('--') && (at < 0 || i !== at + 1))
   if (!root) {
-    console.error('usage: node scripts/dev/hub-check.mjs <root> [--log]')
+    console.error('usage: node scripts/dev/hub-check.mjs <root> [--catalog OWNER/NAME] [--log]')
     process.exit(2)
   }
-  const problems = await hubCheck(resolve(root), { log: args.includes('--log') ? console.log : () => {} })
+  const problems = await hubCheck(resolve(root), { log: args.includes('--log') ? console.log : () => {}, ...(catalog ? { catalog } : {}) })
   for (const p of problems) console.log(`FAIL ${p}`)
   console.log(problems.length ? `FAIL ${problems.length} problem(s)` : 'OK the check passes; describe changes nothing')
   process.exit(problems.length ? 1 : 0)

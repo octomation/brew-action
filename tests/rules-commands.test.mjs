@@ -6,12 +6,12 @@
 // publisher, the schema and the schemas accepted come from the case's
 // package. HUB_FIXTURES points at another copy of the fixtures.
 //
-// The reference data predates the card of schema 1 of this channel: its
-// records of the channel are of schema 2, as brew-action v0.2.0 to v0.2.2
-// wrote them. The runner reads them as rewrite leaves them (schema 1, the
-// facts of the package file, the link of the rule of addresses), and
-// compares the core of what describe writes; the schema, the facts and the
-// link are this action's own, checked against the package file and the rule.
+// The reference data predates contract 1: its records of the channel are
+// of schema 2, as brew-action v0.2.0 to v0.2.2 wrote them. The runner reads
+// them in the form of contract 1 (type, written_by for publisher, no
+// neighbours, the facts of the package file), and compares the core of what
+// describe writes; the contract's fields and the facts are this action's
+// own, checked against the package file.
 
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -24,9 +24,8 @@ import { ensureCue } from '../scripts/cue.mjs'
 import { describe } from '../scripts/describe.mjs'
 import { replayClient } from '../scripts/offline.mjs'
 import { packageVersion } from '../scripts/package.mjs'
-import { linkOf } from '../scripts/address.mjs'
 import { cardFacts } from '../scripts/channel.mjs'
-import { canonical, cardOf, isOldCard } from '../scripts/record.mjs'
+import { canonical, isFormer, recordOf } from '../scripts/record.mjs'
 import { ICON, read, scratch } from './fake.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
@@ -38,14 +37,16 @@ const CATALOG = 'octolab/homebrew-tap'
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 const pairs = (diagnostics) => [...new Set(diagnostics.map((d) => `${d.field} ${d.class}`))].sort()
 const cue = await ensureCue()
-// the channel's own fields of the card of schema 1
-const OWN = ['schema', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos', 'link']
+// the fields of the contract and of the channel in a card of contract 1
+const OWN = ['schema', 'type', 'written_by', 'neighbors', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos']
 const without = (record, keys) => Object.fromEntries(Object.entries(record).filter(([k]) => !keys.includes(k)))
-// asCard reads a card of schema 2 of the reference data as rewrite leaves it
+// asCard reads a card of schema 2 of the reference data in the form of
+// contract 1: the core as it is, the writer, the facts of its package file
 function asCard(record, name) {
-  if (!isOldCard(record)) return record
+  if (!isFormer(record) || record.schema !== 2) return record
   const f = packageFile(name, record.tag)
-  return JSON.parse(canonical(cardOf(record, cardFacts(f.text, f.kind), linkOf({ catalog: CATALOG, name, kind: f.kind, service: record.service !== null }))))
+  const { profile, publisher, project: { name: _, ...project }, package: pkg, service, ...core } = record
+  return JSON.parse(canonical(recordOf({ profile, writtenBy: publisher, name, core: { ...core, project }, pkg, service, facts: cardFacts(f.text, f.kind) })))
 }
 
 const counts = new Map()
@@ -123,15 +124,15 @@ for (const c of suite.cases) {
       }
       const record = json(file)
       {
-        // a derived card: the core is compared; the schema, the package, the
-        // service, the facts and the link are the channel's
-        assert.deepEqual(without(record, OWN), without(want.record, ['schema']))
-        assert.equal(record.schema, 1)
+        // a derived card: the core is compared; the contract's fields, the
+        // package, the service and the facts are the channel's
+        assert.deepEqual(without(record, OWN), without(want.record, ['schema', 'publisher']))
+        assert.deepEqual([record.schema, record.type, record.written_by, record.neighbors], [1, 'brew', publisher, []])
         const f = packageFile(want.name, null)
         assert.equal(record.package, f.kind)
         const { platforms, binaries, apps, version_command: vc, macos } = record
         assert.deepEqual({ platforms, binaries, apps, version_command: vc, macos }, cardFacts(f.text, f.kind))
-        assert.deepEqual(record.link, linkOf({ catalog: CATALOG, name: want.name, kind: f.kind, service: record.service !== null }))
+        assert.ok(!('link' in record) && !('publisher' in record), 'no address, no command, no publisher')
       }
       // what the record names is next to it, nothing else
       for (const m of ['thumb.png', 'icon.svg', 'og.png']) {
@@ -158,10 +159,10 @@ for (const c of preview.cases) {
     for (const f of ['thumb.png', 'icon.svg']) if (existsSync(join(snap, f))) cpSync(join(snap, f), join(cwd, 'docs', 'public', f))
     const repo = json(join(snap, 'repo.json'))
     const out = await check({ cwd, repository: repo.full_name, name: c.input.name }, { sourceClient: replayClient(snapshots) })
-    const { package: pkg, service, platforms, binaries, apps, version_command: vc, macos, link, ...view } = out.preview
+    const { package: pkg, service, platforms, binaries, apps, version_command: vc, macos, ...view } = out.preview
     assert.deepEqual(view, c.expected.preview)
     assert.deepEqual(Object.keys(view), Object.keys(c.expected.preview))
-    assert.deepEqual([platforms, binaries, apps, vc, macos, link], [null, null, null, null, null, null], 'no package file, no facts and no link')
+    assert.deepEqual([platforms, binaries, apps, vc, macos], [null, null, null, null, null], 'no package file, no facts')
     assert.deepEqual(pairs(out.diagnostics), pairs(c.expected.diagnostics))
     assert.equal(pkg, null, 'no package file given and no tap')
     assert.deepEqual(out.refusals, [])

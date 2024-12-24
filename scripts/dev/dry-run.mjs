@@ -7,7 +7,7 @@
 //   as-is   describe over the fixture tap (tests/fixtures/homebrew-tap): its
 //           Formula/*.rb and Casks/*.rb and the derived cards of schema 2
 //           brew-action v0.2.0 wrote, which describe replaces with cards of
-//           schema 1; sources from the snapshots as they are;
+//           contract 1; sources from the snapshots as they are;
 //   target  the as-is result, then publish of every package whose record in
 //           the stub target is published (the inputs: its package file,
 //           service-open when the stub names one), then describe of the tap
@@ -55,25 +55,25 @@ async function run(inputs, env) {
 
 // describeTap runs the command describe on a working copy of the tap, as a
 // maintainer would (it is no command of the action since v0.2.0).
-export async function describeTap(dir, env) {
+export async function describeTap(dir, env, catalog = CATALOG) {
   let stdout = ''
   let stderr = ''
-  const code = await brewAction(['describe', '--hub', dir], { env: { PATH: process.env.PATH, ...env }, stdout: { write: (s) => (stdout += s) }, stderr: { write: (s) => (stderr += s) } })
+  const code = await brewAction(['describe', '--hub', dir, '--catalog', catalog], { env: { PATH: process.env.PATH, ...env }, stdout: { write: (s) => (stdout += s) }, stderr: { write: (s) => (stderr += s) } })
   return { code, log: stderr.trimEnd(), written: stdout.split('\n').filter(Boolean) }
 }
 
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 
 // The stubs hold the cards as the version of the action that wrote them
-// left them, and their publisher names that version. A stub is
+// left them, and their written_by names that version. A stub is
 // compared, and copied into a tap, as this version writes it: with the
-// publisher of the version in package.json, so a release changes no stub.
+// writer of the version in package.json, so a release changes no stub.
 const ACTION_PIN = /^octomation\/brew-action@v\d+\.\d+\.\d+$/
 const THIS_ACTION = `octomation/brew-action@v${VERSION}`
-export const asThisVersion = (record) => (isCard(record) && ACTION_PIN.test(record.publisher ?? '') ? { ...record, publisher: THIS_ACTION } : record)
+export const asThisVersion = (record) => (isCard(record) && ACTION_PIN.test(record.written_by ?? '') ? { ...record, written_by: THIS_ACTION } : record)
 
-// copyStubs copies a catalog/ of the stubs to dest with the publisher of
-// this version, keeping the bytes of the records otherwise.
+// copyStubs copies a catalog/ of the stubs to dest with the writer of this
+// version, keeping the bytes of the records otherwise.
 export function copyStubs(catalog, dest) {
   cpSync(catalog, dest, { recursive: true })
   for (const n of readdirSync(dest)) {
@@ -81,8 +81,8 @@ export function copyStubs(catalog, dest) {
     if (!existsSync(p)) continue
     const text = readFileSync(p, 'utf8')
     const record = JSON.parse(text)
-    const now = asThisVersion(record).publisher
-    if (now !== record.publisher) writeFileSync(p, text.replace(`"publisher": ${JSON.stringify(record.publisher)}`, `"publisher": ${JSON.stringify(now)}`))
+    const now = asThisVersion(record).written_by
+    if (now !== record.written_by) writeFileSync(p, text.replace(`"written_by": ${JSON.stringify(record.written_by)}`, `"written_by": ${JSON.stringify(now)}`))
   }
 }
 
@@ -129,7 +129,7 @@ export async function dryRun(out, { fixtures = FIXTURES, stubs = join(fixtures.t
     // the tap as it is: package files and the cards of v0.2.0
     const tap = join(scratch, 'tap')
     mkdirSync(tap)
-    for (const d of ['Formula', 'Casks', 'catalog']) cpSync(join(fixtures.tap, d), join(tap, d), { recursive: true })
+    for (const d of ['Formula', 'Casks', 'catalog', 'hugs.json']) cpSync(join(fixtures.tap, d), join(tap, d), { recursive: true })
     const base = { BREW_ACTION_TAP_DIR: tap, BREW_ACTION_SNAPSHOTS: fixtures.snapshots, BREW_ACTION_ASSETS: fixtures.assets, GITHUB_WORKSPACE: scratch }
 
     // as-is: describe over the tap as it is (nothing is published)

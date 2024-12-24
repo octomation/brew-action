@@ -1,5 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
+  "profile": "published",
   "repository_id": 653571204,
   "tag": "v0.2.1",
   "sha": "bc2aa33fec6ebbfa8dcaca34fce748ecd49b4180",
@@ -9,13 +11,7 @@
   "links": {
     "release": "https://github.com/octomation/pulse/releases/tag/v0.2.1"
   },
-  "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.3",
-  "package": "formula",
-  "install": [
-    {
-      "id": "brew",
-      "command": "brew install --formula octolab/tap/pulse"
-    }
-  ]
+  "notes": null,
+  "written_by": "octomation/brew-action@v0.2.4",
+  "package": "formula"
 }

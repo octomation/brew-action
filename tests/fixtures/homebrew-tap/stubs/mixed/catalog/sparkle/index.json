@@ -1,7 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
   "profile": "derived",
-  "publisher": "octomation/brew-action@v0.2.0",
   "repository_id": 702211960,
   "repository": "withsparkle/service",
   "tag": "v0.3.1",
@@ -11,6 +11,7 @@
   "links": {
     "release": "https://github.com/withsparkle/service/releases/tag/v0.3.1"
   },
+  "written_by": "octomation/brew-action@v0.2.0",
   "project": {
     "name": "sparkle",
     "title": "Sparkle",
@@ -27,8 +28,7 @@
     "upstream": null,
     "license": "AGPL-3.0"
   },
-  "thumb": null,
-  "icon": null,
+  "neighbors": [],
   "package": "formula",
   "service": null,
   "platforms": [
@@ -43,23 +43,6 @@
   "apps": [],
   "version_command": "sparkle version",
   "macos": null,
-  "link": {
-    "url": "https://brew.octolab.org/sparkle/",
-    "install": [
-      {
-        "id": "brew",
-        "command": "brew install --formula octolab/tap/sparkle"
-      }
-    ],
-    "life": [
-      {
-        "role": "upgrade",
-        "command": "brew upgrade --formula octolab/tap/sparkle"
-      },
-      {
-        "role": "remove",
-        "command": "brew uninstall --formula octolab/tap/sparkle"
-      }
-    ]
-  }
+  "icon": null,
+  "thumb": null
 }

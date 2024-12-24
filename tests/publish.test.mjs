@@ -1,6 +1,7 @@
-// The publication against a fake GitHub over HTTP: the gate, the source
-// repository and release, the record (schema 2, profile published) and its
-// schema, the tap's main branch and tags, and every decision.
+// The publication against a fake GitHub over HTTP: the configuration of
+// the tap and the gate, the source repository and release, the record of
+// contract 1 (profile published) and its neighbours, the tap's main branch
+// and tags, and every decision.
 
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
@@ -9,7 +10,7 @@ import { RefusedError, UsageError } from '../scripts/package.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { diff } from '../scripts/tap.mjs'
 import { parseTrailers } from '../scripts/record.mjs'
-import { ADMITTED, CATALOG, FakeGitHub, gate, ICON, read, REPO, REPOSITORY_ID, SHA, SOURCE, TAG, text } from './fake.mjs'
+import { ADMITTED, CATALOG, FakeGitHub, gate, ICON, read, REPO, REPOSITORY_ID, SHA, SHOWCASE, SOURCE, TAG, text } from './fake.mjs'
 
 const FORMULA = text('dist/homebrew/Formula/hello.rb')
 const CASK = text('dist/homebrew/Casks/hello-app.rb')
@@ -34,7 +35,7 @@ const opts = (o = {}) => ({
   catalog: CATALOG,
   publisher: PUBLISHER,
   // what the link jobs of a release workflow give; empty, it is a warning
-  links: '{}',
+  links: '[]',
   ...o,
 })
 const clients = () => {
@@ -61,7 +62,7 @@ beforeEach(() => {
   gh.sources.clear()
   gh.release(SOURCE, TAG)
   gh.commits.splice(1)
-  gh.commits[0].files = new Map([['README.md', Buffer.from('# tap\n')]])
+  gh.commits[0].files = new Map([['README.md', Buffer.from('# tap\n')], ['hugs.json', Buffer.from(SHOWCASE)]])
   gh.tags.clear()
   gh.variables = [ADMITTED]
   gh.variablesStatus = 200
@@ -102,14 +103,30 @@ test('the tokens: the tap token for the tap, the source token for the source', a
   assert.ok(source.length && source.every((r) => r.authorization === 'Bearer source-token'))
 })
 
-test('a tap without a catalog site this action knows is refused before anything is read or written', async () => {
-  await assert.rejects(run({ catalog: 'someone/homebrew-tap' }), (err) => err instanceof UsageError && /^catalog-repository someone\/homebrew-tap: no catalog site this action knows, and the card carries its link to it; the taps with a site are octolab\/homebrew-tap$/.test(err.message))
-  assert.deepEqual(gh.requests, [])
+test('the configuration of the tap comes first: hugs.json of a tap of contract 1 and later, else nothing is read or written', async () => {
+  const showcase = (value) => {
+    gh.commits[0].files = new Map([['README.md', Buffer.from('# tap\n')], ...(value === null ? [] : [['hugs.json', Buffer.from(value)]])])
+    gh.requests.length = 0
+  }
+  const refused = async (value, message) => {
+    showcase(value)
+    await assert.rejects(run(), (err) => err instanceof RefusedError && message.test(err.message), message.source)
+    assert.deepEqual(gh.requests.map((r) => r.url.split('?')[0]), [`/repos/${CATALOG}/contents/hugs.json`], 'nothing read but hugs.json')
+  }
+  await refused(null, /^octolab\/homebrew-tap has no hugs\.json: it is not a showcase of Hugs; its owner adds the configuration of a tap, \{"schema": 1, "type": "brew", "site": "https:\/\/<host>"\}$/)
+  await refused(JSON.stringify({ schema: 1, type: 'skills', site: 'https://skills.example.org', marketplace: 'example' }), /^octolab\/homebrew-tap is a showcase of type "skills", not brew: brew-action publishes into a tap; name the tap in catalog-repository$/)
+  await refused(JSON.stringify({ schema: 0, type: 'brew', site: 'https://brew.example.org' }), /^octolab\/homebrew-tap accepts contract 0, and this action writes contract 1: the tap moves to a version of Hugs that accepts 1 first$/)
+  await refused(JSON.stringify({ type: 'brew', site: 'https://brew.example.org' }), /hugs\.json names no contract number \(schema\)/)
+  await refused('{', /hugs\.json is not JSON/)
+  await refused('[]', /hugs\.json is not a JSON object/)
   assert.equal(gh.commits.length, 1)
+  // a tap that accepts a newer contract takes this one too; the site is not read
+  showcase(JSON.stringify({ schema: 2, type: 'brew', site: 'https://brew.acme.example' }))
+  assert.equal((await run()).decision, 'publish')
 })
 
 test('the gate comes first: refused before the release is read and anything is written', async () => {
-  const before = () => gh.requests.every((r) => r.url.includes('/organization-variables') || r.url === `/repos/${SOURCE}`)
+  const before = () => gh.requests.every((r) => r.url.includes('/organization-variables') || r.url === `/repos/${SOURCE}` || r.url.startsWith(`/repos/${CATALOG}/contents/hugs.json`))
   // no PUB_BREW at all: the owner starts it with this package
   gh.variables = [{ name: 'PUB_HELLO', value: `hello=${SOURCE}` }]
   await assert.rejects(run(), (err) => err instanceof RefusedError && /octolab\/homebrew-tap has no PUB_BREW shared with it, so it admits no package\. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_BREW\/repositories\/.*; or creates it with the first package: gh api orgs\/octolab\/actions\/variables\/PUB_BREW .*v='\{\}'.*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap.*\. Then run the job again\.$/.test(err.message))
@@ -140,7 +157,7 @@ test('the gate fails closed: a token that cannot read it, or any failure to read
     gh.requests.length = 0
     gh.variablesStatus = status
     await assert.rejects(run(), (err) => err instanceof RefusedError && message.test(err.message), String(status))
-    assert.ok(tapReads().every((r) => r.url.includes('/organization-variables')), 'nothing of the tap but the gate was read')
+    assert.ok(tapReads().every((r) => r.url.includes('/organization-variables') || r.url.startsWith(`/repos/${CATALOG}/contents/hugs.json`)), 'nothing of the tap but its configuration and the gate was read')
   }
   assert.equal(gh.commits.length, 1)
 })
@@ -251,7 +268,7 @@ test('a later action rewrites the record; the same release from an older one kee
   await run()
   const out = await run({ publisher: 'octomation/brew-action@v0.2.1' })
   assert.equal(out.decision, 'publish')
-  assert.equal(record().publisher, 'octomation/brew-action@v0.2.1')
+  assert.equal(record().written_by, 'octomation/brew-action@v0.2.1')
   const commits = gh.commits.length
   const again = await run()
   assert.equal(again.decision, 'unchanged')
@@ -268,10 +285,9 @@ test('a newer release replaces the Formula and the record; an older one writes o
   assert.match(gh.file('Formula/hello.rb'), /version "1\.2\.4"/)
   assert.equal(record().tag, 'v1.2.4')
   assert.equal(record().links.release, 'https://github.com/octomation/hello/releases/tag/v1.2.4')
-  assert.deepEqual([...gh.head().changed].sort(), ['Formula/hello.rb', 'catalog/hello/index.json', 'history/hello/v1.2.3.json', 'history/hello/v1.2.4.json'], 'the same picture stays, and the file of the replaced version loses its install')
+  assert.deepEqual([...gh.head().changed].sort(), ['Formula/hello.rb', 'catalog/hello/index.json', 'history/hello/v1.2.4.json'], 'the same picture stays, and the file of the replaced version too')
   assert.ok(gh.tags.has('hello--v1.2.3') && gh.tags.has('hello--v1.2.4'))
-  assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).install, null, 'Homebrew installs only the version of the file')
-  assert.deepEqual(JSON.parse(gh.file('history/hello/v1.2.4.json')).install, record().link.install)
+  assert.equal(JSON.parse(gh.file('history/hello/v1.2.4.json')).tag, 'v1.2.4')
   // the older release: its file is there, nothing to do
   const commits = gh.commits.length
   const older = await run()
@@ -293,7 +309,6 @@ test('a newer release replaces the Formula and the record; an older one writes o
   const file = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(file.tag, 'v1.2.3')
   assert.equal(file.listed_at, '2026-02-03T04:05:06Z', 'written anew, listed_at is the date of the tap’s tag')
-  assert.equal(file.install, null, 'the tap installs v1.2.4 only')
   assert.ok(listedAt)
   // a meanwhile newer package does not touch the record of an older tag either
   assert.equal((await run()).decision, 'unchanged')
@@ -304,17 +319,17 @@ test('the history file: listed_at stays as first written, a file of another repo
   await run({}, { now })
   const first = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.deepEqual(first, {
-    schema: 1, repository_id: REPOSITORY_ID, tag: TAG, sha: SHA, published_at: '2026-01-02T03:04:05Z', listed_at: '2026-05-06T07:08:09Z', slogan: 'Says hello',
-    links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3' }, profile: 'published', publisher: PUBLISHER, package: 'formula',
-    install: [{ id: 'brew', command: 'brew install --formula octolab/tap/hello' }],
+    schema: 1, type: 'brew', profile: 'published', repository_id: REPOSITORY_ID, tag: TAG, sha: SHA, published_at: '2026-01-02T03:04:05Z', listed_at: '2026-05-06T07:08:09Z',
+    slogan: 'Says hello', links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3' }, notes: null, written_by: PUBLISHER, package: 'formula',
   })
   // a new description rewrites the record; the file of the version keeps its listed_at
   gh.repos.set(SOURCE.toLowerCase(), { ...REPO, description: '👋 Prints its version, politely.' })
-  await run({ links: JSON.stringify({ changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' } }) }, { now: () => new Date('2027-01-01T00:00:00Z') })
+  const changelog = { type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: TAG, notes: 'https://hello.example.com/changelog/v1.2.3/', slogan: 'Says hello' }
+  await run({ links: JSON.stringify([changelog]) }, { now: () => new Date('2027-01-01T00:00:00Z') })
   const second = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(second.listed_at, first.listed_at)
-  assert.deepEqual(second.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' })
-  assert.deepEqual(record().neighbors, { changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' } })
+  assert.deepEqual(second.notes, { url: 'https://hello.example.com/changelog/v1.2.3/', slogan: 'Says hello' })
+  assert.deepEqual(record().neighbors, [changelog])
   const commits = gh.commits.length
   gh.push({ 'history/hello/v1.2.3.json': JSON.stringify({ ...first, repository_id: 1 }) })
   await assert.rejects(run(), /history\/hello\/v1\.2\.3\.json is of repository 1, not 4242/)
@@ -484,7 +499,7 @@ test('usage errors', async () => {
   await usage({ name: 'a/b' }, /kebab-case/)
   await usage({ callerRepository: 'nope' }, /the caller repository nope is not owner\/name/)
   await usage({ catalog: 'nope' }, /catalog-repository nope is not owner\/name/)
-  await usage({ catalog: '' }, /catalog-repository \(none\) is not owner\/name: name the tap, e\.g\. octolab\/homebrew-tap/)
+  await usage({ catalog: '' }, /catalog-repository \(none\) is not owner\/name: name the tap, e\.g\. acme\/homebrew-tap/)
   await usage({ kind: 'bottle' }, /kind must be formula or cask/)
   await usage({ serviceUrl: 'https://hello.example.com/' }, /service-url https:\/\/hello\.example\.com\/ is not http:\/\/<name>\.localhost:<port>\//)
   await usage({ publisher: '' }, /the publisher is not known/)
@@ -609,8 +624,8 @@ test('a record the schema refuses stops the run before anything is written', asy
     vetted = { cue, bytes, definition }
     return ['project.about: invalid value']
   }
-  await assert.rejects(run({}, { cue: '/fake/cue', vet }), (err) => err instanceof RefusedError && /the record of hello does not pass schema\/brew\.cue:\nproject\.about: invalid value/.test(err.message))
-  assert.deepEqual(vetted, { cue: '/fake/cue', bytes: RECORD, definition: '#Record' })
+  await assert.rejects(run({}, { cue: '/fake/cue', vet }), (err) => err instanceof RefusedError && /the record of hello does not pass the contract \(#BrewRecord\):\nproject\.about: invalid value/.test(err.message))
+  assert.deepEqual(vetted, { cue: '/fake/cue', bytes: RECORD, definition: '#BrewRecord' })
   assert.equal(gh.commits.length, 1)
 })
 
@@ -679,7 +694,7 @@ test('a run that published the version meanwhile: other bytes are refused, its l
   await assert.rejects(run(), /holds Formula\/hello\.rb of v1\.2\.3 with other content/)
   gh.commits.splice(1)
   gh.moveBeforeCommit = 1
-  const first = { schema: 1, repository_id: REPOSITORY_ID, tag: TAG, sha: SHA, published_at: '2026-01-02T03:04:05Z', listed_at: '2020-01-01T00:00:00Z', slogan: 'Says hello', links: { release: `https://github.com/${SOURCE}/releases/tag/${TAG}` }, profile: 'published', publisher: PUBLISHER, package: 'formula' }
+  const first = { schema: 1, type: 'brew', profile: 'published', repository_id: REPOSITORY_ID, tag: TAG, sha: SHA, published_at: '2026-01-02T03:04:05Z', listed_at: '2020-01-01T00:00:00Z', slogan: 'Says hello', links: { release: `https://github.com/${SOURCE}/releases/tag/${TAG}` }, notes: null, written_by: PUBLISHER, package: 'formula' }
   gh.concurrentFiles = { 'history/hello/v1.2.3.json': JSON.stringify(first) }
   const out = await run()
   assert.equal(out.decision, 'publish')
@@ -693,7 +708,7 @@ test('a run that published the version meanwhile: other bytes are refused, its l
   gh.commits.splice(1)
   gh.tags.clear()
   gh.moveBeforeCommit = 2
-  gh.concurrentFiles = { 'history/hello/v1.2.3.json': JSON.stringify({ ...first, install: null }) }
+  gh.concurrentFiles = { 'history/hello/v1.2.3.json': JSON.stringify({ ...first, slogan: null }) }
   const twice = await run()
   assert.equal(twice.decision, 'publish')
   assert.equal(JSON.parse(gh.file('history/hello/v1.2.3.json')).listed_at, '2020-01-01T00:00:00Z')
@@ -713,11 +728,11 @@ test('a renamed repository publishes again by hand: the tap\'s file names its fo
   assert.equal(again.decision, 'unchanged')
 })
 
-test('a tag older than the tap\'s without a card of schema 1 is refused: the current version goes first', async () => {
+test('a tag older than the tap\'s without a card of contract 1 is refused: the current version goes first', async () => {
   gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
   await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })
   gh.push({ 'catalog/hello/index.json': null, 'catalog/hello/thumb.png': null, 'catalog/hello/icon.svg': null, 'history/hello/v1.2.4.json': null })
-  await assert.rejects(run(), /has no card of schema 1 for hello; publish its current version first/)
+  await assert.rejects(run(), /has no card of contract 1 for hello; publish its current version first/)
 })
 
 // edge cases: the sha of a record without a file of its version
@@ -728,16 +743,51 @@ test('a record of the tag names its commit: another one is refused, even without
   await assert.rejects(run(), /names c0ffee0+1 for v1\.2\.3, but it points at e{40}; a version never changes its commit/)
 })
 
-test('an older tag that is the tag of a record behind its package: the file follows the record, and the tap for install', async () => {
+test('an older tag that is the tag of a record behind its package: the file follows the record', async () => {
   await run()
   // the package moved on without a publication (an old pin): the record stays at v1.2.3
   gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.4') })
   gh.release(SOURCE, TAG, { name: `${TAG} — Another slogan.` })
+  // its file is the record's already: nothing to write
+  assert.equal((await run()).decision, 'unchanged')
+  // without it, the file is written anew from the record, not the release
+  gh.push({ 'history/hello/v1.2.3.json': null }, 'by hand')
   const out = await run()
-  assert.equal(out.decision, 'history', 'the tap no longer installs v1.2.3')
+  assert.equal(out.decision, 'history')
   assert.deepEqual([...gh.head().changed], ['history/hello/v1.2.3.json'])
   const v = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(v.slogan, record().slogan)
-  assert.equal(v.install, null)
   assert.equal((await run()).decision, 'unchanged')
+})
+
+// the neighbours: the input links is the list of the links of the release
+test('links: the link into the tap itself goes; the others stay, in the order of the types, checked by the contract', async () => {
+  const own = { type: 'brew', showcase: CATALOG, name: 'hello', tag: TAG, package: 'formula', service: false }
+  const elsewhere = { type: 'brew', showcase: 'acme/homebrew-tap', name: 'hello', tag: TAG, package: 'formula', service: false }
+  const skills = { type: 'skills', showcase: 'example/skills', name: 'hello', tag: TAG, skills: ['hello'] }
+  const install = { type: 'install', showcase: 'example/install', name: 'hello', tag: TAG, since: null, platforms: ['darwin/arm64', 'linux/amd64'] }
+  await run({ links: JSON.stringify([skills, own, elsewhere, install]) })
+  assert.deepEqual(record().neighbors, [install, elsewhere, skills])
+  // the same tap named in another case is the tap all the same
+  gh.commits.splice(1)
+  gh.tags.clear()
+  await run({ links: JSON.stringify([{ ...own, showcase: 'Octolab/Homebrew-Tap' }]) })
+  assert.deepEqual(record().neighbors, [])
+})
+
+test('links: a second link of one type into one showcase, a link of no form of the contract and an input that is no list are refused', async () => {
+  const skills = { type: 'skills', showcase: 'example/skills', name: 'hello', tag: TAG, skills: ['hello'] }
+  const refused = (links, message) => assert.rejects(run({ links }), (err) => err instanceof RefusedError && message.test(err.message), message.source)
+  await refused(JSON.stringify([skills, { ...skills, skills: ['other'] }]), /^hello: links\[1\]: a second link of skills into example\/skills \(the first is links\[0\]\); a record keeps one link of a type into a showcase$/)
+  await refused(JSON.stringify([{ ...skills, url: 'https://skills.example.org/hello/' }]), /^hello: links: a link of no form of the contract \(#Neighbor\):\n/)
+  await refused(JSON.stringify([{ type: 'bottle', showcase: 'example/bottles', name: 'hello', tag: TAG }]), /a link of no form of the contract/)
+  await refused(JSON.stringify([{ ...skills, showcase: undefined }]), /a link of no form of the contract/)
+  await refused(JSON.stringify(['skills']), /^hello: links\[0\]: not an object, a link of the contract$/)
+  await refused(JSON.stringify({ skills }), /^hello: links: the input is not a JSON list; it is the list of the links of the release, jq -s \. \.hub-links\/\*\.json$/)
+  await refused('{', /^hello: links: the input is not JSON/)
+  assert.equal(gh.commits.length, 1, 'nothing written')
+  // empty: no neighbours, a warning
+  await run({ links: '' })
+  assert.deepEqual(record().neighbors, [])
+  assert.deepEqual(warnings, ['hello: links: none given; the record has no neighbours'])
 })

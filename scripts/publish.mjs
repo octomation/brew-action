@@ -2,29 +2,28 @@
 // Formula/<name>.rb or Casks/<name>.rb, with the package's record
 // catalog/<name>/index.json (profile published) and the picture and icon
 // that pass their checks, in one GitHub-signed commit on main of the tap,
-// then the tag <name>--vX.Y.Z on that commit. The tap's PUB_BREW admits
-// the package first; the record is checked against schema/brew.cue before
-// anything is written. What the project gets wrong in its card is a null
+// then the tag <name>--vX.Y.Z on that commit. The tap's hugs.json must take
+// the records of this contract and its PUB_BREW must admit the package
+// first; the record and the file of the version are checked against the
+// contract (schema/hugs) before anything is written. What the project gets wrong in its card is a null
 // and a warning, never a refusal: publish refuses on the identity,
 // the admission and the artifact only.
 
-import { installOf, linkOf, siteOf, SITES, versionInstallOf } from './address.mjs'
 import { cardFacts, factsOf, inapplicable, kindAgainstFact, channelWarnings, serviceOf, SERVICE_URL } from './channel.mjs'
 import { admitted } from './gate.mjs'
-import { historyPath, notesOf, utc, versionOf, withInstall } from './history.mjs'
+import { historyPath, notesOf, utc, versionOf } from './history.mjs'
 import { neighborsOf } from './link.mjs'
 import { diagnosticText, logger } from './log.mjs'
 import {
   checkName, checkPackage, compareVersions, isPrerelease, KINDS, otherKind, packagePath, packageVersion, parseVersion, RefusedError,
   REPOSITORY, sourcesOf, UsageError,
 } from './package.mjs'
-import { canonical, isCard, isOldCard, MEDIA, parseRecord, PUBLISHER, recordDir, recordOf, recordPath, releaseTag, sameRecord, trailers } from './record.mjs'
+import { canonical, isCard, isFormer, MEDIA, parseRecord, PUBLISHER, recordDir, recordOf, recordPath, releaseTag, sameRecord, trailers } from './record.mjs'
 import { requireCue, vet } from './schema.mjs'
+import { checkShowcase } from './showcase.mjs'
 import { checksumsOf, coreAt, latestStable, releaseMark, releaseOf, tagCommit } from './source.mjs'
 import { ATTEMPTS, backoff, commitOn, createTag, diff, existingTag, headOf, tagHeld, tapFile, tapList } from './tap.mjs'
 
-// a tag as #Tag of the schema takes one: a path of history/ is made of it
-const TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const refuse = (message) => {
   throw new RefusedError(message)
@@ -60,6 +59,20 @@ export async function sourceRelease(src, repository, tag, sha = '') {
   return { release, assets: new Set((release.assets || []).map((a) => a.name)), sha: commit, checksums }
 }
 
+// acceptedNeighbors reads the input links (neighborsOf of link.mjs) and
+// checks what stays against #Neighbors of the contract: an error refuses the
+// run, a warning goes to the log. Returns the neighbours.
+export function acceptedNeighbors(input, { catalog, name, cue, check = vet, warn }) {
+  const accepted = neighborsOf(input, { catalog })
+  for (const w of accepted.warnings) warn(`${name}: ${w}`)
+  if (accepted.errors.length) refuse(`${name}: ${accepted.errors.join('; ')}`)
+  if (accepted.neighbors.length) {
+    const invalid = check(cue, JSON.stringify(accepted.neighbors), '#Neighbors')
+    if (invalid.length) refuse(`${name}: links: a link of no form of the contract (#Neighbor):\n${invalid.join('\n')}`)
+  }
+  return accepted.neighbors
+}
+
 // checkServiceInputs refuses a service input the package can't take.
 export function checkServiceInputs(facts, { serviceUrl = '', serviceOpen = '' }) {
   if (serviceUrl && !SERVICE_URL.test(serviceUrl)) throw new UsageError(`service-url ${serviceUrl} is not http://<name>.localhost:<port>/`)
@@ -73,7 +86,7 @@ export function checkServiceInputs(facts, { serviceUrl = '', serviceOpen = '' })
 // release run is not there, a run by hand: the tap's file of the same
 // version is taken), name, sourceTag (empty: the latest stable vX.Y.Z),
 // sourceSha, callerRepository, repositoryId, catalog, serviceUrl,
-// serviceOpen, links (the input), dryRun, publisher. deps: catalogClient and
+// serviceOpen, links (the input), dryRun, publisher (written_by). deps: catalogClient and
 // sourceClient ({ rest, graphql, asset }), cue, vet, log, notice, warning,
 // wait, now.
 export async function publish(opts, deps = {}) {
@@ -85,11 +98,9 @@ export async function publish(opts, deps = {}) {
   const kind = opts.kind
   if (!KINDS[kind]) throw new UsageError(`kind must be formula or cask, not ${kind}`)
   if (!REPOSITORY.test(caller || '')) throw new UsageError(`the caller repository ${caller} is not owner/name`)
-  if (!REPOSITORY.test(catalog || '')) throw new UsageError(`catalog-repository ${catalog || '(none)'} is not owner/name: name the tap, e.g. octolab/homebrew-tap`)
+  if (!REPOSITORY.test(catalog || '')) throw new UsageError(`catalog-repository ${catalog || '(none)'} is not owner/name: name the tap, e.g. acme/homebrew-tap`)
   if (!opts.publisher) throw new UsageError('the publisher is not known')
   const name = checkName(opts.name)
-  // the card carries its link: a tap without a known catalog site has none
-  if (!siteOf(catalog)) throw new UsageError(`catalog-repository ${catalog}: no catalog site this action knows, and the card carries its link to it; the taps with a site are ${Object.keys(SITES).join(', ')}`)
   const cat = deps.catalogClient
   const src = deps.sourceClient
   if (!tag) {
@@ -101,7 +112,7 @@ export async function publish(opts, deps = {}) {
   const label = KINDS[kind].label
   const path = packagePath(kind, name)
   const ctag = releaseTag(name, tag)
-  const base = { name, version: tag, 'catalog-tag': ctag, kind, path, install: installOf(kind, name, catalog)[0].command }
+  const base = { name, version: tag, 'catalog-tag': ctag, kind, path }
   const done = (decision, fields) => {
     log(`decision: ${decision}${opts.dryRun ? ' (dry run, nothing written)' : ''}`)
     return { ...base, decision, changed: false, 'catalog-commit': '', warnings: count(), ...fields }
@@ -112,6 +123,10 @@ export async function publish(opts, deps = {}) {
     notice(`${tag} is a prerelease: the tap publishes stable releases only; nothing to do`)
     return done('skip', { 'catalog-tag': '' })
   }
+
+  // the showcase: the tap takes records of this contract (hugs.json)
+  await checkShowcase(cat.rest, catalog)
+  log(`${catalog} is a tap of contract 1 and later`)
 
   // the gate: who may publish is decided in GitHub, by the id of the
   // repository, before the release is read and anything is written
@@ -171,14 +186,12 @@ export async function publish(opts, deps = {}) {
   const mismatch = kindAgainstFact(built.core.project.kind, facts)
   if (mismatch) warn(`${name}: ${mismatch}; the record keeps the declared kind`)
   for (const w of channelWarnings(built.core.project, facts, service)) warn(`${name}: ${w}`)
-  const accepted = neighborsOf(opts.links)
-  for (const w of accepted.warnings) warn(`${name}: ${w}`)
-  const link = linkOf({ catalog, name, kind, service: service !== null })
-  const record = recordOf({ profile: 'published', publisher: opts.publisher, name, core: built.core, pkg: kind, service, facts: cardFacts(text, kind), link, neighbors: accepted.neighbors })
-  const bytes = Buffer.from(canonical(record))
   const cue = deps.cue || (await requireCue())
-  const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#Record')
-  if (invalid.length) refuse(`the record of ${name} does not pass schema/brew.cue:\n${invalid.join('\n')}`)
+  const neighbors = acceptedNeighbors(opts.links, { catalog, name, cue, check: deps.vet || vet, warn })
+  const record = recordOf({ profile: 'published', writtenBy: opts.publisher, name, core: built.core, pkg: kind, service, facts: cardFacts(text, kind), neighbors })
+  const bytes = Buffer.from(canonical(record))
+  const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#BrewRecord')
+  if (invalid.length) refuse(`the record of ${name} does not pass the contract (#BrewRecord):\n${invalid.join('\n')}`)
 
   const dir = recordDir(name)
   // the files of every attempt; each attempt builds its own want from them,
@@ -205,11 +218,10 @@ export async function publish(opts, deps = {}) {
   const listedAt = hbefore?.listed_at ?? (tagged ? await tagDate(cat.rest, catalog, tagged) : null) ?? utc(now())
   const version = versionOf({
     repositoryId: repo.id, tag, sha: release.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links.release,
-    listedAt, notes: notesOf(accepted.neighbors), profile: 'published', publisher: opts.publisher, pkg: kind,
-    install: versionInstallOf({ catalog, name, kind, current: true }),
+    listedAt, notes: notesOf(neighbors), profile: 'published', writtenBy: opts.publisher, pkg: kind,
   })
-  const vinvalid = (deps.vet || vet)(cue, canonical(version), '#Version')
-  if (vinvalid.length) refuse(`the file of version ${tag} of ${name} does not pass schema/brew.cue:\n${vinvalid.join('\n')}`)
+  const vinvalid = (deps.vet || vet)(cue, canonical(version), '#BrewVersion')
+  if (vinvalid.length) refuse(`the file of version ${tag} of ${name} does not pass the contract (#BrewVersion):\n${vinvalid.join('\n')}`)
   files.set(hpath, Buffer.from(canonical(version)))
   const textBytes = Buffer.from(text)
   const keepTag = () => {
@@ -251,20 +263,10 @@ export async function publish(opts, deps = {}) {
     const hnow = parseRecord(await read(hpath))
     if (hnow && hnow.repository_id !== repo.id) refuse(`${catalog}: ${hpath} is of repository ${hnow.repository_id}, not ${repo.id}; a maintainer has to look at it`)
     const rnow = parseRecord(await read(recordPath(name)))
-    if ((isCard(rnow) || isOldCard(rnow)) && rnow.tag === tag && rnow.sha && rnow.sha !== release.sha) refuse(`${catalog}: ${recordPath(name)} names ${rnow.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`)
+    if ((isCard(rnow) || isFormer(rnow)) && rnow.tag === tag && rnow.sha && rnow.sha !== release.sha) refuse(`${catalog}: ${recordPath(name)} names ${rnow.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`)
     if (hnow?.sha && hnow.sha !== release.sha) refuse(`${catalog}: ${hpath} names ${hnow.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`)
     // version stays as built; each attempt takes the listed_at it reads
     if (hnow?.listed_at && hnow.listed_at !== version.listed_at) want.set(hpath, Buffer.from(canonical({ ...version, listed_at: hnow.listed_at })))
-    // the file of the version this one replaces in the tap: Homebrew no
-    // longer installs it, so its install turns to null in the same commit
-    const heldNow = current === null ? null : packageVersion(current)
-    const replaced = new Set([rnow?.tag, heldNow && `v${heldNow}`].filter((t) => typeof t === 'string' && TAG.test(t) && t !== tag))
-    for (const t of replaced) {
-      const p = historyPath(name, t)
-      want.delete(p)
-      const was = parseRecord(await read(p))
-      if (was && was.repository_id === repo.id && Array.isArray(was.install)) want.set(p, Buffer.from(canonical(withInstall(was, null))))
-    }
     const recordBytes = await read(recordPath(name))
     const recorded = parseRecord(recordBytes)
     // a record names its repository by id; one of brew-action v0.1.0, which
@@ -276,12 +278,12 @@ export async function publish(opts, deps = {}) {
     if (elsewhere) refuse(`${catalog}: ${recordPath(name)} describes ${recorded.repository}, not ${caller}; set the name input, or a maintainer moves it`)
     // the same release, published by a newer action: keep what it wrote
     const ours = publisherVersion(opts.publisher, publishers)
-    const theirs = publisherVersion(recorded?.publisher, publishers)
+    const theirs = publisherVersion(recorded?.written_by, publishers)
     if (
       current !== null && packageVersion(current) === tag.slice(1) && recorded?.profile === 'published' && recorded?.tag === tag &&
       ours && theirs && compareVersions(theirs, ours) > 0
     ) {
-      notice(`${recordPath(name)} of ${tag} was written by ${recorded.publisher}, newer than ${opts.publisher}; nothing to do`)
+      notice(`${recordPath(name)} of ${tag} was written by ${recorded.written_by}, newer than ${opts.publisher}; nothing to do`)
       const sha = tagged ? keepTag() : opts.dryRun ? '' : await tagHeld(cat.rest, catalog, ctag, [recordPath(name), path], head, who, { log, warn })
       return done('unchanged', { 'tagged-commit': sha })
     }
@@ -347,7 +349,7 @@ async function tagDate(rest, catalog, sha) {
 // olderTag publishes a tag older than the tap's package: it
 // writes or updates the file of that version only; the record, the package
 // and the tap's tags stay. The file of the package of that version is not
-// needed: Homebrew installs the current one, and the history names the kind.
+// needed: the tap serves only the current one, and the history names the kind.
 async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base, done, log, warn, now }) {
   const cat = deps.catalogClient
   const src = deps.sourceClient
@@ -356,17 +358,16 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
   const wait = deps.wait || sleep
   log(`${catalog} holds a newer ${name} than ${tag}: only ${historyPath(name, tag)} is written; the record, ${path} and the tags stay`)
   const built = await coreAt(src.rest, repo, { tag, sha: release.sha, release: release.release })
-  const accepted = neighborsOf(opts.links)
-  for (const w of accepted.warnings) warn(`${name}: ${w}`)
   const hpath = historyPath(name, tag)
   const cue = deps.cue || (await requireCue())
+  const neighbors = acceptedNeighbors(opts.links, { catalog, name, cue, check: deps.vet || vet, warn })
   for (let attempt = 1; ; attempt++) {
     const head = await headOf(cat.rest, catalog)
     const before = parseRecord(await tapFile(cat.rest, catalog, hpath, head))
     const recorded = parseRecord(await tapFile(cat.rest, catalog, recordPath(name), head))
-    // the file of a version stands next to a card of schema 1: without
+    // the file of a version stands next to a card of this contract: without
     // one the current version is published first
-    if (!isCard(recorded)) refuse(`${catalog} has no card of schema 1 for ${name}; publish its current version first, then ${tag} writes its file of the version`)
+    if (!isCard(recorded)) refuse(`${catalog} has no card of contract 1 for ${name}; publish its current version first, then ${tag} writes its file of the version`)
     if (Number.isSafeInteger(recorded?.repository_id) && recorded.repository_id !== repo.id) refuse(`${catalog}: ${recordPath(name)} describes ${recorded.repository}, not ${caller}; set the name input, or a maintainer moves it`)
     if (before && before.repository_id !== repo.id) refuse(`${catalog}: ${hpath} is of repository ${before.repository_id}, not ${repo.id}; a maintainer has to look at it`)
     if (before?.sha && before.sha !== release.sha) refuse(`${catalog}: ${hpath} names ${before.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`)
@@ -382,15 +383,15 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
     const version = of
       ? versionOf({
         repositoryId: repo.id, tag, sha: recorded.sha, publishedAt: recorded.published_at, slogan: recorded.slogan, release: recorded.links?.release ?? null,
-        listedAt, notes: notesOf(recorded.neighbors), profile: recorded.profile, publisher: recorded.publisher, pkg: recorded.package, install: null,
+        listedAt, notes: notesOf(recorded.neighbors), profile: recorded.profile, writtenBy: recorded.written_by, pkg: recorded.package,
       })
       : versionOf({
         repositoryId: repo.id, tag, sha: release.sha, publishedAt: built.core.published_at, slogan: built.core.slogan, release: built.core.links.release,
-        listedAt, notes: notesOf(accepted.neighbors), profile: 'published', publisher: opts.publisher, pkg: kind, install: null,
+        listedAt, notes: notesOf(neighbors), profile: 'published', writtenBy: opts.publisher, pkg: kind,
       })
     const bytes = Buffer.from(canonical(version))
-    const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#Version')
-    if (invalid.length) refuse(`the file of version ${tag} of ${name} does not pass schema/brew.cue:\n${invalid.join('\n')}`)
+    const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#BrewVersion')
+    if (invalid.length) refuse(`the file of version ${tag} of ${name} does not pass the contract (#BrewVersion):\n${invalid.join('\n')}`)
     if (before && sameRecord(before, version)) {
       log(`${catalog} already holds ${hpath}`)
       return done('unchanged', { 'catalog-tag': '' })

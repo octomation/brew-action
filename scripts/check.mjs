@@ -2,18 +2,16 @@
 // It reads the repository's metadata and topics through the API and
 // README.md and docs/public/ from the working copy as they are, and prints
 // the preliminary view of the record: repository_id, repository, project.*,
-// thumb, icon, package and service, the facts of the package file and the
-// card's link, as the catalog would get them, without the fields of the
-// release. It refuses on a form error of a field, the declared kind against
-// the package, an inapplicable service input, a tap without a catalog site
-// the card's link could point to, a repository_id that is not the
-// workflow's, and a name PUB_BREW does not admit (with a token); everything
-// else is a warning.
+// thumb, icon, package and service and the facts of the package file, as
+// the tap would get them, without the fields of the release. It refuses on
+// a form error of a field, the declared kind against the package, an
+// inapplicable service input, a repository_id that is not the workflow's,
+// and a name PUB_BREW does not admit (with a token); everything else is a
+// warning.
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
-import { linkOf, siteOf, SITES } from './address.mjs'
 import { cardFacts, channelWarnings, NO_PLATFORMS, factsOf, inapplicable, kindAgainstFact, serviceOf, SERVICE_URL } from './channel.mjs'
 import { coreOf, DICTIONARY, forChannel, unknownAxes } from './core.mjs'
 import { admitted } from './gate.mjs'
@@ -95,10 +93,6 @@ export async function check(opts, deps = {}) {
   if (!facts) warnings.push(`no package file: neither the formula or cask input nor ${opts.catalog || 'the tap'} has ${name}; the declared kind is not compared with it`)
 
   const service = facts ? serviceOf(facts, opts) : null
-  // the card carries its link to the catalog of the tap: a tap without one
-  // is refused here, before publish refuses it after the release
-  const site = opts.catalog ? siteOf(opts.catalog) : null
-  if (opts.catalog && !site) refusals.push(`catalog-repository ${opts.catalog}: no catalog site this action knows, and the card carries its link to it; the taps with a site are ${Object.keys(SITES).join(', ')}`)
   const card = facts ? cardFacts(text, facts.package) : { platforms: null, binaries: null, apps: null, version_command: null, macos: null }
   if (facts && !card.platforms.length) refusals.push(`the ${facts.package} of ${name}: ${NO_PLATFORMS}`)
   const preview = {
@@ -110,7 +104,6 @@ export async function check(opts, deps = {}) {
     package: facts ? facts.package : null,
     service,
     ...card,
-    link: facts && site ? linkOf({ catalog: opts.catalog, name, kind: facts.package, service: service !== null }) : null,
   }
 
   // refusals: form errors, the kind against the package, the inputs, the gate

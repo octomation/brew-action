@@ -19,7 +19,7 @@ export const MAX_SIZE = 1024 * 1024
 export const packagePath = (kind, name) => `${KINDS[kind].dir}/${name}.rb`
 export const otherKind = (kind) => (kind === 'formula' ? 'cask' : 'formula')
 
-// NAME is a package name, as schema/brew.cue takes it: one kebab-case segment.
+// NAME is a package name, as #BrewRecord of the contract takes it: one kebab-case segment.
 export const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 // checkName returns a valid package name or throws a UsageError.

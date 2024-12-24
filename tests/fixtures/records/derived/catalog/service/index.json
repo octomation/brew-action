@@ -1,7 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
   "profile": "derived",
-  "publisher": "octomation/brew-action@v0.2.3",
   "repository_id": 256576533,
   "repository": "octomation/go-service",
   "tag": "v1.0.0-rc1",
@@ -11,6 +11,7 @@
   "links": {
     "release": "https://github.com/octomation/go-service/releases/tag/v1.0.0-rc1"
   },
+  "written_by": "octomation/brew-action@v0.2.4",
   "project": {
     "name": "service",
     "title": null,
@@ -27,8 +28,7 @@
     "upstream": null,
     "license": "MIT"
   },
-  "thumb": null,
-  "icon": null,
+  "neighbors": [],
   "package": "formula",
   "service": null,
   "platforms": [
@@ -44,23 +44,6 @@
   "apps": [],
   "version_command": null,
   "macos": null,
-  "link": {
-    "url": "https://brew.octolab.org/service/",
-    "install": [
-      {
-        "id": "brew",
-        "command": "brew install --formula octolab/tap/service"
-      }
-    ],
-    "life": [
-      {
-        "role": "upgrade",
-        "command": "brew upgrade --formula octolab/tap/service"
-      },
-      {
-        "role": "remove",
-        "command": "brew uninstall --formula octolab/tap/service"
-      }
-    ]
-  }
+  "icon": null,
+  "thumb": null
 }

@@ -5,7 +5,7 @@
 
 import { KINDS } from './package.mjs'
 
-// SERVICE_URL is the address of a local service as schema/brew.cue takes it.
+// SERVICE_URL is the address of a local service as #BrewRecord of the contract takes it.
 export const SERVICE_URL = /^http:\/\/[a-z0-9]+(-[a-z0-9]+)*\.localhost:[1-9][0-9]{0,4}\/$/
 
 // code drops comment lines: a commented-out service block is no block.
@@ -202,7 +202,8 @@ export function appsOf(text, kind) {
 // versionCommandOf is the command that prints the installed version: the
 // first system call of the test block of a Formula, a binary of the package
 // and one version flag (version, --version, -version, -v, -V), system
-// "#{bin}/x", "version" or system "#{bin}/x --version"; null for a Cask,
+// "#{bin}/x", "version", system bin/"x", "version" or system
+// "#{bin}/x --version"; null for a Cask,
 // without a test block, or when the call runs anything else.
 export function versionCommandOf(text, kind, binaries = binariesOf(text, kind)) {
   if (kind !== 'formula') return null
@@ -213,6 +214,8 @@ export function versionCommandOf(text, kind, binaries = binariesOf(text, kind)) 
   const end = lines.findIndex((l, i) => i > at && new RegExp(`^${indent}end\\s*$`).test(l))
   const call = lines.slice(at + 1, end < 0 ? undefined : end).map((l) => /^\s*system\s+(.+)$/.exec(l)).find(Boolean)
   if (!call) return null
+  // bin/"x", the path of Homebrew's own form, is the same "#{bin}/x"
+  call[1] = call[1].replace(/^bin\s*\/\s*"([^"\\#{}]+)"/, '"#{bin}/$1"')
   const args = [...call[1].matchAll(/"([^"\\]*)"/g)].map((m) => m[1])
   const first = /^#\{bin\}\/(.+)$/.exec(args[0] ?? '')
   if (!first || !/^"[^"]*"(\s*,\s*"[^"]*")*\s*$/.test(call[1])) return null

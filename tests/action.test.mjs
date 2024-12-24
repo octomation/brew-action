@@ -102,8 +102,8 @@ test('the action publishes the Formula with its record, writes the outputs and t
     name: 'hello',
     version: TAG,
   })
-  assert.match(r.stdout, /^::warning::hello: links: none given; the record has no neighbors$/m, 'no links is one warning')
-  assert.equal(r.summary, `### ${CATALOG} · publish\n\n| Package | Release | Decision | Tag | Install |\n|:--|:--|:--|:--|:--|\n| Formula/hello.rb | v1.2.3 | publish | hello--v1.2.3 | brew install --formula octolab/tap/hello |\n`)
+  assert.match(r.stdout, /^::warning::hello: links: none given; the record has no neighbours$/m, 'no links is one warning')
+  assert.equal(r.summary, `### ${CATALOG} · publish\n\n| Package | Release | Decision | Tag |\n|:--|:--|:--|:--|\n| Formula/hello.rb | v1.2.3 | publish | hello--v1.2.3 |\n`)
   // the Publisher is the action's own version, whatever ref the workflow pins
   const publisher = `octomation/brew-action@v${VERSION}`
   assert.equal(parseTrailers(gh.head().message).publisher, publisher)
@@ -124,7 +124,7 @@ test('a Cask, a name of its own and a dry run', async () => {
   assert.equal(r.outputs.changed, 'false')
   assert.equal(r.outputs['catalog-commit'], '')
   assert.equal(r.outputs.name, 'hello-app')
-  assert.match(r.summary, /\| Casks\/hello-app\.rb \| v1\.2\.3 \| publish \(dry run\) \| hello-app--v1\.2\.3 \| brew install --cask octolab\/tap\/hello-app \|/)
+  assert.match(r.summary, /\| Casks\/hello-app\.rb \| v1\.2\.3 \| publish \(dry run\) \| hello-app--v1\.2\.3 \|\n/)
   assert.equal(gh.commits.length, 1)
 })
 
@@ -172,7 +172,9 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
     [{ command: 'describe' }, /describe is no command of the action any more: it fills a tap once, locally/],
     [{ command: 'bogus' }, /command must be one of check, publish, link, not bogus/],
     [{ formula: FORMULA, 'link-file': 'link.json' }, /publish does not take the input\(s\): link-file/],
-    [{ command: 'link', formula: FORMULA, links: '{}' }, /link does not take the input\(s\): links/],
+    [{ command: 'link', formula: FORMULA, links: '[]' }, /link does not take the input\(s\): links/],
+    [{ command: 'link', formula: FORMULA, 'service-url': 'http://hello.localhost:17999/' }, /link does not take the input\(s\): service-url/],
+    [{ command: 'link', formula: FORMULA, 'catalog-repository': '' }, /the action needs the input catalog-repository/],
     [{ command: 'check', formula: FORMULA, tag: TAG }, /check does not take the input\(s\): tag/],
     [{ formula: FORMULA, 'service-url': 'http://hello.localhost/' }, /service-url http:\/\/hello\.localhost\/ is not http:\/\/<name>\.localhost:<port>\//],
     [{}, /one of the inputs formula or cask is required/],
@@ -205,18 +207,20 @@ test('check prints the preliminary view, the warnings and the refusals', async (
   assert.equal(r.status, 0, r.stderr)
   const record = JSON.parse(text('record/index.json'))
   const preview = JSON.parse(r.stdout)
-  for (const k of ['profile', 'publisher', 'tag', 'sha', 'published_at', 'slogan', 'links', 'schema']) assert.ok(!(k in preview), k)
-  const { platforms, binaries, apps, version_command, macos, link } = record
-  assert.deepEqual(preview, { repository_id: record.repository_id, repository: record.repository, project: record.project, thumb: 'thumb.png', icon: 'icon.svg', package: 'formula', service: null, platforms, binaries, apps, version_command, macos, link })
+  for (const k of ['profile', 'written_by', 'tag', 'sha', 'published_at', 'slogan', 'links', 'schema', 'type', 'neighbors']) assert.ok(!(k in preview), k)
+  const { platforms, binaries, apps, version_command, macos } = record
+  assert.deepEqual(preview, { repository_id: record.repository_id, repository: record.repository, project: record.project, thumb: 'thumb.png', icon: 'icon.svg', package: 'formula', service: null, platforms, binaries, apps, version_command, macos })
   assert.equal(r.stderr, 'note: axes: kind cli, theme dev-workflow, family octolab, status active\npassed: 0 refusal(s), 0 warning(s)\n')
-  // without a file the tap's of the name; without that, a warning
-  r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', project({})], env)
+  // without a file the tap's of the name, when --catalog names the tap; without that, a warning
+  r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', project({}), '--catalog', CATALOG], env)
   assert.equal(r.status, 0, r.stderr)
   assert.equal(JSON.parse(r.stdout).package, null)
   assert.match(r.stderr, /warning: no package file: neither the formula or cask input nor octolab\/homebrew-tap has hello/)
   assert.match(r.stderr, /warning: project\.title: warning, no README\.md/)
+  r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', project({})], env)
+  assert.match(r.stderr, /warning: no package file: neither the formula or cask input nor the tap has hello/, 'no tap named, none read')
   gh.push({ 'Casks/hello.rb': 'cask "hello" do\n  app "Hello.app"\nend\n' })
-  r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', cwd], env)
+  r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', cwd, '--catalog', CATALOG], env)
   assert.equal(r.status, 1, 'kind--cli against a Cask with an app')
   assert.equal(JSON.parse(r.stdout).package, 'cask')
   assert.match(r.stderr, /refused: the Cask installs an app, but the topics declare kind--cli/)
@@ -283,23 +287,23 @@ async function published() {
 test('the action runs link: the output and the link file, nothing read from the tap', async () => {
   const cwd = project({ '.goreleaser.yml': 'project_name: hello\nbrews:\n  - name: hello\n    service: |\n      run [opt_bin/"hello", "serve"]\n    caveats: "Open http://hello.localhost:17999/ in a browser."\n' })
   const before = gh.requests.length
-  let r = await action({ command: 'link', formula: FORMULA, token: '', 'link-file': 'out/brew.json' }, { GITHUB_WORKSPACE: cwd })
+  let r = await action({ command: 'link', formula: FORMULA, token: '', 'link-file': '.hub-links/brew.json' }, { GITHUB_WORKSPACE: cwd })
   assert.equal(r.status, 0, r.stdout)
-  const life = (kind, name, service) => [
-    { role: 'upgrade', command: `brew upgrade --${kind} octolab/tap/${name}` },
-    { role: 'remove', command: `brew uninstall --${kind} octolab/tap/${name}` },
-    ...(service ? [{ role: 'start', command: `brew services start octolab/tap/${name}` }, { role: 'stop', command: `brew services stop octolab/tap/${name}` }] : []),
-  ]
-  const want = { url: 'https://brew.octolab.org/hello/', install: [{ id: 'brew', command: 'brew install --formula octolab/tap/hello' }], life: life('formula', 'hello', true), name: 'hello', service: true, service_url: 'http://hello.localhost:17999/' }
+  // the link of contract 1: no address, no command; Hugs makes them
+  const want = { type: 'brew', showcase: CATALOG, name: 'hello', tag: TAG, package: 'formula', service: true }
   assert.deepEqual(JSON.parse(r.outputs.link), want)
   assert.equal(r.outputs.decision, 'link')
   assert.equal(r.outputs.changed, 'false')
-  assert.equal(readFileSync(join(cwd, 'out/brew.json'), 'utf8'), `${JSON.stringify(want)}\n`)
+  assert.equal(readFileSync(join(cwd, '.hub-links/brew.json'), 'utf8'), `${JSON.stringify(want)}\n`)
   assert.ok(gh.requests.slice(before).every((q) => !q.url.includes('homebrew-tap')), 'link never reads the tap')
+  // the showcase is the tap the input names, whatever tap it is
+  r = await action({ command: 'link', formula: FORMULA, token: '', 'catalog-repository': 'acme/homebrew-tap' }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(JSON.parse(r.outputs.link).showcase, 'acme/homebrew-tap')
   // a Cask has no service; a prerelease gives no link and stays green
   r = await action({ command: 'link', cask: CASK, token: '' }, { GITHUB_WORKSPACE: cwd })
   assert.equal(r.status, 0, r.stdout)
-  assert.deepEqual(JSON.parse(r.outputs.link), { url: 'https://brew.octolab.org/hello-app/', install: [{ id: 'brew', command: 'brew install --cask octolab/tap/hello-app' }], life: life('cask', 'hello-app', false), name: 'hello-app', service: false })
+  assert.deepEqual(JSON.parse(r.outputs.link), { type: 'brew', showcase: CATALOG, name: 'hello-app', tag: TAG, package: 'cask', service: false })
   r = await action({ command: 'link', formula: FORMULA, tag: 'v1.2.4-rc.1', token: '' }, { GITHUB_WORKSPACE: cwd })
   assert.equal(r.status, 0, r.stdout)
   assert.equal(r.outputs.link, '')
@@ -328,24 +332,20 @@ test('the action runs link: the output and the link file, nothing read from the 
 })
 
 test('publish keeps the links input as the neighbors and writes the history file in the same commit', async () => {
-  const links = JSON.stringify({
-    brew: { url: 'https://brew.octolab.org/hello/' },
-    changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello', extra: 1 },
-    skills: { url: 'https://skills.octolab.org/hello/', skills: ['Bad Name'] },
-    vanity: { url: 'http://go.octolab.org/hello' },
-  })
-  const r = await action({ formula: FORMULA, links })
+  // what the job of cd.hub.yml merges: jq -s . .hub-links/*.json
+  const changelog = { type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: TAG, notes: 'https://hello.example.com/changelog/v1.2.3/', slogan: 'Says hello' }
+  const vanity = { type: 'vanity', showcase: 'example/vanity', name: 'hello', tag: TAG, module: 'go.example.org/hello', main_packages: ['go.example.org/hello'] }
+  const own = { type: 'brew', showcase: CATALOG, name: 'hello', tag: TAG, package: 'formula', service: false }
+  const r = await action({ formula: FORMULA, links: JSON.stringify([changelog, own, vanity]) })
   assert.equal(r.status, 0, r.stdout)
   assert.equal(r.outputs.decision, 'publish')
   const record = JSON.parse(gh.file('catalog/hello/index.json'))
-  assert.deepEqual(record.neighbors, { skills: { url: 'https://skills.octolab.org/hello/' }, changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' } })
-  assert.deepEqual(Object.keys(record).slice(-9), ['neighbors', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos', 'link'])
-  assert.match(r.stdout, /^::warning::hello: links\.skills\.skills: not a valid skills; left out$/m)
-  assert.match(r.stdout, /^::warning::hello: links\.vanity: no https url of one line and at most 2048 characters; the link is left out$/m)
+  assert.deepEqual(record.neighbors, [vanity, changelog], 'the link into the tap itself goes')
+  assert.doesNotMatch(r.stdout, /::warning::/)
   const history = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(history.tag, TAG)
   assert.equal(history.repository_id, REPOSITORY_ID)
-  assert.deepEqual(history.notes, { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello' })
+  assert.deepEqual(history.notes, { url: 'https://hello.example.com/changelog/v1.2.3/', slogan: 'Says hello' })
   assert.ok(gh.head().changed.has('history/hello/v1.2.3.json') && gh.head().changed.has('catalog/hello/index.json'), 'one commit')
 })
 

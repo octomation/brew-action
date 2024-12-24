@@ -1,18 +1,40 @@
-{
-  "install": {
-    "url": "https://install.octolab.org/catalog/maintainer",
-    "install": [
-      {
-        "id": "curl",
-        "command": "curl -fsSL https://install.octolab.org/maintainer | sh"
-      }
-    ],
-    "since": "v0.6.2"
+[
+  {
+    "type": "brew",
+    "showcase": "octolab/homebrew-tap",
+    "name": "maintainer",
+    "tag": "v0.6.2",
+    "package": "formula",
+    "service": true
   },
-  "skills": {
-    "url": "https://skills.octolab.org/maintainer/",
+  {
+    "type": "install",
+    "showcase": "octolab/install",
+    "name": "maintainer",
+    "tag": "v0.6.2",
+    "since": "v0.6.2",
+    "platforms": [
+      "darwin/amd64",
+      "darwin/arm64",
+      "linux/amd64",
+      "linux/arm64"
+    ]
+  },
+  {
+    "type": "skills",
+    "showcase": "octolab/skills",
+    "name": "maintainer",
+    "tag": "v0.6.2",
     "skills": [
       "maintainer"
     ]
+  },
+  {
+    "type": "changelog",
+    "showcase": "octolab/changelog",
+    "name": "maintainer",
+    "tag": "v0.6.2",
+    "notes": "https://maintainer.octolab.org/changelog/v0.6.2/",
+    "slogan": "Fetch, status and the hub in one binary"
   }
-}
+]

@@ -1,7 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
   "profile": "derived",
-  "publisher": "octomation/brew-action@v0.2.0",
   "repository_id": 163137903,
   "repository": "kamilsk/go-tools",
   "tag": "v0.20.0",
@@ -11,6 +11,7 @@
   "links": {
     "release": "https://github.com/kamilsk/go-tools/releases/tag/v0.20.0"
   },
+  "written_by": "octomation/brew-action@v0.2.0",
   "project": {
     "name": "goimports",
     "title": "Go Tools",
@@ -27,8 +28,7 @@
     "upstream": "golang/tools",
     "license": "BSD-3-Clause"
   },
-  "thumb": null,
-  "icon": null,
+  "neighbors": [],
   "package": "formula",
   "service": null,
   "platforms": [
@@ -43,23 +43,6 @@
   "apps": [],
   "version_command": null,
   "macos": null,
-  "link": {
-    "url": "https://brew.octolab.org/goimports/",
-    "install": [
-      {
-        "id": "brew",
-        "command": "brew install --formula octolab/tap/goimports"
-      }
-    ],
-    "life": [
-      {
-        "role": "upgrade",
-        "command": "brew upgrade --formula octolab/tap/goimports"
-      },
-      {
-        "role": "remove",
-        "command": "brew uninstall --formula octolab/tap/goimports"
-      }
-    ]
-  }
+  "icon": null,
+  "thumb": null
 }

@@ -4,8 +4,11 @@
 // owner's gh login. Not a workflow: the token that writes organization
 // variables never reaches one.
 //
-//   node revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run] [--no-push]
-//                   [--package <brew-action>] [--org octolab] [--catalog octolab/homebrew-tap]
+//   node revoke.mjs <name>... --catalog <owner/name> --reason <text> [--hub <dir>]
+//                   [--dry-run] [--no-push] [--package <brew-action>] [--org <org>]
+//
+// --catalog names the tap; the skill names none of its own. PUB_BREW is the
+// variable of the organization that owns the tap, --org another one.
 //
 // --dry-run prints the plan (the change of PUB_BREW, the files removed, the
 // commit message) and writes nothing: no variable, no file, no commit;
@@ -93,8 +96,8 @@ export async function main(argv, env = process.env, out = console) {
     options: {
       reason: { type: 'string' },
       hub: { type: 'string' },
-      org: { type: 'string', default: 'octolab' },
-      catalog: { type: 'string', default: 'octolab/homebrew-tap' },
+      org: { type: 'string' },
+      catalog: { type: 'string' },
       package: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       'no-push': { type: 'boolean', default: false },
@@ -102,7 +105,9 @@ export async function main(argv, env = process.env, out = console) {
     allowPositionals: true,
   })
   const names = positionals
-  if (!names.length || !values.reason) throw new Error('usage: revoke.mjs <name>... --reason <text> [--hub DIR] [--dry-run] [--no-push] [--package DIR] [--org ORG] [--catalog OWNER/NAME]')
+  if (!names.length || !values.reason || !values.catalog) throw new Error('usage: revoke.mjs <name>... --catalog OWNER/NAME --reason <text> [--hub DIR] [--dry-run] [--no-push] [--package DIR] [--org ORG]')
+  if (!/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(values.catalog)) throw new Error(`--catalog ${values.catalog}: owner/name of the tap`)
+  const org = values.org ?? values.catalog.split('/')[0]
   const dry = values['dry-run']
   for (const n of names) if (!NAME.test(n)) throw new Error(`${n}: not a name of the tap`)
   const reason = values.reason.trim().replace(/\s+/g, ' ')
@@ -121,7 +126,7 @@ export async function main(argv, env = process.env, out = console) {
   if (dry) out.log('dry run: the plan, nothing is written')
 
   // 1. PUB_BREW
-  const variable = `orgs/${values.org}/actions/variables/PUB_BREW`
+  const variable = `orgs/${org}/actions/variables/PUB_BREW`
   const current = JSON.parse(run(gh, ['api', variable])).value
   const { value, gone } = withoutNames(current, names)
   if (gone.length && dry) out.log(`PUB_BREW: would remove ${gone.join(', ')}: ${value}`)

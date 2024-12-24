@@ -48,22 +48,24 @@ jobs:
       # hub:link:brew v1
       - name: Link brew
         continue-on-error: true
-        uses: octomation/brew-action@v0.2.3 # pin: sha after release
+        uses: octomation/brew-action@v0.2.4 # pin: sha after release
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
           link-file: .hub-links/brew.json
-          catalog-repository: octolab/homebrew-tap
+          catalog-repository: acme/homebrew-tap
           name: maintainer
           formula: dist/homebrew/Formula/maintainer.rb
       # /hub:link:brew
       # hub:links end
-      - id: merge
-        name: Merge the links
+      - name: Merge the links
+        id: merge
         run: |
-          mkdir -p .hub-links
-          links=$(jq -cn 'reduce inputs as $l ({}; . + {(input_filename | split("/")[-1] | rtrimstr(".json")): $l})' .hub-links/*.json 2>/dev/null || echo '{}')
-          echo "links=$links" >> "$GITHUB_OUTPUT"
+          shopt -s nullglob
+          files=(.hub-links/*.json)
+          links='[]'
+          if ((${#files[@]})); then links="$(jq -c -s '.' "${files[@]}")"; fi
+          echo "links=${links}" >> "${GITHUB_OUTPUT}"
   # hub:publish begin
   # hub:publish:brew v1
   brew:
@@ -92,15 +94,15 @@ jobs:
         with:
           client-id: ${{ secrets.OCTOLAB_RELEASER_CLIENT_ID }}
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
-          owner: octolab
+          owner: acme
           repositories: homebrew-tap
-      - uses: octomation/brew-action@v0.2.3 # pin: sha after release
+      - uses: octomation/brew-action@v0.2.4 # pin: sha after release
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
           links: ${{ needs.links.outputs.links }}
           token: ${{ steps.token.outputs.token }}
-          catalog-repository: octolab/homebrew-tap
+          catalog-repository: acme/homebrew-tap
           name: maintainer
           formula: dist/homebrew/Formula/maintainer.rb
           service-open: maintainer service open

@@ -25,6 +25,7 @@ import { coreOut } from '../scripts/dev/core-out.mjs'
 import { asThisVersion, compare, copyStubs, describeTap, dryRun, FIXTURES } from '../scripts/dev/dry-run.mjs'
 import { tree } from '../scripts/offline.mjs'
 import { asciiJSON, parseTrailers } from '../scripts/record.mjs'
+import { vetFiles } from '../scripts/schema.mjs'
 import { scratch } from './fake.mjs'
 import { golden } from './golden.mjs'
 
@@ -40,10 +41,12 @@ const GATE = readFileSync(FIXTURES.gate, 'utf8')
 const cue = await ensureCue()
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 
-// tapOf makes a local tap: the package files of the tap and, optionally, a
-// catalog/ to start from, as this version of the action writes it.
+// tapOf makes a local tap: its configuration (hugs.json), the package files
+// of the tap and, optionally, a catalog/ to start from, as this version of
+// the action writes it.
 function tapOf(catalog = null) {
   const dir = scratch('tap-')
+  cpSync(join(FIXTURES.tap, 'hugs.json'), join(dir, 'hugs.json'))
   for (const d of ['Formula', 'Casks']) cpSync(join(FIXTURES.tap, d), join(dir, d), { recursive: true })
   if (catalog) copyStubs(catalog, join(dir, 'catalog'))
   return dir
@@ -93,7 +96,7 @@ test('describe over the stubs as-is as they are changes nothing', async () => {
   const one = tapOf()
   let out = ''
   let err = ''
-  const code = await cli(['describe', '--hub', one, '--name', 'sushi', '--dry-run'], { env: { PATH: process.env.PATH, ...OFFLINE }, stdout: { write: (x) => (out += x) }, stderr: { write: (x) => (err += x) } })
+  const code = await cli(['describe', '--hub', one, '--catalog', CATALOG, '--name', 'sushi', '--dry-run'], { env: { PATH: process.env.PATH, ...OFFLINE }, stdout: { write: (x) => (out += x) }, stderr: { write: (x) => (err += x) } })
   assert.equal(code, 0, err)
   assert.equal(out, 'catalog/sushi/icon.svg\ncatalog/sushi/index.json\n', 'what it would write')
   assert.match(err, /^sushi: written, 2 file\(s\)$/m)
@@ -102,9 +105,13 @@ test('describe over the stubs as-is as they are changes nothing', async () => {
   assert.ok(!existsSync(join(one, 'catalog')), '--dry-run writes nothing')
 })
 
-test('describe replaces the derived cards of schema 2 that v0.2.0 wrote with cards of schema 1', async () => {
+test('describe replaces the derived cards of the former contract with cards of contract 1', async () => {
   const tap = tapOf(join(FIXTURES.tap, 'catalog'))
   assert.equal(json(join(tap, 'catalog/harness/index.json')).schema, 2)
+  // the check of the tap names each card of the former contract
+  const before = catalogCheck(tap)
+  assert.equal(before.status, 1)
+  assert.match(before.stderr, /^catalog\/maintainer\/index\.json: a record of the contract before number 1 \(it names its writer in publisher\): publish maintainer again with brew-action v0\.2\.4 or later, or describe writes a derived card in its place$/m)
   const r = await describeOf(tap)
   assert.equal(r.code, 0, r.log)
   assert.match(r.log, /^harness: replaced-by-derived, \d+ file\(s\)$/m)
@@ -112,38 +119,41 @@ test('describe replaces the derived cards of schema 2 that v0.2.0 wrote with car
   assert.equal(catalogCheck(tap).status, 0, catalogCheck(tap).stderr)
 })
 
-test('rewrite moves the tap v0.2.2 left to the cards of schema 1 in place: the stubs as-is, the package files as they were', async () => {
+test('describe moves a tap of the former contract: a published card and the files of its versions too', async () => {
   const tap = tapOf(join(FIXTURES.tap, 'catalog'))
-  const packages = Object.fromEntries(['Formula', 'Casks'].flatMap((d) => readdirSync(join(tap, d)).map((f) => [`${d}/${f}`, readFileSync(join(tap, d, f)).toString('base64')])))
-  const before = catalogCheck(tap)
-  assert.equal(before.status, 1)
-  assert.match(before.stderr, /^catalog\/maintainer\/index\.json: a card of schema 2, which brew-action v0\.2\.0 to v0\.2\.2 wrote; the card is schema 1 now, with its link and the facts of its package file: publish maintainer again, or rewrite the cards and the files of the history: brew-action rewrite --hub \.$/m)
-  // the history describe would have written, in the form of v0.2.2
+  const card = join(tap, 'catalog/maintainer/index.json')
+  writeFileSync(card, `${JSON.stringify({ ...json(card), profile: 'published' }, null, 2)}\n`)
+  // the files of two versions as v0.2.3 wrote them: the record's tag and an older one
+  const former = (tag, listedAt) => ({ schema: 1, repository_id: 325270885, tag, sha: '8b73de35768ff20dada7cd4930983e92c0513ba4', published_at: '2026-11-27T18:25:27Z', listed_at: listedAt, slogan: 'Room to breathe', links: { release: `https://github.com/octomation/maintainer/releases/tag/${tag}` }, notes: { url: `https://changelog.example.org/${tag}/`, slogan: 'Room to breathe' }, profile: 'published', publisher: 'octomation/brew-action@v0.2.3', package: 'formula', install: null })
   mkdirSync(join(tap, 'history/maintainer'), { recursive: true })
-  const old = { schema: 1, repository_id: 325270885, tag: 'v0.6.1', profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', package: 'formula' }
-  writeFileSync(join(tap, 'history/maintainer/v0.6.1.json'), asciiJSON(old))
-  const card = json(join(tap, 'catalog/maintainer/index.json'))
-  writeFileSync(join(tap, 'history/maintainer/v0.6.2.json'), asciiJSON({ schema: 1, repository_id: card.repository_id, tag: 'v0.6.2', sha: card.sha, published_at: card.published_at, slogan: card.slogan, links: card.links, profile: 'derived', publisher: card.publisher, package: 'formula' }))
-  let out = ''
-  let err = ''
-  const code = await cli(['rewrite', '--hub', tap], { env: { PATH: process.env.PATH }, stdout: { write: (x) => (out += x) }, stderr: { write: (x) => (err += x) } })
-  assert.equal(code, 0, err)
-  assert.match(err, /^rewrote 13 file\(s\), left 0$/m)
-  assert.ok(out.includes('catalog/sushi/index.json\n') && out.includes('history/maintainer/v0.6.1.json\n'), out)
-  // the cards are the stubs as-is by value, with the publisher that wrote them
-  for (const n of readdirSync(join(tap, 'catalog'))) {
-    const got = json(join(tap, 'catalog', n, 'index.json'))
-    assert.deepEqual(got, json(join(STUBS, 'as-is/catalog', n, 'index.json')), n)
+  writeFileSync(join(tap, 'history/maintainer/v0.6.2.json'), `${JSON.stringify(former('v0.6.2', '2026-11-27T18:31:02Z'), null, 2)}\n`)
+  writeFileSync(join(tap, 'history/maintainer/v0.6.1.json'), `${JSON.stringify(former('v0.6.1', '2026-11-20T10:00:00Z'), null, 2)}\n`)
+  // a package describe cannot describe keeps its card of the former contract; the others go on
+  const broken = join(tap, 'Formula/goimports.rb')
+  writeFileSync(broken, readFileSync(broken, 'utf8').replace(/^\s*version "[^"]*"\n/m, ''))
+  assert.equal(catalogCheck(tap).status, 1)
+  const r = await describeOf(tap)
+  assert.equal(r.code, 1, 'a package left untouched fails the run, after the others are written')
+  assert.match(r.log, /^wrote \d+ and deleted 0 file\(s\)/m)
+  assert.match(r.log, /^maintainer: replaced-by-derived, \d+ file\(s\)$/m)
+  assert.match(r.log, /^goimports: untouched/m)
+  assert.match(r.log, /catalog\/goimports\/index\.json: a record of the contract before number 1 .*; the check of the tap refuses it/)
+  assert.equal(json(join(tap, 'catalog/goimports/index.json')).schema, 2)
+  assert.match(r.log, /a published record of the contract before number 1: a derived card takes its place/)
+  assert.deepEqual([json(card).profile, json(card).type], ['derived', 'brew'])
+  for (const [tag, listedAt] of [['v0.6.2', '2026-11-27T18:31:02Z'], ['v0.6.1', '2026-11-20T10:00:00Z']]) {
+    const v = json(join(tap, `history/maintainer/${tag}.json`))
+    assert.deepEqual([v.type, v.profile, v.listed_at, 'publisher' in v, 'install' in v], ['brew', 'derived', listedAt, false, false], tag)
   }
-  assert.deepEqual(json(join(tap, 'history/maintainer/v0.6.1.json')), { ...old, install: null })
-  assert.deepEqual(json(join(tap, 'history/maintainer/v0.6.2.json')).install, [{ id: 'brew', command: 'brew install --formula octolab/tap/maintainer' }])
-  for (const [p, b] of Object.entries(packages)) assert.equal(readFileSync(join(tap, p)).toString('base64'), b, `${p} byte for byte`)
+  // the older file keeps what it said: its commit, its release and its note
+  const older = json(join(tap, 'history/maintainer/v0.6.1.json'))
+  assert.equal(older.sha, '8b73de35768ff20dada7cd4930983e92c0513ba4')
+  assert.equal(older.links.release, 'https://github.com/octomation/maintainer/releases/tag/v0.6.1')
+  assert.deepEqual(older.notes, { url: 'https://changelog.example.org/v0.6.1/', slogan: 'Room to breathe' })
+  // only the package describe could not move stays in the way of the check
   const after = catalogCheck(tap)
-  assert.equal(after.status, 0, after.stderr)
-  // again: nothing to write
-  out = ''
-  assert.equal(await cli(['rewrite', '--hub', tap], { env: {}, stdout: { write: (x) => (out += x) }, stderr: { write: () => {} } }), 0)
-  assert.equal(out, '')
+  assert.equal(after.status, 1)
+  assert.deepEqual(after.stderr.split('\n').filter((l) => l.startsWith('catalog/') || l.startsWith('history/')).map((l) => l.split(':')[0]), ['catalog/goimports/index.json'], after.stderr)
 })
 
 test('describe over describe-failed, with the target, gives the stubs mixed; published records are kept', async () => {
@@ -157,13 +167,13 @@ test('describe over describe-failed, with the target, gives the stubs mixed; pub
 
 test('describe: a record of a newer schema is skipped, a broken package file is refused alone', async () => {
   const tap = tapOf(join(STUBS, 'as-is', 'catalog'))
-  writeFileSync(join(tap, 'catalog/sushi/index.json'), JSON.stringify({ schema: 3, whatever: true }))
+  writeFileSync(join(tap, 'catalog/sushi/index.json'), JSON.stringify({ schema: 3, type: 'brew', whatever: true }))
   writeFileSync(join(tap, 'Formula/pulse.rb'), readFileSync(join(tap, 'Formula/pulse.rb'), 'utf8').replaceAll('0.2.1', '0.2.9'))
   const r = await describeOf(tap)
   assert.equal(r.code, 1, 'a package left untouched fails the command')
-  assert.match(r.log, /^sushi: skipped \(schema 3 is newer than 1, which this action writes\)$/m)
+  assert.match(r.log, /^sushi: skipped \(contract 3 is newer than 1, which this action writes\)$/m)
   assert.match(r.log, /^pulse: untouched \(octomation\/pulse has no tag v0\.2\.9\)$/m)
-  assert.deepEqual(json(join(tap, 'catalog/sushi/index.json')), { schema: 3, whatever: true })
+  assert.deepEqual(json(join(tap, 'catalog/sushi/index.json')), { schema: 3, type: 'brew', whatever: true })
   assert.deepEqual(json(join(tap, 'catalog/pulse/index.json')), asThisVersion(json(join(STUBS, 'as-is/catalog/pulse/index.json'))), 'the last valid record stays')
 })
 
@@ -258,17 +268,12 @@ test('check on the working copy of maintainer prints the preliminary view and th
   cpSync(join(snap, 'icon.svg'), join(cwd, 'docs/public/icon.svg'))
   const env = { PATH: process.env.PATH, BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_TAP_DIR: FIXTURES.tap }
   const bin = join(ROOT, 'bin/brew-action.mjs')
-  let r = spawnSync(process.execPath, [bin, 'check', '--name', 'maintainer', '--repository', 'octomation/maintainer', '--dir', cwd], { env, encoding: 'utf8' })
+  let r = spawnSync(process.execPath, [bin, 'check', '--name', 'maintainer', '--repository', 'octomation/maintainer', '--dir', cwd, '--catalog', CATALOG], { env, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   const expected = json(join(snap, 'expected.json')).core
   const { tag, sha, published_at, slogan, links, ...view } = expected
   const facts = { platforms: ['darwin/amd64', 'darwin/arm64', 'linux/amd64', 'linux/arm64'], binaries: ['maintainer'], apps: [], version_command: 'maintainer version', macos: null }
-  const link = {
-    url: 'https://brew.octolab.org/maintainer/',
-    install: [{ id: 'brew', command: 'brew install --formula octolab/tap/maintainer' }],
-    life: ['upgrade --formula', 'uninstall --formula', 'services start', 'services stop'].map((c, i) => ({ role: ['upgrade', 'remove', 'start', 'stop'][i], command: `brew ${c} octolab/tap/maintainer` })),
-  }
-  assert.deepEqual(JSON.parse(r.stdout), { ...view, project: { name: 'maintainer', ...view.project }, package: 'formula', service: { url: null, open: null }, ...facts, link })
+  assert.deepEqual(JSON.parse(r.stdout), { ...view, project: { name: 'maintainer', ...view.project }, package: 'formula', service: { url: null, open: null }, ...facts })
   assert.equal(r.stderr, [
     'note: axes: kind -, theme -, family -, status active',
     'warning: project.kind: warning, no kind--… topic: add one, e.g. kind--cli, kind--app, kind--service; the field is null',
@@ -285,7 +290,7 @@ test('check on the working copy of maintainer prints the preliminary view and th
   assert.equal(r.status, 0, r.stderr)
   const target = JSON.parse(r.stdout)
   const example = json(join(RECORDS, 'published/catalog/maintainer/index.json'))
-  for (const k of ['repository_id', 'repository', 'project', 'thumb', 'icon', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos', 'link']) assert.deepEqual(target[k], example[k], k)
+  for (const k of ['repository_id', 'repository', 'project', 'thumb', 'icon', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos']) assert.deepEqual(target[k], example[k], k)
   // a Cask with an app against kind--service: check refuses
   r = spawnSync(process.execPath, [bin, 'check', '--cask', here('fixtures/tap/sushi.rb'), '--name', 'maintainer', '--repository', 'octomation/maintainer', '--dir', cwd], { env: { ...env, BREW_ACTION_OVERLAY: FIXTURES.overlay }, encoding: 'utf8' })
   assert.equal(r.status, 1)
@@ -338,4 +343,32 @@ test('catalog-check refuses a root that is not there, and passes a root without 
   const r = catalogCheck(empty)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /^OK 0 record\(s\)$/m)
+})
+
+test('what publish, describe and link write passes the contract: cue vet with schema/hugs, file by file', () => {
+  const files = (state, dir) => existsSync(join(RECORDS, state, dir)) ? tree(join(RECORDS, state, dir)).filter((p) => p.endsWith('.json')).map((p) => join(RECORDS, state, dir, p)) : []
+  const cards = ['published', 'derived', 'mixed', 'neighbors'].flatMap((s) => files(s, 'catalog'))
+  const versions = ['published', 'derived', 'mixed', 'neighbors'].flatMap((s) => files(s, 'history'))
+  assert.deepEqual([cards.length, versions.length], [8, 4])
+  assert.deepEqual(vetFiles(cue, cards, '#BrewRecord'), [])
+  assert.deepEqual(vetFiles(cue, versions, '#BrewVersion'), [])
+  for (const state of ['as-is', 'target', 'mixed', 'describe-failed']) assert.deepEqual(vetFiles(cue, files(`../homebrew-tap/stubs/${state}`, 'catalog'), '#BrewRecord'), [], state)
+  // the links: what the links of the neighbours fixture are, and what link gives
+  assert.deepEqual(vetFiles(cue, [join(RECORDS, 'neighbors.links.json')], '#Neighbors'), [])
+})
+
+test('the made-up taps of the contract pass the check of the tap: nothing of OctoLab taken for granted', () => {
+  for (const tap of ['example', 'acme']) {
+    const r = catalogCheck(here(`fixtures/hugs/${tap}/homebrew-tap`))
+    assert.equal(r.status, 0, `${tap}: ${r.stdout}${r.stderr}`)
+    assert.equal(r.stdout, 'OK 1 record(s)\n')
+  }
+  // a card that falls behind its Formula fails it
+  const bad = scratch('made-up-')
+  cpSync(here('fixtures/hugs/example/homebrew-tap'), bad, { recursive: true })
+  const f = join(bad, 'Formula/rocket.rb')
+  writeFileSync(f, readFileSync(f, 'utf8').replaceAll('1.2.0', '1.3.0'))
+  const r = catalogCheck(bad)
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /rocket/)
 })

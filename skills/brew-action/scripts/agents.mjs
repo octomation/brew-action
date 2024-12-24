@@ -186,13 +186,11 @@ export function insert(text, blocks) {
       const level = sectionLevel(headings, have.from)
       const want = shift(block.lines, level)
       const now = lines.slice(have.from, have.to + 1)
-      if (have.version > block.version) {
-        notes.push(`hub:${block.channel} v${have.version} is newer than this skill's v${block.version}: left as it is; update the skill`)
-        continue
-      }
+      // the contracts started again at number 1: a block of any other
+      // version is replaced, whatever its number
       if (have.version === block.version && unshifted(now).join('\n') === unshifted(want).join('\n')) continue
       if (have.version === block.version) notes.push(`hub:${block.channel} v${block.version} was edited by hand: replaced\n${diff(now, want)}`)
-      else notes.push(`hub:${block.channel} v${have.version} replaced with v${block.version}`)
+      else notes.push(`replaced hub:${block.channel} v${have.version} with hub:${block.channel} v${block.version}`)
       lines.splice(have.from, now.length, ...want)
       continue
     }

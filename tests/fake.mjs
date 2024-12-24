@@ -48,6 +48,10 @@ export const REPO = {
 export const gate = (registry = { hello: REPOSITORY_ID, 'hello-app': REPOSITORY_ID }) => ({ name: 'PUB_BREW', value: JSON.stringify(registry) })
 export const ADMITTED = gate()
 
+// SHOWCASE is the hugs.json of the made-up tap of the contract: the fake tap
+// takes the records of contract 1.
+export const SHOWCASE = readFileSync(fixture('hugs/example/homebrew-tap/hugs.json'), 'utf8')
+
 export const read = (p) => readFileSync(fixture(p))
 export const text = (p) => readFileSync(fixture(p), 'utf8')
 
@@ -116,7 +120,8 @@ const bytes = (v) => (Buffer.isBuffer(v) ? v : Buffer.from(v))
 // Buffer>, message, changed: Set<path>, verified }: GitHub verifies what an
 // App writes, a publication of the action and another push alike.
 export class FakeGitHub {
-  constructor({ tapFiles = {} } = {}) {
+  constructor({ tapFiles = {}, showcase = SHOWCASE } = {}) {
+    if (showcase !== null) tapFiles = { 'hugs.json': showcase, ...tapFiles }
     this.repos = new Map([[SOURCE.toLowerCase(), { ...REPO }]]) // repo -> what GET /repos/{repo} answers
     this.releases = new Map() // `${repo}@${tag}` -> { draft, prerelease, assets: [{ id, name }], sha }
     this.assets = new Map() // id -> Buffer

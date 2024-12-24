@@ -1,7 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
   "profile": "derived",
-  "publisher": "octomation/brew-action@v0.2.0",
   "repository_id": 360137792,
   "repository": "kamilsk/golangci-lint",
   "tag": "v1.57.1",
@@ -11,6 +11,7 @@
   "links": {
     "release": "https://github.com/kamilsk/golangci-lint/releases/tag/v1.57.1"
   },
+  "written_by": "octomation/brew-action@v0.2.0",
   "project": {
     "name": "golangci-lint",
     "title": null,
@@ -27,8 +28,7 @@
     "upstream": "golangci/golangci-lint",
     "license": "GPL-3.0"
   },
-  "thumb": null,
-  "icon": null,
+  "neighbors": [],
   "package": "formula",
   "service": null,
   "platforms": [
@@ -43,23 +43,6 @@
   "apps": [],
   "version_command": "golangci-lint version",
   "macos": null,
-  "link": {
-    "url": "https://brew.octolab.org/golangci-lint/",
-    "install": [
-      {
-        "id": "brew",
-        "command": "brew install --formula octolab/tap/golangci-lint"
-      }
-    ],
-    "life": [
-      {
-        "role": "upgrade",
-        "command": "brew upgrade --formula octolab/tap/golangci-lint"
-      },
-      {
-        "role": "remove",
-        "command": "brew uninstall --formula octolab/tap/golangci-lint"
-      }
-    ]
-  }
+  "icon": null,
+  "thumb": null
 }

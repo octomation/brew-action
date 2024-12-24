@@ -1,8 +1,10 @@
-// describeOne and the check of a tap on the rules of describe since v0.2.0: a published record is kept whatever its version,
-// a record of a newer schema is skipped before the package file is read, a
-// revoked package gets no record, a derived record is written anew with the
-// neighbours of the link files, and the check of a tap passes a record of a
-// newer schema whatever its shape.
+// describeOne and the check of a tap on the rules of describe: a published
+// card of contract 1 is kept whatever its tag, one of the former contract
+// gives way to a derived card, a record of a newer contract is
+// skipped before the package file is read, a revoked package gets no record,
+// a derived record is written anew with the neighbours of the link files,
+// and the check of a tap passes a record of a newer contract whatever its
+// shape.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -21,7 +23,8 @@ const PUBLISHED = JSON.parse(readFileSync(join(here, 'fixtures', 'records', 'pub
 const ID = PUBLISHED.repository_id
 const src = replayClient(SNAPSHOTS)
 const publisher = 'octomation/brew-action@v0.2.0'
-const one = (previous, text = FORMULA, links = {}) => describeOne({ name: 'maintainer', kind: 'formula', text, previous }, { src, publisher, catalog: 'octolab/homebrew-tap', links })
+const CATALOG = 'octolab/homebrew-tap'
+const one = (previous, text = FORMULA, links = []) => describeOne({ name: 'maintainer', kind: 'formula', text, previous }, { src, publisher, catalog: CATALOG, links })
 
 async function refusal(promise) {
   try {
@@ -32,7 +35,7 @@ async function refusal(promise) {
   assert.fail('no refusal')
 }
 
-test('a published record is kept on any version; behind the package file it is a warning', async () => {
+test('a published card of contract 1 is kept on any tag; behind the package file it is a warning', async () => {
   const same = await one(PUBLISHED)
   assert.equal(same.action, 'kept')
   assert.deepEqual(same.warnings, [])
@@ -47,8 +50,8 @@ test('a published record is kept on any version; behind the package file it is a
   assert.equal((await one(bare, 'not a formula at all')).action, 'kept')
 })
 
-test('a record of a newer schema is skipped before the package file is read', async () => {
-  const newer = { schema: 3, anything: true }
+test('a record of a newer contract is skipped before the package file is read', async () => {
+  const newer = { schema: 3, type: 'brew', anything: true }
   const d = await one(newer, 'not a formula at all')
   assert.equal(d.action, 'skipped')
   assert.deepEqual(d.record, newer)
@@ -72,59 +75,58 @@ test('a derived record is written anew, with the neighbours of the link files', 
   assert.equal(fresh.action, 'written')
   assert.equal(fresh.record.profile, 'derived')
   assert.equal(fresh.record.tag, 'v0.6.2')
-  assert.equal('neighbors' in fresh.record, false)
-  // the card of schema 1: the facts of the package file and the link of the rule of addresses
-  assert.equal(fresh.record.schema, 1)
+  assert.deepEqual(fresh.record.neighbors, [])
+  // the card of contract 1: the facts of the package file, no address and no command
+  assert.deepEqual([fresh.record.schema, fresh.record.type, fresh.record.written_by], [1, 'brew', publisher])
   assert.deepEqual(fresh.record.binaries, ['maintainer'])
   assert.equal(fresh.record.version_command, 'maintainer version')
-  assert.deepEqual(fresh.record.link.install, [{ id: 'brew', command: 'brew install --formula octolab/tap/maintainer' }])
-  assert.deepEqual(fresh.record.link.life.map((l) => l.role), ['upgrade', 'remove', 'start', 'stop'])
-  // a published card of schema 2 is kept, with the fix
-  const old = await one({ ...PUBLISHED, schema: 2, publisher: 'octomation/brew-action@v0.2.2' })
-  assert.equal(old.action, 'kept')
-  assert.match(old.warnings[0], /rewrite the cards first/)
-  const links = {
+  assert.ok(!('link' in fresh.record) && !('publisher' in fresh.record))
+  // a published card of the former contract: a derived card takes its place, with the fix
+  const { type: _t, written_by: writtenBy, neighbors: _n, ...former } = PUBLISHED
+  const old = await one({ ...former, schema: 2, publisher: 'octomation/brew-action@v0.2.2' })
+  assert.equal(old.action, 'replaced-by-derived')
+  assert.deepEqual([old.record.profile, old.record.type, old.record.written_by], ['derived', 'brew', publisher])
+  assert.match(old.warnings[0], /a derived card takes its place; the project publishes again with brew-action v0\.2\.4 or later/)
+  // a derived card of the former contract is replaced
+  assert.equal((await one({ ...former, profile: 'derived', publisher: writtenBy })).action, 'replaced-by-derived')
+  const changelog = { type: 'changelog', showcase: 'octolab/changelog', name: 'maintainer', tag: 'v0.6.2', notes: null, slogan: 'Keeps checkouts' }
+  const skills = { type: 'skills', showcase: 'octolab/skills', name: 'maintainer', tag: 'v0.6.2', skills: ['maintainer', 'review'] }
+  const links = [
     // by repository_id
-    changelog: { [ID]: { url: 'https://changelog.octolab.org/maintainer/', slogan: 'Keeps checkouts' } },
-    // by repository, without ASCII case
-    skills: { 1: { repository: 'Octomation/Maintainer', url: 'https://skills.octolab.org/maintainer/', skills: ['maintainer', 'review'] } },
-    // another repository's link stays out
-    vanity: { 1: { repository: 'octopot/sushi', url: 'https://go.octolab.org/sushi' } },
-  }
+    { [ID]: { repository: 'octomation/maintainer', ...changelog } },
+    // by repository, without ASCII case; another repository's link stays out
+    { 1: { repository: 'Octomation/Maintainer', ...skills }, 2: { repository: 'octopot/sushi', type: 'vanity', showcase: 'octolab/vanity', name: 'sushi', tag: 'v0.3.1', module: 'go.octolab.org/sushi', main_packages: ['go.octolab.org/sushi'] } },
+    // the link into the tap itself goes
+    { [ID]: { repository: 'octomation/maintainer', type: 'brew', showcase: CATALOG, name: 'maintainer', tag: 'v0.6.2', package: 'formula', service: true } },
+  ]
   const d = await one({ ...PUBLISHED, profile: 'derived' }, FORMULA, links)
   assert.equal(d.action, 'replaced-by-derived')
-  assert.deepEqual(d.record.neighbors, {
-    skills: { url: 'https://skills.octolab.org/maintainer/', skills: ['maintainer', 'review'] },
-    changelog: { url: 'https://changelog.octolab.org/maintainer/', slogan: 'Keeps checkouts' },
-  })
-  // a bad fact is a warning, the link stays with its url
-  const bad = neighborsFor({ changelog: { [ID]: { url: 'https://c.example/', slogan: 'x'.repeat(49) } } }, { id: ID, full_name: 'octomation/maintainer' })
-  assert.deepEqual(bad.neighbors, { changelog: { url: 'https://c.example/' } })
-  assert.deepEqual(bad.warnings, ['links.changelog.slogan: not a valid slogan; left out'])
-  assert.deepEqual(neighborsFor({}, { id: ID, full_name: 'octomation/maintainer' }), { neighbors: null, warnings: [] })
+  assert.deepEqual(d.record.neighbors, [skills, changelog])
+  // two links of one type into one showcase refuse the package
+  assert.equal(await refusal(one(null, FORMULA, [links[0], { [ID]: { repository: 'octomation/maintainer', ...changelog, slogan: 'Other' } }])), 'links')
+  assert.deepEqual(neighborsFor([], { id: ID, full_name: 'octomation/maintainer' }, CATALOG), { neighbors: [], warnings: [] })
 })
 
-test('--links: <channel>=<file> of an object keyed by repository_id', () => {
+test('--links: files of an object keyed by repository_id, as link --hub of another showcase gives', () => {
   const dir = mkdtempSync(join(tmpdir(), 'brew-links-'))
-  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ 1: { url: 'https://x.example/' } }))
+  writeFileSync(join(dir, 'ok.json'), JSON.stringify({ 1: { repository: 'o/x', type: 'skills' } }))
   writeFileSync(join(dir, 'list.json'), '[]')
-  assert.deepEqual(linkFiles([`skills=${join(dir, 'ok.json')}`]), { skills: { 1: { url: 'https://x.example/' } } })
-  for (const [spec, message] of [
-    [`brew=${join(dir, 'ok.json')}`, /the channel one of install, skills, vanity, changelog/],
-    ['skills', /<channel>=<file>/],
-    [`skills=${join(dir, 'none.json')}`, /no such file/],
-    [`skills=${join(dir, 'list.json')}`, /not an object keyed by repository_id/],
-  ]) assert.throws(() => linkFiles([spec]), message)
+  assert.deepEqual(linkFiles([join(dir, 'ok.json')]), [{ 1: { repository: 'o/x', type: 'skills' } }])
+  for (const [file, message] of [
+    [join(dir, 'none.json'), /no such file/],
+    [join(dir, 'list.json'), /not an object keyed by repository_id/],
+  ]) assert.throws(() => linkFiles([file]), message)
 })
 
-test('the check of a tap passes a record of a newer schema whatever its shape', () => {
+test('the check of a tap passes a record of a newer contract whatever its shape', () => {
   const root = mkdtempSync(join(tmpdir(), 'brew-newer-'))
   mkdirSync(join(root, 'catalog', 'sushi'), { recursive: true })
-  writeFileSync(join(root, 'catalog', 'sushi', 'index.json'), '{"schema":3,"whatever":true}\n')
+  writeFileSync(join(root, 'catalog', 'sushi', 'index.json'), '{"schema":3,"type":"brew","whatever":true}\n')
   writeFileSync(join(root, 'catalog', 'sushi', 'extra.bin'), '')
   const r = spawnSync(process.execPath, [join(here, '..', 'scripts', 'catalog-check.mjs'), root], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /^OK 1 record\(s\)$/m)
+  assert.match(r.stderr, /^warning: catalog\/sushi\/index\.json: contract 3, newer than 1/m)
 })
 
 test('a package that downloads from another repository is refused, not taken for a rename', async () => {

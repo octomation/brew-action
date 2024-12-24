@@ -49,9 +49,9 @@ function writeSummary(command, out, env, catalog, dryRun) {
   let rows
   if (command === 'publish') {
     rows = [
-      '| Package | Release | Decision | Tag | Install |',
-      '|:--|:--|:--|:--|:--|',
-      `| ${cell(out.path)} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out['catalog-tag'])} | ${cell(out.install)} |`,
+      '| Package | Release | Decision | Tag |',
+      '|:--|:--|:--|:--|',
+      `| ${cell(out.path)} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out['catalog-tag'])} |`,
     ]
   } else {
     rows = ['| Package | Refusals | Warnings |', '|:--|:--|:--|', `| ${cell(out.name)} | ${out.refusals.length} | ${out.warnings.length} |`]
@@ -91,7 +91,7 @@ const COMMANDS = ['check', 'publish', 'link']
 const FOREIGN = {
   check: ['tag', 'dry-run', 'links', 'link-file'],
   publish: ['link-file'],
-  link: ['dry-run', 'links', 'service-open'],
+  link: ['dry-run', 'links', 'service-url', 'service-open'],
 }
 
 // printCheck prints the preliminary view, the refusals and the warnings.
@@ -106,8 +106,8 @@ export async function main(env = process.env, deps = {}) {
   const workspace = env.GITHUB_WORKSPACE || process.cwd()
   const at = (p) => (isAbsolute(p) ? p : resolve(workspace, p))
   const log = deps.log || console.log
-  // the Publisher is this package and its version, whatever ref pins it
-  // (CONTRACT.md 2): the schema takes octomation/brew-action only
+  // the writer of a record is this package and its version, whatever ref
+  // pins it (CONTRACT.md 2)
   const publisher = publisherOf(VERSION)
   try {
     const command = input('command', env) || 'publish'
@@ -132,7 +132,6 @@ export async function main(env = process.env, deps = {}) {
           kind: given[0],
           name: input('name', env) || basename(file, '.rb'),
           tag: input('tag', env),
-          serviceUrl: input('service-url', env),
           cwd: workspace,
         },
         common,

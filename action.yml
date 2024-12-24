@@ -3,8 +3,10 @@ description: >-
   Checks and publishes the Formula or Cask of a release for a Homebrew tap,
   with the package's record and its version file: Formula/<name>.rb or
   Casks/<name>.rb, catalog/<name>/index.json and history/<name>/<tag>.json,
-  checked against the action's schema. command: check runs before the tag on
-  the working copy; link gives the tap's link for the other hubs; publish runs
+  facts by contract 1 of Hugs (#BrewRecord, #BrewVersion), checked with the
+  contract's package in schema/hugs/. command: check runs before the tag on
+  the working copy; link gives the tap's #BrewRef for the other showcases;
+  publish runs
   in cd.hub.yml after the release, on the file GoReleaser left in
   dist/homebrew (or, run by hand, the tap's file of that version), with the
   other hubs' links as the record's neighbours, and writes one GitHub-signed
@@ -20,9 +22,9 @@ inputs:
     description: >-
       check (before the tag: the record the catalog would get, refusals and
       warnings), publish (after the release: the package and its record),
-      or link (the thin link the other hubs keep about the package). describe
+      or link (the #BrewRef the other showcases keep about the package). describe
       is no command of the action: it fills a tap once, locally, with the
-      command line (brew-action describe --hub <tap>).
+      command line (brew-action describe --hub <tap> --catalog <owner/name>).
     required: false
     default: publish
   token:
@@ -34,9 +36,10 @@ inputs:
     required: false
   catalog-repository:
     description: >-
-      The tap, owner/name, e.g. octolab/homebrew-tap. The card carries its
-      link to the tap's catalog site, so a tap without a site this action
-      knows (octolab/homebrew-tap) is refused by publish and check.
+      The tap, owner/name, e.g. acme/homebrew-tap: the showcase of the link,
+      the tap publish writes into and check reads. publish refuses a tap
+      whose hugs.json is missing, of another type than brew, or takes a
+      contract older than 1. The action names no tap or site of its own.
     required: true
   formula:
     description: >-
@@ -66,13 +69,12 @@ inputs:
     required: false
   links:
     description: >-
-      publish: the output links of the job links of cd.hub.yml,
-      { "<channel>": <link> }; the record keeps the neighbours the tap's
-      catalog shows (install, skills, vanity, changelog) as neighbors, each
-      cut to its declared fields. Empty, not JSON or not an object: no
-      neighbors, a warning. A link without a good url, a bad command of a
-      known id or a bad fact goes with a warning; another channel, an
-      unknown field or a command of an unknown id goes silently.
+      publish: the output links of the job links of cd.hub.yml, the list of
+      the links of the release, jq -s . .hub-links/*.json. The record keeps
+      them as neighbors, in the order of the types, each checked with
+      #Neighbor of the contract; the link into the tap itself goes. Empty:
+      no neighbors, a warning. Not a JSON list, a link of no form of the
+      contract, or two links of one type into one showcase: refused.
     required: false
   link-file:
     description: >-
@@ -81,9 +83,10 @@ inputs:
     required: false
   service-url:
     description: >-
-      The address of the local service the Formula runs with brew services,
+      publish and check: the address of the local service the Formula runs,
       http://<name>.localhost:<port>/, when the caveats of the Formula do not
-      name it; it overrides the address in the caveats.
+      name it; it overrides the address in the caveats. link takes none: its
+      service is a fact, true or false.
     required: false
   service-open:
     description: >-
@@ -122,7 +125,10 @@ outputs:
   version:
     description: publish, the release tag, vX.Y.Z.
   link:
-    description: link, the link as one line of JSON; empty when there is none.
+    description: >-
+      link, the #BrewRef as one line of JSON: type, showcase (the tap),
+      name, tag, package (formula or cask) and service (true or false);
+      empty when there is none.
 
 runs:
   using: node24

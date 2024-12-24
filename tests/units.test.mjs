@@ -1,10 +1,10 @@
 // The pieces of the commands on their own: the gate's registry, the facts
-// of a package file, the record's bytes and trailers, and the schema
-// through cue.
+// of a package file, the record's bytes and trailers, the link and the
+// neighbours, the configuration of the tap, and the contract through cue.
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -13,12 +13,13 @@ import { caveatsAddress, factsOf, inapplicable, kindAgainstFact, serviceOf } fro
 import { occupancy } from '../scripts/check.mjs'
 import { releaseSource } from '../scripts/describe.mjs'
 import { historyPath, notesOf, utc, versionOf } from '../scripts/history.mjs'
-import { installOf } from '../scripts/address.mjs'
 import { CUE_VERSION, CueError, ensureCue } from '../scripts/cue.mjs'
 import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { RefusedError } from '../scripts/package.mjs'
-import { asciiJSON, canonical, isCard, isNewer, isOldCard, parseTrailers, recordOf, recordPath, releaseTag, sameRecord, trailers } from '../scripts/record.mjs'
-import { requireCue, vet } from '../scripts/schema.mjs'
+import { neighborsOf, refOf } from '../scripts/link.mjs'
+import { asciiJSON, canonical, isCard, isFormer, isNewer, parseTrailers, recordOf, recordPath, releaseTag, sameRecord, trailers } from '../scripts/record.mjs'
+import { CONTRACT, PACKAGE, requireCue, SCHEMA, vet } from '../scripts/schema.mjs'
+import { acceptsOf, CONFIG } from '../scripts/showcase.mjs'
 import { scratch, text } from './fake.mjs'
 
 const RECORD = text('record/index.json')
@@ -105,20 +106,24 @@ test('check: how full the topics are before a refusal for them', () => {
   assert.equal(occupancy([...full.slice(0, 18), 'kind-cli'], false).short, 1, 'kind-cli is no axis since v0.2.0: kind--cli is')
 })
 
-test('the record: the card of schema 1 in the order of the schema, one byte form, compared by value', () => {
+test('the record: the card of contract 1 in the order of the contract, one byte form, compared by value', () => {
   const r = JSON.parse(RECORD)
-  const { schema, profile, publisher, project: { name, ...project }, package: pkg, service, platforms, binaries, apps, version_command, macos, link, ...rest } = r
+  const { schema, type, profile, written_by: writtenBy, project: { name, ...project }, neighbors, package: pkg, service, platforms, binaries, apps, version_command, macos, ...rest } = r
   const core = { ...rest, project }
-  const built = recordOf({ profile, publisher, name, core, pkg, service, facts: { platforms, binaries, apps, version_command, macos }, link })
+  const built = recordOf({ profile, writtenBy, name, core, pkg, service, facts: { platforms, binaries, apps, version_command, macos }, neighbors })
   assert.equal(canonical(built), RECORD)
-  assert.deepEqual(Object.keys(built), ['schema', 'profile', 'publisher', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'project', 'thumb', 'icon', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos', 'link'])
-  assert.equal(schema, 1)
-  // the card of v0.2.0 to v0.2.2, the card of v0.1.0, a newer schema
-  assert.ok(isCard(r) && !isOldCard(r) && !isNewer(r))
-  assert.ok(isOldCard({ ...r, schema: 2, publisher: 'octomation/brew-action@v0.2.1' }) && !isNewer({ ...r, schema: 2, publisher: 'octomation/brew-action@v0.2.1' }))
-  assert.ok(isNewer({ schema: 2, publisher: 'octomation/brew-action@v0.3.0' }), 'schema 2 by a later action is a newer schema')
-  assert.ok(isNewer({ schema: 3 }))
-  assert.ok(!isCard({ schema: 1, name: 'harness', publisher: 'maintainer' }), 'the record of v0.1.0 is no card')
+  assert.deepEqual(Object.keys(built), ['schema', 'type', 'profile', 'repository_id', 'repository', 'tag', 'sha', 'published_at', 'slogan', 'links', 'written_by', 'project', 'neighbors', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos', 'icon', 'thumb'])
+  assert.deepEqual([schema, type], [1, 'brew'])
+  // the cards of v0.2.0 to v0.2.3 and the record of v0.1.0 are of the former contract; a newer contract is not
+  assert.ok(isCard(r) && !isFormer(r) && !isNewer(r))
+  const { type: _t, written_by: _w, neighbors: _n, ...former } = r
+  for (const old of [
+    { ...former, publisher: 'octomation/brew-action@v0.2.3', link: { url: 'https://brew.example.org/hello/' } },
+    { ...former, schema: 2, publisher: 'octomation/brew-action@v0.2.1' },
+    { schema: 1, name: 'harness', repository: 'lifeosm/harness', publisher: 'octomation/brew-action@v0.1.0' },
+  ]) assert.ok(isFormer(old) && !isCard(old) && !isNewer(old), JSON.stringify(old).slice(0, 80))
+  assert.ok(isNewer({ ...r, schema: 2 }), 'contract 2 is newer')
+  assert.ok(!isCard({ ...r, type: 'skills' }), 'a record of another type is no card of the tap')
   assert.equal(canonical(JSON.parse(RECORD)), RECORD, 'the bytes survive a round trip')
   assert.match(asciiJSON({ about: 'naïve — “quoted” 🪢\u007f' }), /"na\\u00efve \\u2014 \\u201cquoted\\u201d \\ud83e\\udea2\u007f"/, 'ASCII as Python escapes it: DEL stays')
   assert.ok(sameRecord(JSON.parse(RECORD), Object.fromEntries(Object.entries(r).reverse())), 'key order does not count')
@@ -134,7 +139,7 @@ test('the trailers of a publication', () => {
   assert.deepEqual(parseTrailers(null), { repository: null, sha: null, publisher: null })
 })
 
-test('schema/brew.cue takes the record and refuses what breaks it', () => {
+test('the contract (#BrewRecord) takes the record and refuses what breaks it', () => {
   assert.deepEqual(vet(cue, RECORD), [])
   const r = JSON.parse(RECORD)
   const refused = (change, why) => {
@@ -143,24 +148,16 @@ test('schema/brew.cue takes the record and refuses what breaks it', () => {
     return problems.join('\n')
   }
   assert.deepEqual(vet(cue, canonical({ ...r, profile: 'derived', tag: 'v1.2.3-rc1', links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3-rc1' } })), [], 'a derived record on a pre-release')
-  const services = { ...r.link, life: [...r.link.life, { role: 'start', command: 'brew services start octolab/tap/hello' }, { role: 'stop', command: 'brew services stop octolab/tap/hello' }] }
-  assert.deepEqual(vet(cue, canonical({ ...r, service: { url: 'http://hello.localhost:8080/', open: 'hello service open' }, link: services })), [])
-  assert.deepEqual(vet(cue, canonical({ schema: 3, anything: true })), [], 'a newer schema passes')
-  assert.deepEqual(vet(cue, canonical({ schema: 2, publisher: 'octomation/brew-action@v0.3.0' })), [], 'so does schema 2 of a later action')
-  assert.match(refused((x) => ({ ...x, schema: 2, publisher: 'octomation/brew-action@v0.2.2' }), 'the card of v0.2.0 to v0.2.2 is no newer schema'), /publisher/)
-  assert.match(refused((x) => ({ schema: 1, name: 'hello', publisher: 'maintainer' }), 'the record of v0.1.0 is no card'), /field not allowed|incomplete|required/)
-  // the facts and the link, each command of its one form
-  const tap = 'octolab/tap/hello'
-  assert.deepEqual(vet(cue, canonical({ ...r, service: { url: null, open: null }, link: { ...r.link, life: [...r.link.life, { role: 'start', command: `brew services start ${tap}` }, { role: 'stop', command: `brew services stop ${tap}` }] } })), [], 'a service starts and stops')
-  refused((x) => ({ ...x, service: { url: null, open: null } }), 'a service without start and stop')
-  refused((x) => ({ ...x, link: { ...x.link, life: [...x.link.life, { role: 'start', command: `brew services start ${tap}` }] } }), 'start without a service')
-  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: `brew install ${tap}` }] } }), 'the kind is explicit')
-  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: `brew install --formula ${tap}; rm -rf ~` }] } }), 'one command and nothing else')
-  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: 'brew install --formula octolab/tap/other' }] } }), 'the card\'s own name')
-  refused((x) => ({ ...x, link: { ...x.link, install: [{ id: 'brew', command: `brew install --cask ${tap}` }] } }), 'the card\'s own kind')
-  refused((x) => ({ ...x, link: { ...x.link, url: 'https://brew.octolab.org/other/' } }), 'the card\'s own page')
-  refused((x) => ({ ...x, link: { ...x.link, life: x.link.life.slice(1) } }), 'upgrade and remove, in this order')
-  refused((x) => { delete x.link; return x }, 'a card carries its link')
+  assert.deepEqual(vet(cue, canonical({ ...r, service: { url: 'http://hello.localhost:8080/', open: 'hello service open' } })), [])
+  assert.deepEqual(vet(cue, canonical({ ...r, service: { url: null, open: null } })), [], 'a service without an address')
+  // what the contract before number 1 wrote is refused
+  assert.match(refused((x) => ({ ...x, link: { url: 'https://brew.example.org/hello/' } }), 'no link: Hugs makes the page and the commands'), /link: field not allowed/)
+  assert.match(refused((x) => ({ ...x, publisher: x.written_by }), 'written_by, not publisher'), /publisher: field not allowed/)
+  refused((x) => { delete x.written_by; return x }, 'the writer is named')
+  refused((x) => { delete x.type; return x }, 'the type is named')
+  refused((x) => ({ ...x, type: 'skills' }), 'a card of the tap is of type brew')
+  refused((x) => ({ ...x, schema: 2 }), 'contract 1')
+  refused((x) => ({ ...x, written_by: 'someone' }), 'the writer is owner/repo@vX.Y.Z')
   refused((x) => ({ ...x, platforms: ['linux/amd64', 'darwin/arm64'] }), 'the platforms sorted')
   refused((x) => ({ ...x, platforms: [] }), 'at least one platform')
   refused((x) => ({ ...x, binaries: ['bin/hello'] }), 'a binary is a name')
@@ -170,77 +167,116 @@ test('schema/brew.cue takes the record and refuses what breaks it', () => {
   refused((x) => ({ ...x, macos: 'Tahoe' }), 'macos is the symbol of Homebrew')
   assert.match(refused((x) => ({ ...x, package: 'cask', apps: [], version_command: null, service: { url: 'http://hello.localhost:8080/', open: null } }), 'a Cask has no service'), /service/)
   assert.match(refused((x) => ({ ...x, extra: 1 }), 'a closed struct'), /extra: field not allowed/)
-  assert.match(refused((x) => ({ ...x, tag: 'v1.2.4' }), 'the release link follows the tag'), /links\.release: conflicting values/)
   refused((x) => ({ ...x, project: { ...x.project, name: 'Hello' } }), 'a kebab-case name')
   refused((x) => ({ ...x, project: { ...x.project, about: 'two  spaces' } }), 'one line with single spaces')
-  refused((x) => ({ ...x, project: { ...x.project, emoji: 'ab' } }), 'an emoji is no letters')
   refused((x) => ({ ...x, service: { url: 'http://localhost:8080/', open: null } }), 'a service at <name>.localhost')
   refused((x) => ({ ...x, thumb: 'og.png' }), 'the picture is thumb.png')
-  refused((x) => ({ ...x, publisher: 'acme/brew-action@v0.2.0' }), 'the publisher is octomation/brew-action')
-  refused((x) => ({ ...x, published_at: null, slogan: null, links: { release: null } }), 'a published record has a release')
   refused((x) => ({ ...x, tag: 'v1.2.3-rc1', links: { release: 'https://github.com/octomation/hello/releases/tag/v1.2.3-rc1' } }), 'a published record is stable')
 })
 
-test('schema/brew.cue: the neighbours, the open values of the axes', () => {
+test('the contract: the neighbours of the card, the open values of the axes', () => {
   const r = JSON.parse(RECORD)
   const ok = (x, why) => assert.deepEqual(vet(cue, canonical(x)), [], why)
   const bad = (x, why) => assert.ok(vet(cue, canonical(x)).length, why)
-  const neighbors = {
-    install: { url: 'https://install.octolab.org/hello/', install: [{ id: 'curl', command: 'curl -fsSL https://install.octolab.org/hello | sh' }], since: 'v1.2.0' },
-    skills: { url: 'https://skills.octolab.org/hello/', skills: ['hello'] },
-    vanity: { url: 'https://go.octolab.org/hello', install: [{ id: 'go', command: 'go install go.octolab.org/hello@latest' }] },
-    changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' },
-  }
+  const neighbors = [
+    { type: 'install', showcase: 'example/install', name: 'hello', tag: 'v1.2.3', since: 'v1.2.0', platforms: ['darwin/arm64'] },
+    { type: 'vanity', showcase: 'example/vanity', name: 'hello', tag: 'v1.2.3', module: 'go.example.org/hello', main_packages: ['go.example.org/hello'] },
+    { type: 'skills', showcase: 'example/skills', name: 'hello', tag: 'v1.2.3', skills: ['hello'] },
+    { type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: 'v1.2.3', notes: null, slogan: 'Says hello' },
+  ]
   const with_ = (n) => ({ ...r, neighbors: n })
-  ok(with_(neighbors), 'every declared neighbour')
-  ok(with_({ skills: { url: 'https://skills.octolab.org/hello/' } }), 'a url alone')
-  bad(with_({ brew: { url: 'https://brew.octolab.org/hello/' } }), 'the tap is no neighbour of itself')
-  bad(with_({ skills: { skills: ['hello'] } }), 'no url')
-  bad(with_({ skills: { url: 'http://skills.octolab.org/hello/' } }), 'not https')
-  bad(with_({ skills: { url: 'https://s.example/', skills: [] } }), 'an empty list')
-  bad(with_({ changelog: { url: 'https://c.example/', slogan: 'x'.repeat(49) } }), 'a slogan of 49 runes')
-  bad(with_({ install: { url: 'https://i.example/', install: [{ id: 'Curl', command: 'x' }] } }), 'a command id is kebab-case')
+  ok(with_(neighbors), 'a link of every other type')
+  ok(with_([{ type: 'brew', showcase: 'acme/homebrew-tap', name: 'hello', tag: 'v1.2.3', package: 'formula', service: false }]), 'another tap is a neighbour')
+  bad(with_([neighbors[2], { ...neighbors[2], skills: ['other'] }]), 'one link of a type into a showcase')
+  bad(with_({ skills: { url: 'https://skills.example.org/hello/' } }), 'the neighbours of the former contract')
+  bad(with_([{ ...neighbors[2], url: 'https://skills.example.org/hello/' }]), 'no address in a link')
+  bad(with_([{ ...neighbors[3], slogan: 'x'.repeat(49) }]), 'a slogan of 49 runes')
   // values outside the dictionaries are valid; archived is the flag
   ok({ ...r, project: { ...r.project, kind: 'game', theme: 'fun-stuff', family: 'mine' } }, 'open values')
   bad({ ...r, project: { ...r.project, status: 'archived' } }, 'archived is the flag')
   bad({ ...r, project: { ...r.project, kind: 'Cli' } }, 'kebab-case')
 })
 
-test('the file of a version: history/<name>/<tag>.json, schema #Version', () => {
+test('the link of the tap: #BrewRef, its service a fact, no address and no command', () => {
+  const ref = refOf({ catalog: 'example/homebrew-tap', name: 'hello', tag: 'v1.2.3', kind: 'formula', service: true })
+  assert.deepEqual(ref, { type: 'brew', showcase: 'example/homebrew-tap', name: 'hello', tag: 'v1.2.3', package: 'formula', service: true })
+  assert.deepEqual(vet(cue, canonical(ref), '#BrewRef'), [])
+  assert.deepEqual(refOf({ catalog: 'acme/homebrew-tap', name: 'app', tag: 'v1.0.0', kind: 'cask', service: true }).service, false, 'a Cask runs no service')
+  const refused = (x, why) => assert.ok(vet(cue, canonical(x), '#BrewRef').length, why)
+  refused({ ...ref, service: null }, 'service is a boolean')
+  refused({ ...ref, url: 'https://brew.example.org/hello/' }, 'no address')
+  refused({ ...ref, package: 'bottle' }, 'formula or cask')
+  refused({ ...ref, showcase: 'homebrew-tap' }, 'owner/repo')
+})
+
+test('the neighbours from the input links: the tap itself goes, a pair repeats never, the order of the types', () => {
+  const ref = (type, showcase, more = {}) => ({ type, showcase, name: 'hello', tag: 'v1.2.3', ...more })
+  const skills = ref('skills', 'example/skills', { skills: ['hello'] })
+  const install = ref('install', 'example/install', { since: null, platforms: ['darwin/arm64'] })
+  const own = ref('brew', 'example/homebrew-tap', { package: 'formula', service: false })
+  const other = ref('brew', 'acme/homebrew-tap', { package: 'formula', service: false })
+  const of = (links) => neighborsOf(JSON.stringify(links), { catalog: 'Example/Homebrew-Tap' })
+  assert.deepEqual(of([skills, own, other, install]), { neighbors: [install, other, skills], warnings: [], errors: [] })
+  assert.deepEqual(of([]), { neighbors: [], warnings: [], errors: [] })
+  assert.deepEqual(neighborsOf('', { catalog: 'example/homebrew-tap' }), { neighbors: [], warnings: ['links: none given; the record has no neighbours'], errors: [] })
+  assert.deepEqual(neighborsOf('  \n', { catalog: 'example/homebrew-tap' }).neighbors, [])
+  assert.deepEqual(of([skills, { ...skills, skills: ['x'] }]).errors, ['links[1]: a second link of skills into example/skills (the first is links[0]); a record keeps one link of a type into a showcase'])
+  assert.deepEqual(of([own, { ...own, package: 'cask' }]).errors, [], 'the tap itself goes before pairs are counted')
+  assert.deepEqual(of(['x', null]).errors, ['links[0]: not an object, a link of the contract', 'links[1]: not an object, a link of the contract'])
+  assert.match(neighborsOf('{"skills": {}}', { catalog: 'example/homebrew-tap' }).errors[0], /not a JSON list/)
+  assert.match(neighborsOf('[', { catalog: 'example/homebrew-tap' }).errors[0], /not JSON/)
+  // the form is the contract's (#Neighbors), checked by publish and describe with cue
+  assert.deepEqual(vet(cue, canonical(of([skills, install]).neighbors), '#Neighbors'), [])
+  assert.ok(vet(cue, canonical([{ ...skills, url: 'https://skills.example.org/' }]), '#Neighbors').length, 'an unknown field is no form of the contract')
+})
+
+test('the configuration of the tap: hugs.json of type brew and contract 1 or later', () => {
+  const of = (value) => acceptsOf(value === null ? null : JSON.stringify(value), { catalog: 'example/homebrew-tap' })
+  assert.equal(of({ schema: 1, type: 'brew', site: 'https://brew.example.org' }), null)
+  assert.equal(of({ schema: 2, type: 'brew', site: 'https://brew.example.org' }), null, 'a later contract takes this one too')
+  assert.match(of(null), /^example\/homebrew-tap has no hugs\.json: it is not a showcase of Hugs/)
+  assert.match(of({ schema: 1, type: 'skills', site: 'https://skills.example.org', marketplace: 'x' }), /is a showcase of type "skills", not brew/)
+  assert.match(of({ schema: 1, site: 'https://brew.example.org' }), /is a showcase of type null, not brew/)
+  assert.match(of({ schema: 0, type: 'brew' }), /accepts contract 0, and this action writes contract 1/)
+  assert.match(of({ schema: '1', type: 'brew' }), /names no contract number/)
+  assert.match(of([]), /is not a JSON object/)
+  assert.match(acceptsOf('{', { catalog: 'example/homebrew-tap' }), /is not JSON/)
+  assert.equal(CONFIG, 'hugs.json')
+  // the made-up taps of the contract pass the action's own check
+  for (const tap of ['example', 'acme']) assert.equal(acceptsOf(text(`hugs/${tap}/homebrew-tap/hugs.json`), { catalog: `${tap}/homebrew-tap` }), null, tap)
+})
+
+test('the file of a version: history/<name>/<tag>.json, #BrewVersion', () => {
   assert.equal(historyPath('hello', 'v1.2.3'), 'history/hello/v1.2.3.json')
   assert.equal(utc('2026-05-06T07:08:09.123Z'), '2026-05-06T07:08:09Z')
   assert.equal(utc('2026-05-06T10:08:09+03:00'), '2026-05-06T07:08:09Z')
-  const neighbors = { changelog: { url: 'https://changelog.octolab.org/hello/', slogan: 'Says hello.' } }
-  assert.deepEqual(notesOf(neighbors), neighbors.changelog)
-  assert.equal(notesOf({ skills: { url: 'https://s.example/' } }), null)
+  const changelog = { type: 'changelog', showcase: 'example/changelog', name: 'hello', tag: 'v1.2.3', notes: 'https://hello.example.com/changelog/v1.2.3/', slogan: 'Says hello' }
+  assert.deepEqual(notesOf([changelog]), { url: changelog.notes, slogan: 'Says hello' })
+  assert.equal(notesOf([{ ...changelog, notes: null }]), null, 'no notes, no url')
+  assert.equal(notesOf([{ type: 'skills', showcase: 'example/skills', name: 'hello', tag: 'v1.2.3', skills: ['hello'] }]), null)
   assert.equal(notesOf(null), null)
   const published = versionOf({
     repositoryId: 4242, tag: 'v1.2.3', sha: 'c'.repeat(40), publishedAt: '2026-01-02T03:04:05Z', slogan: 'Says hello', release: 'https://github.com/octomation/hello/releases/tag/v1.2.3',
-    listedAt: '2026-02-03T04:05:06Z', notes: notesOf(neighbors), profile: 'published', publisher: 'octomation/brew-action@v0.2.0', pkg: 'formula',
-    install: installOf('formula', 'hello', 'octolab/homebrew-tap'),
+    listedAt: '2026-02-03T04:05:06Z', notes: notesOf([changelog]), profile: 'published', writtenBy: 'octomation/brew-action@v0.2.4', pkg: 'formula',
   })
-  assert.deepEqual(Object.keys(published), ['schema', 'repository_id', 'tag', 'sha', 'published_at', 'listed_at', 'slogan', 'links', 'notes', 'profile', 'publisher', 'package', 'install'])
-  assert.deepEqual(vet(cue, canonical(published), '#Version'), [])
-  // derived: what is not known is left out; a version the tap no longer
-  // holds installs with nothing
-  const derived = versionOf({ repositoryId: 4242, tag: 'v0.1.0-rc.1', listedAt: null, profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', pkg: 'cask' })
-  assert.deepEqual(derived, { schema: 1, repository_id: 4242, tag: 'v0.1.0-rc.1', profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', package: 'cask', install: null })
-  assert.deepEqual(vet(cue, canonical(derived), '#Version'), [])
-  const noRelease = versionOf({ repositoryId: 4242, tag: 'v0.1.0', sha: 'c'.repeat(40), publishedAt: null, slogan: null, release: null, profile: 'derived', publisher: 'octomation/brew-action@v0.2.0', pkg: 'formula' })
-  assert.deepEqual(vet(cue, canonical(noRelease), '#Version'), [])
-  const refused = (x, why) => assert.ok(vet(cue, canonical(x), '#Version').length, why)
+  assert.deepEqual(Object.keys(published), ['schema', 'type', 'profile', 'repository_id', 'tag', 'sha', 'published_at', 'listed_at', 'slogan', 'links', 'notes', 'written_by', 'package'])
+  assert.deepEqual(vet(cue, canonical(published), '#BrewVersion'), [])
+  // derived: what is not known is null
+  const derived = versionOf({ repositoryId: 4242, tag: 'v0.1.0-rc.1', listedAt: null, profile: 'derived', writtenBy: 'octomation/brew-action@v0.2.4', pkg: 'cask' })
+  assert.deepEqual(derived, { schema: 1, type: 'brew', profile: 'derived', repository_id: 4242, tag: 'v0.1.0-rc.1', sha: null, published_at: null, listed_at: null, slogan: null, links: { release: null }, notes: null, written_by: 'octomation/brew-action@v0.2.4', package: 'cask' })
+  assert.deepEqual(vet(cue, canonical(derived), '#BrewVersion'), [])
+  const noRelease = versionOf({ repositoryId: 4242, tag: 'v0.1.0', sha: 'c'.repeat(40), profile: 'derived', writtenBy: 'octomation/brew-action@v0.2.4', pkg: 'formula' })
+  assert.deepEqual(vet(cue, canonical(noRelease), '#BrewVersion'), [])
+  const refused = (x, why) => assert.ok(vet(cue, canonical(x), '#BrewVersion').length, why)
   refused({ ...published, tag: 'v1.2.3-rc.1' }, 'a published file is of a stable tag')
-  const { sha, ...noSha } = published
-  refused(noSha, 'a published file names its commit')
+  refused({ ...published, sha: null }, 'a published file names its commit')
   refused({ ...noRelease, slogan: 'Says hello' }, 'no release, no slogan')
   refused({ ...published, extra: 1 }, 'a closed struct')
+  refused({ ...published, install: [{ id: 'brew', command: 'brew install --formula octolab/tap/hello' }] }, 'no command in the file of a version')
   refused({ ...published, notes: { slogan: 'x' } }, 'notes need a url')
   refused({ ...published, listed_at: '2026-02-03' }, 'a time')
-  const { install, ...noInstall } = published
-  refused(noInstall, 'install is there, null when the tap cannot install the version')
-  refused({ ...published, install: [{ id: 'brew', command: 'brew install --cask octolab/tap/hello' }] }, 'the kind of the file')
-  refused({ ...published, install: [{ id: 'brew', command: 'brew install --formula octolab/tap/hello && x' }] }, 'one command')
-  refused({ ...published, install: [] }, 'one command or null')
+  const { type, ...noType } = published
+  refused(noType, 'the type is named')
 })
 
 test('cue: an override, or a download checked by its sha256, and a failure is a refusal', async () => {
@@ -251,19 +287,26 @@ test('cue: an override, or a download checked by its sha256, and a failure is a 
   await assert.rejects(requireCue({ env, fetcher: async () => ({ ok: false, status: 404 }) }), (err) => err instanceof RefusedError && /^downloading cue_v0\.18\.0_.*: 404$/.test(err.message))
 })
 
-test('vet: what cue reports, line by line, the schema named schema/brew.cue; a cue that cannot run is a CueError', () => {
+test('vet: what cue reports, line by line, the package named schema/hugs/; a cue that cannot run is a CueError', () => {
   // a fake cue that fails the record the way cue vet does, naming the
-  // schema by a path relative to its working directory
+  // package by a path relative to its working directory
   const fake = join(scratch('fake-cue-'), 'cue')
-  writeFileSync(fake, '#!/bin/sh\nprintf \'project.about: invalid value:\\n    ../../../a/b/schema/brew.cue:10:3\\n\\n\' >&2\nexit 1\n')
+  writeFileSync(fake, '#!/bin/sh\nprintf \'project.about: invalid value:\\n    ../../../a/b/schema/hugs/brew.cue:10:3\\n\\n\' >&2\nexit 1\n')
   chmodSync(fake, 0o755)
-  assert.deepEqual(vet(fake, RECORD), ['project.about: invalid value:', '    schema/brew.cue:10:3'])
+  assert.deepEqual(vet(fake, RECORD), ['project.about: invalid value:', '    schema/hugs/brew.cue:10:3'])
   assert.throws(() => vet(join(scratch('no-cue-'), 'cue'), RECORD), CueError)
 })
 
-test('the npm package ships the schema, the check command and its scripts, and nothing else', () => {
+test('schema/hugs/ is the package of the contract: its files, package hugs, no file of the action', () => {
+  assert.deepEqual(PACKAGE.map((f) => f.slice(SCHEMA.length + 1)), ['brew.cue', 'changelog.cue', 'core.cue', 'install.cue', 'schema.cue', 'skills.cue', 'vanity.cue'])
+  for (const f of PACKAGE) assert.match(readFileSync(f, 'utf8'), /^package hugs$/m, f)
+  assert.equal(CONTRACT, 1)
+})
+
+test('the npm package ships the contract, the check command and its scripts, and nothing else', () => {
   const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
   const files = pack.files.map((f) => f.path).sort()
-  for (const f of ['schema/brew.cue', 'bin/brew-action.mjs', 'scripts/cli.mjs', 'scripts/cue.mjs', 'package.json']) assert.ok(files.includes(f), f)
+  for (const f of ['schema/hugs/brew.cue', 'schema/hugs/core.cue', 'bin/brew-action.mjs', 'scripts/cli.mjs', 'scripts/cue.mjs', 'scripts/showcase.mjs', 'package.json']) assert.ok(files.includes(f), f)
   assert.deepEqual(files.filter((f) => !/^(bin|scripts|schema)\//.test(f)).sort(), ['LICENSE', 'README.md', 'package.json'])
+  assert.ok(!files.includes('scripts/address.mjs') && !files.includes('schema/brew.cue'), 'no table of addresses, no schema of its own')
 })

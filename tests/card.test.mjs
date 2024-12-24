@@ -1,48 +1,17 @@
-// The card of schema 1: the facts read from a package file, the one rule of
-// addresses that gives every command, and rewrite, which moves a working
-// copy of a tap to the card in place and never leaves it.
+// The facts of a card read from a package file: the platforms, the
+// binaries and apps, the version command and the macOS.
 
 import assert from 'node:assert/strict'
-import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { installOf, lifeOf, linkOf, pageOf, siteOf, tapName, tapOfSite, versionInstallOf } from '../scripts/address.mjs'
 import { appsOf, binariesOf, cardFacts, macosOf, platformsOf, versionCommandOf } from '../scripts/channel.mjs'
-import { canonical } from '../scripts/record.mjs'
-import { rewriteTap } from '../scripts/rewrite.mjs'
-import { scratch } from './fake.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TAP = join(ROOT, 'tests/fixtures/homebrew-tap')
 const text = (p) => readFileSync(join(TAP, p), 'utf8')
-const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
-
-// ------------------------------------------------------------------ address
-
-test('the rule of addresses: the page, the install and the life of a package, each command explicit', () => {
-  assert.equal(siteOf('Octolab/Homebrew-Tap'), 'https://brew.octolab.org/')
-  assert.equal(siteOf('someone/homebrew-tap'), null)
-  assert.equal(tapOfSite('https://brew.octolab.org/'), 'octolab/homebrew-tap')
-  assert.equal(tapName('Octolab/Homebrew-Tap'), 'octolab/tap', 'as brew names the tap, in lower case')
-  assert.equal(pageOf('octolab/homebrew-tap', 'hello'), 'https://brew.octolab.org/hello/')
-  assert.deepEqual(installOf('formula', 'hello', 'octolab/homebrew-tap'), [{ id: 'brew', command: 'brew install --formula octolab/tap/hello' }])
-  assert.deepEqual(installOf('cask', 'sushi', 'octolab/homebrew-tap'), [{ id: 'brew', command: 'brew install --cask octolab/tap/sushi' }])
-  assert.deepEqual(lifeOf('cask', 'sushi', 'octolab/homebrew-tap', true).map((l) => l.role), ['upgrade', 'remove'], 'a Cask has no service')
-  assert.deepEqual(lifeOf('formula', 'pulse', 'octolab/homebrew-tap', true), [
-    { role: 'upgrade', command: 'brew upgrade --formula octolab/tap/pulse' },
-    { role: 'remove', command: 'brew uninstall --formula octolab/tap/pulse' },
-    { role: 'start', command: 'brew services start octolab/tap/pulse' },
-    { role: 'stop', command: 'brew services stop octolab/tap/pulse' },
-  ])
-  assert.equal(linkOf({ catalog: 'someone/homebrew-tap', name: 'hello', kind: 'formula' }), null, 'no site, no link')
-  assert.deepEqual(versionInstallOf({ catalog: 'octolab/homebrew-tap', name: 'hello', kind: 'formula', current: false }), null)
-  // no command of a bad name, a bad kind or a bad tap
-  for (const name of ['Hello', 'a b', 'a;b', '../x', '-x', '']) assert.throws(() => installOf('formula', name, 'octolab/homebrew-tap'), /kebab-case|name/, name)
-  assert.throws(() => installOf('bottle', 'hello', 'octolab/homebrew-tap'), /formula or cask/)
-  for (const tap of ['octolab', 'octolab/homebrew-tap/x', 'a b/c', '']) assert.throws(() => installOf('formula', 'hello', tap), /owner\/name/, tap)
-})
 
 // ------------------------------------------------------------------ facts
 
@@ -102,6 +71,10 @@ test('the facts of a Formula: the platforms of its urls, its binaries, the comma
   const withTest = (body) => `class A < Formula\n  def install\n    bin.install "a"\n  end\n  test do\n${body}\n  end\nend\n`
   assert.equal(versionCommandOf(withTest('    system "#{bin}/a", "version"'), 'formula'), 'a version')
   assert.equal(versionCommandOf(withTest('    system "#{bin}/a --version"'), 'formula'), 'a --version')
+  // Homebrew's own path form names the same binary
+  assert.equal(versionCommandOf(withTest('    system bin/"a", "version"'), 'formula'), 'a version')
+  assert.equal(versionCommandOf(withTest('    system bin/"other", "version"'), 'formula'), null, 'not a binary of the package')
+  assert.equal(versionCommandOf(withTest('    system bin/"a", "help"'), 'formula'), null, 'no version flag')
   assert.equal(versionCommandOf(withTest('    system "#{bin}/other", "version"'), 'formula'), null, 'not a binary of the package')
   assert.equal(versionCommandOf(withTest('    system "#{bin}/a", "$(rm -rf ~)"'), 'formula'), null, 'no shell')
   assert.equal(versionCommandOf(withTest('    system "#{bin}/a", ENV["X"]'), 'formula'), null, 'nothing but strings')
@@ -180,90 +153,4 @@ end
   // the fixtures of the tap
   assert.deepEqual(cardFacts(text('Casks/sushi.rb'), 'cask').apps, ['Sushi.app'])
   assert.equal(cardFacts(text('Formula/maintainer.rb'), 'formula').version_command, 'maintainer version')
-})
-
-// ------------------------------------------------------------------ rewrite
-
-// a tap as v0.2.2 left it: the cards of schema 2 of the fixture tap and a
-// history
-function oldTap() {
-  const dir = scratch('rewrite-')
-  for (const [from, to] of [['Formula/maintainer.rb', 'Formula/maintainer.rb'], ['Casks/sushi.rb', 'Casks/sushi.rb']]) {
-    mkdirSync(join(dir, to, '..'), { recursive: true })
-    writeFileSync(join(dir, to), text(from))
-  }
-  for (const name of ['maintainer', 'sushi']) {
-    mkdirSync(join(dir, 'catalog', name), { recursive: true })
-    writeFileSync(join(dir, 'catalog', name, 'index.json'), text(`catalog/${name}/index.json`))
-  }
-  const card = json(join(dir, 'catalog/maintainer/index.json'))
-  mkdirSync(join(dir, 'history/maintainer'), { recursive: true })
-  for (const tag of [card.tag, 'v0.6.1']) {
-    writeFileSync(join(dir, `history/maintainer/${tag}.json`), canonical({ schema: 1, repository_id: card.repository_id, tag, profile: 'derived', publisher: card.publisher, package: 'formula' }))
-  }
-  return { dir, tag: card.tag }
-}
-
-test('rewrite: the cards become schema 1 with their facts and link, the history gets install, a second run writes nothing', () => {
-  const { dir, tag } = oldTap()
-  const formula = readFileSync(join(dir, 'Formula/maintainer.rb'))
-  const { rewritten, problems } = rewriteTap({ dir })
-  assert.deepEqual(problems, [])
-  assert.deepEqual(rewritten, ['catalog/maintainer/index.json', 'catalog/sushi/index.json', 'history/maintainer/v0.6.1.json', `history/maintainer/${tag}.json`])
-  const card = json(join(dir, 'catalog/maintainer/index.json'))
-  assert.equal(card.schema, 1)
-  assert.equal(card.publisher, 'octomation/brew-action@v0.2.0', 'the publisher stays')
-  assert.deepEqual(card.link.install, [{ id: 'brew', command: 'brew install --formula octolab/tap/maintainer' }])
-  assert.deepEqual(json(join(dir, `history/maintainer/${tag}.json`)).install, card.link.install, 'the version the tap installs')
-  assert.equal(json(join(dir, 'history/maintainer/v0.6.1.json')).install, null, 'Homebrew installs only the version of the file')
-  assert.deepEqual(readFileSync(join(dir, 'Formula/maintainer.rb')), formula, 'the package files byte for byte')
-  assert.deepEqual(rewriteTap({ dir }), { rewritten: [], problems: [] })
-})
-
-test('rewrite never leaves the tap: no symbolic link followed, no bad name, no card of another name', () => {
-  const { dir } = oldTap()
-  const outside = scratch('outside-')
-  writeFileSync(join(outside, 'index.json'), text('catalog/maintainer/index.json'))
-  const before = readFileSync(join(outside, 'index.json'))
-  // a card directory that is a link out of the tap
-  symlinkSync(outside, join(dir, 'catalog/linked'))
-  // a card file that is a link
-  mkdirSync(join(dir, 'catalog/pulse'))
-  symlinkSync(join(outside, 'index.json'), join(dir, 'catalog/pulse/index.json'))
-  // a directory that is no package name
-  mkdirSync(join(dir, 'catalog/Bad_Name'))
-  writeFileSync(join(dir, 'catalog/Bad_Name/index.json'), '{}')
-  // a card in the directory of another name
-  mkdirSync(join(dir, 'catalog/other'))
-  writeFileSync(join(dir, 'catalog/other/index.json'), text('catalog/maintainer/index.json'))
-  // a history file that is a link
-  symlinkSync(join(outside, 'index.json'), join(dir, 'history/maintainer/v0.5.0.json'))
-  const { problems } = rewriteTap({ dir })
-  assert.ok(problems.includes('catalog/linked: not a directory; left as it is'), problems.join('\n'))
-  assert.ok(problems.includes('catalog/pulse/index.json: not a regular file; left as it is'), problems.join('\n'))
-  assert.ok(problems.includes('catalog/Bad_Name/: not a package name; left as it is'), problems.join('\n'))
-  assert.ok(problems.includes('catalog/other/index.json: the card of "maintainer" in the directory of other; left as it is'), problems.join('\n'))
-  assert.ok(problems.includes('history/maintainer/v0.5.0.json: not a regular file; left as it is'), problems.join('\n'))
-  assert.deepEqual(readFileSync(join(outside, 'index.json')), before, 'nothing written outside the tap')
-  assert.ok(lstatSync(join(dir, 'catalog/pulse/index.json')).isSymbolicLink())
-  // the root itself is a working copy, not a link to one
-  const link = join(scratch('root-'), 'tap')
-  symlinkSync(dir, link)
-  assert.throws(() => rewriteTap({ dir: link }), /a symbolic link, which rewrite does not follow/)
-  assert.throws(() => rewriteTap({ dir, catalog: 'someone/homebrew-tap' }), /no catalog site/)
-})
-
-test('rewrite leaves a card behind its package, a record of v0.1.0 and a newer schema, and names each', () => {
-  const { dir } = oldTap()
-  writeFileSync(join(dir, 'Formula/maintainer.rb'), text('Formula/maintainer.rb').replaceAll('0.6.2', '0.6.3'))
-  mkdirSync(join(dir, 'catalog/harness'))
-  writeFileSync(join(dir, 'catalog/harness/index.json'), canonical({ schema: 1, name: 'harness', repository: 'lifeosm/harness', publisher: 'octomation/brew-action@v0.1.0' }))
-  mkdirSync(join(dir, 'catalog/goimports'))
-  writeFileSync(join(dir, 'catalog/goimports/index.json'), canonical({ schema: 3, anything: true }))
-  const { rewritten, problems } = rewriteTap({ dir })
-  assert.deepEqual(rewritten, ['catalog/sushi/index.json'])
-  assert.ok(problems.some((p) => p.startsWith('catalog/maintainer/index.json: the card is of v0.6.2, Formula/maintainer.rb is at 0.6.3')), problems.join('\n'))
-  assert.ok(problems.some((p) => p.startsWith('catalog/harness/index.json: not a card of schema 1 or 2')), problems.join('\n'))
-  assert.ok(problems.includes('catalog/goimports/index.json: schema 3, newer than this version knows; left as it is'), problems.join('\n'))
-  assert.ok(problems.includes('history/maintainer/v0.6.1.json: no card of maintainer this run wrote; left as it is'), problems.join('\n'))
 })

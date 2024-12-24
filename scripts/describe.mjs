@@ -3,42 +3,43 @@
 // as an ordinary change of the tap. Never in a workflow, never at a
 // publisher. Per package of Formula/*.rb and Casks/*.rb:
 //
-// - a published card (schema 1): left as it is; a tag behind the package
-//   file is a warning, the next publication fixes it;
-// - a record of a schema newer than this package knows: skipped (case 2);
+// - a published card of contract 1: left as it is; a tag behind the
+//   package file is a warning, the next publication fixes it;
+// - a record of a contract newer than this package knows: skipped (case 2);
 // - a revoked package (CONTRACT.md 13): skipped, no derived record;
-// - anything else (no record, a derived card, a card of brew-action v0.2.0
-//   to v0.2.2 or a record of v0.1.0): a derived card is written anew on the
-//   tag of the package file (case 3), with its facts and its link, and the
-//   neighbours from the neighbours' link files (--links), matched by
-//   repository_id, else by repository without ASCII case.
+// - anything else (no record, a derived card, a record of the contract
+//   before number 1, a published one with a warning): a derived card is written anew on the tag of
+//   the package file (case 3), with its facts, and the neighbours from the
+//   other showcases' link files (--links), matched by repository_id, else
+//   by repository without ASCII case.
 //
 // Then the history: a derived file history/<name>/<tag>.json for every
 // version the tap has held (the versions of the package file in the git
 // history of the tap, and the tap's tags <name>--vX.Y.Z), with the facts of
-// the publisher's tag; what is not known is left out. A file already there
-// stays; the file of the card's tag carries the card's install, every other
-// file null. A package that fails keeps what it has and is listed; the
-// others go on. Before anything is written, the records the working copy
-// would hold pass the check of the tap and every new file of a version
-// passes #Version; a package left without a card, or behind it, is named
-// as a warning, which the check of the tap refuses.
+// the publisher's tag; what is not known is null. A file of contract 1
+// already there stays; a file of the contract before number 1 is written
+// anew, its listed_at, its release note and what the tag no longer gives
+// kept; the file of the card's tag follows the card. A package that fails
+// keeps what it has and is listed; the others go on. Before anything is
+// written, the records the working copy would hold pass the check of the
+// tap and every new file of a version passes #BrewVersion; a package left
+// without a card, or behind it, is named as a warning, which the check of
+// the tap refuses.
 
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
-import { linkOf, siteOf, SITES, versionInstallOf } from './address.mjs'
 import { checkCatalog } from './catalog.mjs'
 import { cardFacts, channelWarnings, factsOf, kindAgainstFact, serviceOf } from './channel.mjs'
 import { coreOf, forChannel } from './core.mjs'
 import { APIError } from './github.mjs'
 import { HISTORY, historyPath, notesOf, utc, versionOf } from './history.mjs'
-import { isRevoked, NEIGHBORS, neighborsOf } from './link.mjs'
+import { isRevoked, neighborsOf } from './link.mjs'
 import { diagnosticText, logger } from './log.mjs'
 import { KINDS, NAME, packagePath, packageVersion, readPackage, RefusedError, releaseURL, REPOSITORY, UsageError } from './package.mjs'
-import { canonical, isCard, isNewer, isOldCard, MEDIA, parseRecord, recordDir, recordOf, recordPath, ROOT, SCHEMA_VERSION, sameRecord } from './record.mjs'
+import { canonical, isCard, isFormer, isNewer, MEDIA, parseRecord, recordDir, recordOf, recordPath, ROOT, SCHEMA_VERSION, sameRecord } from './record.mjs'
 import { requireCue, vet } from './schema.mjs'
 import { CHANNEL, coreAt, EntityError, releaseOf, tagCommit } from './source.mjs'
 
@@ -76,53 +77,60 @@ async function sameRepository(src, downloads, repo, warnings) {
   warnings.push(`the package downloads from ${downloads}, the repository ${repo.id} is now ${repo.full_name}: renamed`)
 }
 
-// linkFiles reads the neighbours' link files of --links: { channel: object
-// keyed by repository_id }.
-export function linkFiles(specs = []) {
-  const out = {}
-  for (const spec of specs) {
-    const m = /^([a-z]+)=(.+)$/.exec(spec)
-    if (!m || !Object.hasOwn(NEIGHBORS, m[1])) throw new UsageError(`--links ${spec}: <channel>=<file>, the channel one of ${Object.keys(NEIGHBORS).join(', ')}`)
+// linkFiles reads the link files of --links, each the output of link --hub
+// of another showcase's action: an object keyed by repository_id, every
+// value a link of the contract with the repository beside it. Returns the
+// list of the files' objects.
+export function linkFiles(files = []) {
+  const out = []
+  for (const file of files) {
     let value
     try {
-      value = JSON.parse(readFileSync(m[2], 'utf8'))
+      value = JSON.parse(readFileSync(file, 'utf8'))
     } catch (err) {
-      throw new UsageError(`--links ${spec}: ${err.code === 'ENOENT' ? 'no such file' : err.message}`)
+      throw new UsageError(`--links ${file}: ${err.code === 'ENOENT' ? 'no such file' : err.message}`)
     }
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new UsageError(`--links ${spec}: not an object keyed by repository_id`)
-    out[m[1]] = value
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new UsageError(`--links ${file}: not an object keyed by repository_id`)
+    out.push(value)
   }
   return out
 }
 
-// neighborsFor finds the links of one repository in the link files and
-// keeps what the tap shows: { neighbors, warnings }.
-export function neighborsFor(files, repo) {
-  const links = {}
-  for (const [channel, all] of Object.entries(files)) {
+// neighborsFor finds the links of one repository in the link files, by its
+// id, else by its name without ASCII case, and keeps them as neighbours of
+// a card in catalog (the link into catalog itself goes): { neighbors,
+// warnings }. Two links of one type into one showcase refuse the package.
+export function neighborsFor(files, repo, catalog) {
+  const links = []
+  for (const all of files) {
     const hit = all[String(repo.id)] ?? Object.values(all).find((l) => typeof l?.repository === 'string' && l.repository.toLowerCase() === repo.full_name.toLowerCase())
-    if (hit) links[channel] = hit
+    if (hit === null || typeof hit !== 'object' || Array.isArray(hit)) continue
+    const { repository: _, ...ref } = hit
+    links.push(ref)
   }
-  if (!Object.keys(links).length) return { neighbors: null, warnings: [] }
-  return neighborsOf(JSON.stringify(links))
+  if (!links.length) return { neighbors: [], warnings: [] }
+  const { neighbors, warnings, errors } = neighborsOf(JSON.stringify(links), { catalog })
+  if (errors.length) entity(`--links: ${errors.join('; ')}`, 'links')
+  return { neighbors, warnings }
 }
 
 // describeOne decides about one package: { action, record, media, warnings }
 // or throws an EntityError. media maps thumb.png and icon.svg to the bytes
 // the record names.
-export async function describeOne({ name, kind, text, previous }, { src, publisher, catalog, links = {} }) {
+export async function describeOne({ name, kind, text, previous }, { src, publisher, catalog, links = [] }) {
   const warnings = []
   if (isNewer(previous)) {
-    return { action: 'skipped', reason: `schema ${previous.schema} is newer than ${SCHEMA_VERSION}, which this action writes`, record: previous, media: null, warnings }
+    return { action: 'skipped', reason: `contract ${previous.schema} is newer than ${SCHEMA_VERSION}, which this action writes`, record: previous, media: null, warnings }
   }
-  // a published card is never touched, on any version; one of brew-action
-  // v0.2.0 to v0.2.2 is rewritten, not described
-  if (isOldCard(previous) && previous.profile === 'published') {
-    warnings.push(`a published card of schema 2, which brew-action v0.2.0 to v0.2.2 wrote: rewrite the cards first (brew-action rewrite --hub <tap>)`)
-    return { action: 'kept', reason: null, record: previous, media: null, warnings }
+  // a published record of the contract before number 1 is of a form no
+  // reader takes: a derived card of this contract takes its place, and the
+  // next publication writes the published one
+  if (isFormer(previous) && previous?.profile === 'published') {
+    warnings.push('a published record of the contract before number 1: a derived card takes its place; the project publishes again with brew-action v0.2.4 or later for the published one')
   }
-  // a published card, even one without its fields: describe never touches it
-  if (previous?.schema === SCHEMA_VERSION && previous.profile === 'published') {
+  // a published record of this contract, even one without its fields:
+  // describe never touches it
+  if (previous !== null && typeof previous === 'object' && !isFormer(previous) && previous.profile === 'published') {
     const v = packageVersion(text)
     if (v && previous.tag !== `v${v}`) warnings.push(`stale record: the published record is of ${previous.tag}, the package file of ${v}; the next publication fixes it`)
     return { action: 'kept', reason: null, record: previous, media: null, warnings }
@@ -136,7 +144,7 @@ export async function describeOne({ name, kind, text, previous }, { src, publish
   const facts = factsOf(text, kind, name)
 
   let repo
-  if ((isCard(previous) || isOldCard(previous)) && Number.isSafeInteger(previous.repository_id)) {
+  if ((isCard(previous) || isFormer(previous)) && Number.isSafeInteger(previous?.repository_id)) {
     repo = await src.rest('GET', `/repositories/${previous.repository_id}`)
     if (!repo) entity(`repository ${previous.repository_id} is not visible to the token`, 'repository-not-visible')
   } else {
@@ -153,10 +161,9 @@ export async function describeOne({ name, kind, text, previous }, { src, publish
   const mismatch = kindAgainstFact(built.core.project.kind, facts)
   if (mismatch) warnings.push(`${mismatch}; the record keeps the declared kind`)
   for (const w of channelWarnings(built.core.project, facts, service)) warnings.push(w)
-  const nb = neighborsFor(links, repo)
+  const nb = neighborsFor(links, repo, catalog)
   warnings.push(...nb.warnings)
-  const link = linkOf({ catalog, name, kind, service: service !== null })
-  const record = recordOf({ profile: 'derived', publisher, name, core: built.core, pkg: kind, service, facts: cardFacts(text, kind), link, neighbors: nb.neighbors })
+  const record = recordOf({ profile: 'derived', writtenBy: publisher, name, core: built.core, pkg: kind, service, facts: cardFacts(text, kind), neighbors: nb.neighbors })
   const media = { 'thumb.png': built.files.thumb, 'icon.svg': built.files.icon }
   return { action: previous ? 'replaced-by-derived' : 'written', record, media, warnings }
 }
@@ -197,12 +204,22 @@ export function versionsHeld(dir, name, kind) {
 }
 
 // historyOf builds the derived files of the versions a tap held that have
-// no file yet: Map<path, bytes>.
-async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, catalog, current }) {
+// no file of this contract yet: Map<path, bytes>. A file of the contract
+// before number 1 is written anew, its listed_at kept.
+async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, warnings = [] }) {
   const out = new Map()
-  // Homebrew installs only the version of the package file
-  const install = (tag) => versionInstallOf({ catalog, name, kind, current: tag === current })
-  for (const [tag, listedAt] of versionsHeld(dir, name, kind)) {
+  // the versions held, and every version whose file is of the contract
+  // before number 1: it is written anew even when the tap no longer shows
+  // that version in its history
+  const held = versionsHeld(dir, name, kind)
+  const hdir = join(dir, dirname(historyPath(name, 'v0.0.0')))
+  for (const f of existsSync(hdir) ? readdirSync(hdir).sort() : []) {
+    const tag = f.replace(/\.json$/, '')
+    if (f === tag || held.has(tag) || !/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag)) continue
+    const v = parseRecord(readFileSync(join(hdir, f)))
+    if (v && isFormer(v)) held.set(tag, null)
+  }
+  for (let [tag, listedAt] of held) {
     const path = historyPath(name, tag)
     // the version of a published record is its publisher's to write: a
     // derived file of it would contradict the record
@@ -213,11 +230,13 @@ async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, 
     // (a file there already follows a record rewritten, its listed_at kept)
     if (record && tag === record.tag) {
       const held = there ? parseRecord(readFileSync(join(dir, path))) : null
-      const v = versionOf({ repositoryId: repo.id, tag, sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links?.release ?? null, listedAt: held?.listed_at ?? listedAt, notes: notesOf(record.neighbors), profile: 'derived', publisher, pkg: kind, install: install(tag) })
+      const v = versionOf({ repositoryId: repo.id, tag, sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links?.release ?? null, listedAt: held?.listed_at ?? listedAt, notes: notesOf(record.neighbors), profile: 'derived', writtenBy: publisher, pkg: kind })
       if (!held || !sameRecord(held, v)) out.set(path, Buffer.from(canonical(v)))
       continue
     }
-    if (there) continue
+    const former = there ? parseRecord(readFileSync(join(dir, path))) : null
+    if (there && former && !isFormer(former)) continue
+    if (former?.listed_at) listedAt = former.listed_at
     const sha = await tagCommit(src.rest, repo.full_name, tag)
     let facts = {}
     if (sha) {
@@ -225,7 +244,24 @@ async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, 
       const { core } = forChannel(coreOf({ repo, release: { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null } }), CHANNEL)
       facts = { sha, publishedAt: core.published_at, slogan: core.slogan, release: core.links.release }
     }
-    const v = versionOf({ repositoryId: repo.id, tag, ...facts, listedAt, profile: 'derived', publisher, pkg: kind, install: install(tag) })
+    // a file of the former contract keeps what it said: what the tag no
+    // longer gives comes from it, and its release note too
+    const was = former && isFormer(former) ? former : null
+    if (was?.sha && facts.sha && was.sha !== facts.sha) warnings.push(`${path}: the tag ${tag} is at ${facts.sha} now, the file said ${was.sha}; written with the commit of the tag`)
+    const notes = was && typeof was.notes?.url === 'string' ? { url: was.notes.url, slogan: typeof was.notes.slogan === 'string' ? was.notes.slogan : null } : null
+    const v = versionOf({
+      repositoryId: repo.id,
+      tag,
+      sha: facts.sha ?? was?.sha,
+      publishedAt: facts.publishedAt ?? was?.published_at,
+      slogan: facts.slogan ?? was?.slogan,
+      release: facts.release ?? was?.links?.release,
+      listedAt,
+      notes,
+      profile: 'derived',
+      writtenBy: publisher,
+      pkg: kind,
+    })
     out.set(path, Buffer.from(canonical(v)))
   }
   return out
@@ -250,8 +286,7 @@ export async function describe(opts, deps = {}) {
   const { log, warn, count } = logger(deps)
   const dir = opts.dir
   if (!dir || !existsSync(dir)) throw new UsageError(`--hub ${dir || '(none)'}: no such directory; describe runs on a working copy of the tap`)
-  if (!REPOSITORY.test(opts.catalog || '')) throw new UsageError(`catalog ${opts.catalog || '(none)'} is not owner/name`)
-  if (!siteOf(opts.catalog)) throw new UsageError(`catalog ${opts.catalog}: no catalog site this action knows, and a card carries its link to it; the taps with a site are ${Object.keys(SITES).join(', ')}`)
+  if (!REPOSITORY.test(opts.catalog || '')) throw new UsageError(`--catalog ${opts.catalog || '(none)'}: name the tap the working copy is of, owner/name`)
   if (!opts.publisher) throw new UsageError('the publisher is not known')
   if (opts.only && !NAME.test(opts.only)) throw new UsageError(`name ${JSON.stringify(opts.only)}: kebab-case, e.g. maintainer`)
   const src = deps.sourceClient
@@ -282,8 +317,8 @@ export async function describe(opts, deps = {}) {
       const mine = new Map()
       if (d.media) {
         if (!sameRecord(previous, d.record)) {
-          const invalid = (deps.vet || vet)(await cueBin(), canonical(d.record), '#Record')
-          if (invalid.length) entity(`the record does not pass schema/brew.cue: ${invalid.join(' ')}`, 'schema')
+          const invalid = (deps.vet || vet)(await cueBin(), canonical(d.record), '#BrewRecord')
+          if (invalid.length) entity(`the record does not pass the contract (#BrewRecord): ${invalid.join(' ')}`, 'schema')
           mine.set(recordPath(name), Buffer.from(canonical(d.record)))
         }
         const rdir = recordDir(name)
@@ -302,11 +337,12 @@ export async function describe(opts, deps = {}) {
       const id = d.record.repository_id
       const repo = await src.rest('GET', `/repositories/${id}`)
       if (!repo) entity(`repository ${id} is not visible to the token`, 'repository-not-visible')
-      const version = packageVersion(text)
-      const hist = await historyOf(dir, { name, kind: r.kind, repo, publisher: opts.publisher, src, skip: d.record.profile === 'published' ? d.record.tag : null, record: d.record, catalog: opts.catalog, current: version ? `v${version}` : null })
+      // a record of the contract before number 1 kept as it is has no
+      // history of this contract to stand next to
+      const hist = isFormer(d.record) ? new Map() : await historyOf(dir, { name, kind: r.kind, repo, publisher: opts.publisher, src, skip: d.record.profile === 'published' ? d.record.tag : null, record: d.record, warnings: r.warnings })
       for (const [p, b] of hist) {
-        const invalid = (deps.vet || vet)(await cueBin(), b.toString('utf8'), '#Version')
-        if (invalid.length) entity(`${p} does not pass schema/brew.cue: ${invalid.join(' ')}`, 'schema')
+        const invalid = (deps.vet || vet)(await cueBin(), b.toString('utf8'), '#BrewVersion')
+        if (invalid.length) entity(`${p} does not pass the contract (#BrewVersion): ${invalid.join(' ')}`, 'schema')
         mine.set(p, b)
       }
       for (const [p, b] of mine) changes.set(p, b)

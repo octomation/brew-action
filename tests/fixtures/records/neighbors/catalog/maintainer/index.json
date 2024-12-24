@@ -1,7 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
   "profile": "published",
-  "publisher": "octomation/brew-action@v0.2.3",
   "repository_id": 325270885,
   "repository": "octomation/maintainer",
   "tag": "v0.6.2",
@@ -11,6 +11,7 @@
   "links": {
     "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2"
   },
+  "written_by": "octomation/brew-action@v0.2.4",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -27,26 +28,38 @@
     "upstream": null,
     "license": "MIT"
   },
-  "thumb": "thumb.png",
-  "icon": "icon.svg",
-  "neighbors": {
-    "install": {
-      "url": "https://install.octolab.org/catalog/maintainer",
-      "install": [
-        {
-          "id": "curl",
-          "command": "curl -fsSL https://install.octolab.org/maintainer | sh"
-        }
-      ],
-      "since": "v0.6.2"
+  "neighbors": [
+    {
+      "type": "install",
+      "showcase": "octolab/install",
+      "name": "maintainer",
+      "tag": "v0.6.2",
+      "since": "v0.6.2",
+      "platforms": [
+        "darwin/amd64",
+        "darwin/arm64",
+        "linux/amd64",
+        "linux/arm64"
+      ]
     },
-    "skills": {
-      "url": "https://skills.octolab.org/maintainer/",
+    {
+      "type": "skills",
+      "showcase": "octolab/skills",
+      "name": "maintainer",
+      "tag": "v0.6.2",
       "skills": [
         "maintainer"
       ]
+    },
+    {
+      "type": "changelog",
+      "showcase": "octolab/changelog",
+      "name": "maintainer",
+      "tag": "v0.6.2",
+      "notes": "https://maintainer.octolab.org/changelog/v0.6.2/",
+      "slogan": "Fetch, status and the hub in one binary"
     }
-  },
+  ],
   "package": "formula",
   "service": {
     "url": null,
@@ -64,31 +77,6 @@
   "apps": [],
   "version_command": "maintainer version",
   "macos": null,
-  "link": {
-    "url": "https://brew.octolab.org/maintainer/",
-    "install": [
-      {
-        "id": "brew",
-        "command": "brew install --formula octolab/tap/maintainer"
-      }
-    ],
-    "life": [
-      {
-        "role": "upgrade",
-        "command": "brew upgrade --formula octolab/tap/maintainer"
-      },
-      {
-        "role": "remove",
-        "command": "brew uninstall --formula octolab/tap/maintainer"
-      },
-      {
-        "role": "start",
-        "command": "brew services start octolab/tap/maintainer"
-      },
-      {
-        "role": "stop",
-        "command": "brew services stop octolab/tap/maintainer"
-      }
-    ]
-  }
+  "icon": "icon.svg",
+  "thumb": "thumb.png"
 }

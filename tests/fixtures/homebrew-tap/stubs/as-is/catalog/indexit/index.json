@@ -1,7 +1,7 @@
 {
   "schema": 1,
+  "type": "brew",
   "profile": "derived",
-  "publisher": "octomation/brew-action@v0.2.0",
   "repository_id": 1230552290,
   "repository": "octopot/indexit",
   "tag": "v0.4.2",
@@ -11,6 +11,7 @@
   "links": {
     "release": "https://github.com/octopot/indexit/releases/tag/v0.4.2"
   },
+  "written_by": "octomation/brew-action@v0.2.0",
   "project": {
     "name": "indexit",
     "title": "indexit",
@@ -27,8 +28,7 @@
     "upstream": null,
     "license": "MIT"
   },
-  "thumb": null,
-  "icon": "icon.svg",
+  "neighbors": [],
   "package": "formula",
   "service": {
     "url": "http://indexit.localhost:17840/",
@@ -46,31 +46,6 @@
   "apps": [],
   "version_command": "indexit version",
   "macos": null,
-  "link": {
-    "url": "https://brew.octolab.org/indexit/",
-    "install": [
-      {
-        "id": "brew",
-        "command": "brew install --formula octolab/tap/indexit"
-      }
-    ],
-    "life": [
-      {
-        "role": "upgrade",
-        "command": "brew upgrade --formula octolab/tap/indexit"
-      },
-      {
-        "role": "remove",
-        "command": "brew uninstall --formula octolab/tap/indexit"
-      },
-      {
-        "role": "start",
-        "command": "brew services start octolab/tap/indexit"
-      },
-      {
-        "role": "stop",
-        "command": "brew services stop octolab/tap/indexit"
-      }
-    ]
-  }
+  "icon": "icon.svg",
+  "thumb": null
 }

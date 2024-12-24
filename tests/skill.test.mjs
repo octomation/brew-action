@@ -44,7 +44,7 @@ function again(dir) {
 test('the skill on a new project writes the golden AGENTS.md and workflows; a second run changes nothing', () => {
   const dir = scratch('skill-new-')
   cpSync(here('fixtures/skill/new/in'), dir, { recursive: true })
-  skill(dir, '--name', 'hello')
+  skill(dir, '--catalog', 'example/homebrew-tap', '--name', 'hello')
   golden(dir, here('fixtures/skill/new/out'))
   again(dir)
 })
@@ -54,7 +54,7 @@ test('the skill on the layout of the earlier skill (maintainer v0.6.2) migrates 
   mkdirSync(join(dir, '.github'), { recursive: true })
   cpSync(here('fixtures/legacy/workflows'), join(dir, '.github/workflows'), { recursive: true })
   cpSync(here('fixtures/skill/new/in/AGENTS.md'), join(dir, 'AGENTS.md'))
-  const out = skill(dir, '--name', 'maintainer', '--service-open', 'maintainer service open')
+  const out = skill(dir, '--catalog', 'acme/homebrew-tap', '--name', 'maintainer', '--service-open', 'maintainer service open')
   assert.match(out, /the job brew that called brew\.yml removed/)
   golden(dir, here('fixtures/skill/legacy/out'))
   again(dir)

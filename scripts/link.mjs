@@ -1,12 +1,13 @@
-// link (CONTRACT.md 4): the thin link the tap gives
-// its neighbours about a package, and the neighbours' links a published
-// record keeps as neighbors.
+// link: the link the tap gives the other showcases about a package, #BrewRef
+// of the contract, and the links of the other channels a published record
+// keeps as neighbors.
 //
-//   { url, install: [{ id: "brew", command }], life: [{ role, command }],
-//     name, service, service_url }
+//   { type: "brew", showcase, name, tag, package, service }
 //
-// url, install and life are the link of the card, by the rule of addresses
-// and commands of address.mjs, the code the card is written with; the facts
+// Facts only: the tap the channel publishes into (catalog-repository), the
+// name there, the version, the kind of the package and whether it runs a
+// service. Hugs makes the page and the commands of every neighbour from
+// them and the site of its showcase in the lock of the family. The facts
 // come from the inputs and from .goreleaser.yml at the tag (its brews or
 // homebrew_casks entry of the name), never from the tap. link --hub prints
 // the links of every package of a working copy of the tap, from its records.
@@ -14,55 +15,16 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { linkOf as cardLinkOf, pageOf } from './address.mjs'
-import { SERVICE_URL } from './channel.mjs'
-import { isHttpsUrl, isLine } from './core.mjs'
 import { checkName, compareVersions, isPrerelease, KINDS, parseVersion, REPOSITORY, UsageError } from './package.mjs'
-import { isCard, parseRecord, RECORD_FILE, ROOT } from './record.mjs'
+import { isCard, parseRecord, RECORD_FILE, ROOT, TYPE } from './record.mjs'
 import { latestStable, releaseMark } from './source.mjs'
 
-export { SITES } from './address.mjs'
+// CHANNEL is the type of the tap among the links.
+export const CHANNEL = TYPE
 
-// cardUrl is the card of a package in the tap's catalog, or null.
-export const cardUrl = (catalog, name) => pageOf(catalog, name)
-
-// CHANNEL is the key of the tap in links and in neighbors.
-export const CHANNEL = 'brew'
-
-// NEIGHBORS are the neighbours the tap's catalog shows and the fields it
-// takes from each; the facts of each producer are checked by FACTS.
-export const NEIGHBORS = {
-  install: ['url', 'install', 'since'],
-  skills: ['url', 'skills'],
-  vanity: ['url', 'install'],
-  changelog: ['url', 'slogan'],
-}
-
-// COMMAND_IDS is the open list of command ids the hubs know: a command of
-// another id is skipped without a word.
-export const COMMAND_IDS = ['brew', 'curl', 'wget', 'go-install', 'go-get', 'claude', 'codex', 'skills', 'binary']
-// a stable tag without leading zeros, as #Tag of the schema reads one
-const STABLE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const SKILL = /^[a-z0-9]+(-[a-z0-9]+)*$/
-const PLATFORM = /^[a-z0-9]+\/[a-z0-9_]+$/
-const PACKAGE_NAME = /^[a-z0-9]+([.@+-][a-z0-9]+)*$/
-const runes = (s) => [...s].length
-const distinct = (v) => new Set(v).size === v.length
-
-// FACTS check one fact each: true keeps it, false drops it with a warning.
-// A skill name stays within the 64 characters the schema allows.
-export const FACTS = {
-  since: (v) => typeof v === 'string' && STABLE.test(v),
-  platforms: (v) => Array.isArray(v) && v.length > 0 && v.every((p) => typeof p === 'string' && PLATFORM.test(p)) && distinct(v),
-  skills: (v) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string' && SKILL.test(s) && s.length <= 64) && distinct(v),
-  name: (v) => typeof v === 'string' && PACKAGE_NAME.test(v),
-  service: (v) => typeof v === 'boolean',
-  service_url: (v) => isLine(v) && runes(v) <= 512,
-  slogan: (v) => isLine(v) && runes(v) <= 48 && !/(^|[^.])\.$/.test(v),
-}
-
-const isUrl = (v) => isHttpsUrl(v) && v.length <= 2048
-const isCommand = (v) => isLine(v) && runes(v) <= 512
+// TYPES are the types of showcases, in the order of the contract: the order
+// of the neighbours in a record.
+export const TYPES = ['install', 'brew', 'vanity', 'skills', 'changelog']
 
 // ---------------------------------------------------------------- .goreleaser.yml
 
@@ -158,35 +120,27 @@ export function goreleaserFacts(text, { kind, name, repository }) {
   return { found: true, service, caveats: typeof entry.caveats === 'string' ? template(entry.caveats, project) : null }
 }
 
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
 // ---------------------------------------------------------------- the link
 
-// linkOf builds the link of a package from what is known of it: the link
-// of the card, then the facts; a fact that is not known stays out, and a
-// service not known to be one has no start and stop.
-export function linkOf({ catalog, name, kind, service, serviceUrl }) {
-  const card = cardLinkOf({ catalog, name, kind, service: service === true })
-  if (!card) return null
-  const link = { ...card, name }
-  if (typeof service === 'boolean') link.service = service
-  if (service !== false && serviceUrl) link.service_url = serviceUrl
-  return link
+// refOf is the link of a package in a tap: #BrewRef, in the order of the
+// contract. service is whether it runs a service; a Cask never does.
+export function refOf({ catalog, name, tag, kind, service }) {
+  if (!REPOSITORY.test(catalog || '')) throw new UsageError(`catalog-repository ${catalog || '(none)'} is not owner/name`)
+  if (!KINDS[kind]) throw new UsageError(`kind ${JSON.stringify(kind ?? null)}: formula or cask`)
+  return { type: CHANNEL, showcase: catalog, name: checkName(name), tag: tag ?? null, package: kind, service: kind === 'formula' && service === true }
 }
 
-// link answers the step and the command link for a package: { link, reason };
-// link null is "no link" (an empty output, no file), with the reason. opts:
-// catalog, repository, name, kind, file (the formula or cask input), tag
-// (empty: the latest stable release), serviceUrl, cwd. deps: sourceClient
-// ({ rest }).
+// link answers the step and the command link for a package: { link, reason,
+// note }; link null is "no link" (an empty output, no file), with the
+// reason. opts: catalog, repository, name, kind, tag (empty: the latest
+// stable release), cwd. deps: sourceClient ({ rest }).
 export async function link(opts, deps = {}) {
   const { catalog, repository, kind } = opts
   let tag = opts.tag
-  if (!REPOSITORY.test(catalog || '')) throw new UsageError(`catalog-repository ${catalog || '(none)'} is not owner/name`)
+  if (!REPOSITORY.test(catalog || '')) throw new UsageError(`catalog-repository ${catalog || '(none)'} is not owner/name: name the tap the channel publishes into`)
   if (!REPOSITORY.test(repository || '')) throw new UsageError(`the repository ${repository || '(none)'} is not owner/name`)
   if (!KINDS[kind]) throw new UsageError('one of the inputs formula or cask is required, as for publish')
   const name = checkName(opts.name)
-  if (opts.serviceUrl && !SERVICE_URL.test(opts.serviceUrl)) throw new UsageError(`service-url ${opts.serviceUrl} is not http://<name>.localhost:<port>/`)
   const rest = deps.sourceClient.rest
   if (!tag) {
     tag = await latestStable(rest, repository)
@@ -198,7 +152,6 @@ export async function link(opts, deps = {}) {
   // tap, so no link either; a tag without a release is judged by its form
   const mark = await releaseMark(rest, repository, tag)
   if (mark) return { link: null, reason: `the release ${tag} is marked a ${mark}: the tap publishes stable releases only` }
-  if (!cardUrl(catalog, name)) return { link: null, reason: `${catalog} has no catalog site this action knows: the card address is unknown` }
   const repo = await rest('GET', `/repos/${repository}`)
   if (!repo) return { link: null, reason: `${repository} is not readable with the github-token` }
   if (repo.private || (repo.visibility && repo.visibility !== 'public')) return { link: null, reason: `${repository} is not public: its links stay out of the neighbours' records` }
@@ -207,17 +160,11 @@ export async function link(opts, deps = {}) {
   const file = existsSync(at) ? at : existsSync(alt) ? alt : null
   let facts = { found: false }
   if (file) facts = goreleaserFacts(readFileSync(file, 'utf8'), { kind, name, repository: repo.full_name || repository })
-  let service
-  let serviceUrl = null
-  if (kind === 'cask') service = false
-  else if (facts.found) service = facts.service
-  if (service !== false) {
-    serviceUrl = opts.serviceUrl || null
-    if (!serviceUrl && facts.caveats) serviceUrl = new RegExp(`http://${escapeRe(name)}\\.localhost:[1-9][0-9]{0,4}/`).exec(facts.caveats)?.[0] ?? null
-    if (serviceUrl && !SERVICE_URL.test(serviceUrl)) serviceUrl = null
-  }
-  const note = file ? (facts.found ? null : `${file.split('/').pop()} has no ${kind === 'formula' ? 'brews' : 'homebrew_casks'} entry ${name}: the service facts are left out`) : 'no .goreleaser.yml at the tag: the service facts are left out'
-  return { link: linkOf({ catalog, name, kind, service, serviceUrl }), reason: null, note }
+  // a service not known to be one is none: the link says false
+  const service = kind === 'formula' && facts.found && facts.service === true
+  let note = null
+  if (kind === 'formula' && !facts.found) note = file ? `${file.split('/').pop()} has no brews entry ${name}: service is false` : 'no .goreleaser.yml at the tag: service is false'
+  return { link: refOf({ catalog, name, tag, kind, service }), reason: null, note }
 }
 
 // ---------------------------------------------------------------- link --hub
@@ -231,23 +178,26 @@ export const REVOKED = /^[ \t]*(disable|deprecate)!(?:\s*\([^)]*?\bbecause:\s*([
 export const isRevoked = (text) => REVOKED.test(String(text).split('\n').filter((l) => !/^\s*#/.test(l)).join('\n'))
 
 // hubLinks prints the links of every package of a working copy of the tap,
-// keyed by repository_id: cards of schema 1 only (a card of brew-action
-// v0.2.0 to v0.2.2 is rewritten first), revoked packages and private sources left out (the
-// tap holds none: a record is only written for a repository its token
-// reads, so it is not checked again here). One link per repository: when
-// several packages share one, the link is the main package's, the one
-// named as the repository (case aside), else the one with the newest tag,
-// else the first by name; a note names the others. Returns { links, notes }.
-export function hubLinks(dir, { catalog = 'octolab/homebrew-tap' } = {}) {
+// keyed by repository_id, each #BrewRef with the repository beside it, by
+// which a reader without the id finds it: cards of this contract only,
+// revoked packages and private sources left out (the tap holds none: a
+// record is only written for a repository its token reads, so it is not
+// checked again here). One link per repository: when several packages share
+// one, the link is the main package's, the one named as the repository
+// (case aside), else the one with the newest tag, else the first by name; a
+// note names the others. catalog is the tap the working copy is of. Returns
+// { links, notes }.
+export function hubLinks(dir, { catalog } = {}) {
   const root = join(dir, ROOT)
   if (!existsSync(dir)) throw new UsageError(`--hub ${dir}: no such directory`)
+  if (!REPOSITORY.test(catalog || '')) throw new UsageError(`--catalog ${catalog || '(none)'}: name the tap the working copy is of, owner/name`)
   const notes = []
   const by = new Map()
   for (const name of existsSync(root) ? readdirSync(root).sort() : []) {
     const record = parseRecord(existsSync(join(root, name, RECORD_FILE)) ? readFileSync(join(root, name, RECORD_FILE)) : null)
     if (!record) continue
     if (!isCard(record)) {
-      notes.push(`${name}: a record of schema ${JSON.stringify(record.schema ?? null)} is not a card of schema 1, left out`)
+      notes.push(`${name}: not a card of contract 1, left out`)
       continue
     }
     const kind = record.package
@@ -260,11 +210,10 @@ export function hubLinks(dir, { catalog = 'octolab/homebrew-tap' } = {}) {
       notes.push(`${name}: revoked, left out`)
       continue
     }
-    const l = linkOf({ catalog, name, kind, service: record.service !== null, serviceUrl: record.service?.url ?? null })
-    if (!l) throw new UsageError(`${catalog} has no catalog site this action knows: the card address is unknown`)
+    const ref = refOf({ catalog, name, tag: record.tag, kind, service: record.service !== null })
     const id = String(record.repository_id)
     if (!by.has(id)) by.set(id, [])
-    by.get(id).push({ entry: { repository: record.repository, ...l }, tag: parseVersion(record.tag) ? record.tag : null })
+    by.get(id).push({ entry: { repository: record.repository, ...ref }, tag: parseVersion(record.tag) ? record.tag : null })
   }
   const links = {}
   for (const [id, all] of [...by].sort(([a], [b]) => Number(a) - Number(b))) {
@@ -294,63 +243,50 @@ function mainOf(all) {
 
 // ---------------------------------------------------------------- neighbors
 
-// neighborsOf reads the input links of publish, by the rules every hub
-// shares: only the neighbours the tap's catalog declares (its own channel
-// and any other go silently); a link without a good url goes whole, with a
-// warning; a command of an unknown id goes silently, a bad command of a
-// known id with a warning; a bad fact goes alone, with a warning; then the
-// link is cut to the fields declared for that neighbour, an unknown field
-// going silently. Empty, not JSON or not an object: no neighbors and a
-// warning. Returns { neighbors, warnings }: neighbors null when nothing is
-// left.
-export function neighborsOf(input) {
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+const order = (n) => [TYPES.indexOf(n.type), String(n.showcase)]
+
+// neighborsOf reads the input links of publish: the JSON list of the links
+// of every channel of the release (#Neighbor each). The link into the tap
+// itself goes, silently; two links of one type into one showcase, and a
+// link that is not an object, are errors, and a link of an unknown form is
+// cue's to name (vetNeighbors). What stays is sorted by the order of the
+// types, then by showcase. Empty: no neighbours, with a warning. catalog is
+// the tap. Returns { neighbors, warnings, errors }.
+export function neighborsOf(input, { catalog } = {}) {
   const warnings = []
+  const errors = []
   const text = typeof input === 'string' ? input.trim() : ''
-  if (!text) return { neighbors: null, warnings: ['links: none given; the record has no neighbors'] }
+  if (!text) return { neighbors: [], warnings: ['links: none given; the record has no neighbours'], errors }
   let all
   try {
     all = JSON.parse(text)
   } catch {
-    return { neighbors: null, warnings: ['links: the input is not JSON; the record has no neighbors'] }
+    return { neighbors: [], warnings, errors: ['links: the input is not JSON; it is the list of the links of the release, jq -s . .hub-links/*.json'] }
   }
-  if (all === null || typeof all !== 'object' || Array.isArray(all)) return { neighbors: null, warnings: ['links: the input is not a JSON object; the record has no neighbors'] }
-  const out = {}
-  for (const channel of Object.keys(NEIGHBORS)) {
-    const l = all[channel]
-    if (l === undefined) continue
-    const at = `links.${channel}`
-    if (l === null || typeof l !== 'object' || Array.isArray(l) || !isUrl(l.url)) {
-      warnings.push(`${at}: no https url of one line and at most 2048 characters; the link is left out`)
-      continue
+  if (!Array.isArray(all)) return { neighbors: [], warnings, errors: ['links: the input is not a JSON list; it is the list of the links of the release, jq -s . .hub-links/*.json'] }
+  const own = String(catalog ?? '').toLowerCase()
+  const seen = new Map()
+  const kept = []
+  all.forEach((l, i) => {
+    if (!isObject(l)) {
+      errors.push(`links[${i}]: not an object, a link of the contract`)
+      return
     }
-    const checked = { url: l.url }
-    if (l.install !== undefined) {
-      if (!Array.isArray(l.install)) warnings.push(`${at}.install: not a list; left out`)
-      else {
-        const good = []
-        for (const c of l.install) {
-          if (c === null || typeof c !== 'object' || Array.isArray(c) || typeof c.id !== 'string') {
-            warnings.push(`${at}.install: a command without an id; left out`)
-            continue
-          }
-          if (!COMMAND_IDS.includes(c.id)) continue
-          if (!isCommand(c.command)) {
-            warnings.push(`${at}.install: the ${c.id} command is not one line of at most 512 characters; left out`)
-            continue
-          }
-          good.push({ id: c.id, command: c.command })
-        }
-        if (good.length) checked.install = good
-      }
+    // the link into this very tap: the record is the tap's own
+    if (typeof l.showcase === 'string' && l.showcase.toLowerCase() === own) return
+    const pair = `${l.type} ${typeof l.showcase === 'string' ? l.showcase.toLowerCase() : l.showcase}`
+    if (seen.has(pair)) {
+      errors.push(`links[${i}]: a second link of ${l.type} into ${l.showcase} (the first is links[${seen.get(pair)}]); a record keeps one link of a type into a showcase`)
+      return
     }
-    for (const [f, valid] of Object.entries(FACTS)) {
-      if (l[f] === undefined) continue
-      if (valid(l[f])) checked[f] = l[f]
-      else warnings.push(`${at}.${f}: not a valid ${f}; left out`)
-    }
-    const kept = {}
-    for (const f of NEIGHBORS[channel]) if (checked[f] !== undefined) kept[f] = checked[f]
-    out[channel] = kept
-  }
-  return { neighbors: Object.keys(out).length ? out : null, warnings }
+    seen.set(pair, i)
+    kept.push(l)
+  })
+  kept.sort((a, b) => {
+    const [ta, sa] = order(a)
+    const [tb, sb] = order(b)
+    return ta - tb || (sa < sb ? -1 : sa > sb ? 1 : 0)
+  })
+  return { neighbors: kept, warnings, errors }
 }
