@@ -23,8 +23,11 @@ test('cd checks with changelog-action before the release and announces with it a
   const cd = read('.github/workflows/cd.yml')
   const pins = [...cd.matchAll(/uses:\s*octomation\/changelog-action@(\S+)(?: # (v\d+\.\d+\.\d+))?/g)].map((m) => `${m[1]} # ${m[2]}`)
   assert.equal(pins.length, 3, 'three calls: check, then publish to the changelog of the author and to the changelog of the line')
-  assert.deepEqual(new Set(pins).size, 1, 'one version')
-  assert.match(pins[0], /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
+  // the check and the changelog of the line run one version; the maker's own
+  // site keeps the layout of the previous contract, so its announcement, the
+  // second call, may run an earlier release, still pinned by SHA
+  assert.equal(new Set([pins[0], pins[2]]).size, 1, 'one version')
+  for (const pin of pins) assert.match(pin, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
   // check runs in the job release, before the release is created, and gives
   // its title and body
   const release = cd.slice(cd.indexOf('\n  release:'), cd.indexOf('\n  changelog:'))
