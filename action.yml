@@ -10,7 +10,7 @@ description: >-
   in cd.hub.yml after the release, on the file GoReleaser left in
   dist/homebrew (or, run by hand, the tap's file of that version), with the
   other hubs' links as the record's neighbours, and writes one GitHub-signed
-  commit tagged <name>--vX.Y.Z once the tap's PUB_BREW admits the package.
+  commit tagged <name>--vX.Y.Z once the tap's PUB_BREW admits the repository.
 author: OctoLab
 
 branding:
@@ -31,8 +31,10 @@ inputs:
     description: >-
       publish: token of the tap, minted without permission-* inputs; it
       writes the commit and the tag (Contents: write) and reads the
-      organization variable PUB_BREW shared with the tap (Variables: read).
-      check reads the tap's package file with it when it is given.
+      organization variable PUB_BREW shared with the tap (Variables: read),
+      {"<repository id>": "owner/repo"}. check reads the tap's package file
+      with it when it is given, and asks whether PUB_BREW admits the
+      repository.
     required: false
   catalog-repository:
     description: >-
@@ -56,8 +58,7 @@ inputs:
   name:
     description: >-
       The package's name in the tap: Formula/<name>.rb or Casks/<name>.rb and
-      catalog/<name>/; the key of PUB_BREW. The file name without .rb by
-      default.
+      catalog/<name>/. The file name without .rb by default.
     required: false
   tag:
     description: >-

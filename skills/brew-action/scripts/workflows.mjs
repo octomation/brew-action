@@ -155,7 +155,7 @@ export function areas(p) {
     '          path: dist/homebrew',
     '      # no permission-* inputs: the token gets the App\'s permissions on the',
     '      # tap, Contents: write for the commit and the tag, Variables: read for',
-    '      # PUB_BREW',
+    '      # PUB_BREW, which admits this repository by its id',
     '      - id: token',
     `        uses: ${APP_TOKEN}`,
     '        with:',

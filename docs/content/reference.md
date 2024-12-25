@@ -6,7 +6,7 @@ description: The reference of brew-action — the three commands, every input an
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/brew-action@v0.2.4
+- uses: octomation/brew-action@v0.3.0
   with:
     command: publish
     tag: ${{ needs.tag.outputs.tag }}
@@ -36,10 +36,10 @@ package.
 |:------|:---------|:--------|:--|
 | `command` | | `publish` | `check`, `publish` or `link` |
 | `catalog-repository` | all | required | the tap, `owner/name`, e.g. `octolab/homebrew-tap`: the showcase of the link, the tap `publish` writes into and `check` reads; there is no default tap. `publish` refuses a tap whose `hugs.json` is missing, of another type than `brew`, or takes a contract older than 1 |
-| `token` | `publish`; `check` optionally | | token of the tap, minted without `permission-*` inputs: it writes the commit and the tag (Contents: write) and reads `PUB_BREW`, the organization variable shared with the tap (Variables: read). `check` with a token also asks the gate |
+| `token` | `publish`; `check` optionally | | token of the tap, minted without `permission-*` inputs: it writes the commit and the tag (Contents: write) and reads `PUB_BREW`, the organization variable shared with the tap (Variables: read), `{"<repository id>": "owner/repo"}`. `check` with a token also asks whether the gate admits the repository |
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, relative to the workspace, e.g. `dist/homebrew/Formula/<name>.rb`. `publish` reads it when the artifact is there, else takes the tap's file of the version; `link` reads only its path, for the kind and the name; `check` compares the declared kind with it, else with the tap's file of the name |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
-| `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the key in `PUB_BREW`, the tag `<name>--vX.Y.Z`; one kebab-case word of at most 100 characters |
+| `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the tag `<name>--vX.Y.Z`; one kebab-case word of at most 100 characters |
 | `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`, of the workflow's repository. Empty: the latest stable `vX.Y.Z` release, neither a draft nor a prerelease (a run by hand). Replaces `source-tag` of v0.1.0 |
 | `links` | `publish` | | the output `links` of the job `links` of `cd.hub.yml`, the list of the links of the release, `jq -s . .hub-links/*.json`; the record keeps them as `neighbors`, by the rules of [the record](/record/#neighbors). Empty: `neighbors: []`, a warning. Not a JSON list, a link of no form of the contract, or two links of one type into one showcase: refused |
 | `link-file` | `link` | | the file to write the link to, e.g. `.hub-links/brew.json`; no file when there is no link |
@@ -84,7 +84,17 @@ the picture or the release note. They come from the repository; see
 
 ## The step summary
 
-`publish` and `check` add one table under `### <tap> · <command>`:
+Every warning of the run comes first, under `### Needs attention`, one
+bullet each, a command the owner runs in a code span; the block is there
+whenever the run warned, also when the step fails or has no table:
+
+```markdown
+### Needs attention
+
+- **PUB_BREW**: octolab/homebrew-tap admits owner/tool by its id, but the value of its key in PUB_BREW does not name owner/tool; the owner may bring it up to date: `id="$(gh api repos/owner/tool -q .id)" && …`
+```
+
+Then `publish` and `check` add one table under `### <tap> · <command>`:
 
 ```markdown
 ### octolab/homebrew-tap · publish
@@ -105,11 +115,22 @@ and warnings. `link` logs the link, or `no link:` and the reason.
 | 1 | refused, or the API failed: one `::error::` line says why |
 | 2 | a usage error: an input is missing or wrong |
 
-Warnings (`::warning::`) and notices (`::notice::`) never fail the step.
+Warnings (`::warning title=…::`) and notices (`::notice::`) never fail the step.
 Whatever the project gets wrong in its card is a warning for `publish`,
 and the field is `null`; `check` refuses on the form
 errors among them, so they are fixed before the tag.
 [Troubleshooting](/troubleshooting/) quotes every message.
+
+## Where warnings show
+
+A warning asks the owner or a maintainer to do something; a notice only
+informs. Each warning is an annotation titled by its topic: `PUB_BREW` for
+the gate, `Brew` for the rest. Annotations stand on the page of the run,
+above the logs, and the warnings again in the `Needs attention` block of
+the step summary. An agent reads them without the logs:
+`gh run view <run-id>` lists the annotations of a run, and
+`gh api repos/<owner>/<repo>/check-runs/<check-run-id>/annotations`
+returns them as JSON.
 
 ## The commits
 
@@ -136,7 +157,7 @@ whatever else is in `catalog/<name>/`.
 
 `catalog/<name>/index.json` is `#BrewRecord` of contract 1 of Hugs, the
 package `hugs` in `schema/hugs/`, and
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.4/CONTRACT.md):
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.0/CONTRACT.md):
 the core every showcase shares, the neighbours, the fields of the tap,
 `package` and `service`, and the facts of the package file. No address
 and no command. `publish` checks every record with
@@ -228,4 +249,4 @@ project, and pins the tag, marked `# pin: sha after release` on the same
 line and with a note, when there is no network or no such tag yet; a
 later run with the network replaces it by the SHA. The snippets here show
 the version. Dependabot updates the pins of `uses:`, with the comment; it
-does not update the tag of `npx github:octomation/brew-action#v0.2.4`.
+does not update the tag of `npx github:octomation/brew-action#v0.3.0`.

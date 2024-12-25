@@ -28,7 +28,7 @@ is first filled.
   "published_at": "2026-11-27T18:25:27Z",
   "slogan": "Room to breathe",
   "links": { "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2" },
-  "written_by": "octomation/brew-action@v0.2.4",
+  "written_by": "octomation/brew-action@v0.3.0",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -96,7 +96,7 @@ makes the page of the package and every `brew` command from them.
 | `published_at`, `links.release` | the GitHub release of the tag: when it was published, UTC to the second, and its page; both `null` for a tag without a release |
 | `slogan` | the name of the release, `<tag> — <Slogan>.`, without the tag and the closing period |
 | `written_by` | `octomation/brew-action@vX.Y.Z`, the action's own version, in both profiles |
-| `project.name` | the package's name in the tap, the key in `PUB_BREW` |
+| `project.name` | the package's name in the tap; it belongs to the repository its line of `ownership.yml` names, the card's `repository_id` |
 | `project.title`, `project.description` | `README.md` at the tag: its first level-one heading and the first paragraph of prose after it |
 | `project.emoji`, `project.about` | the description of the repository, `<emoji> <what it is>` |
 | `project.url` | the homepage of the repository, when it is a plain https URL |
@@ -133,8 +133,8 @@ tap shows what `brew` installs; the versions it has held are in
 ## Two profiles
 
 - **published**: `publish` wrote it, about a stable release of the
-  repository that `PUB_BREW` admits for the name. `describe` leaves it as
-  it is.
+  repository that `PUB_BREW` admits and that holds the name in the tap.
+  `describe` leaves it as it is.
 - **derived**: `describe` wrote it when the tap was first filled, for a
   package with no published record: a package nobody publishes with the
   action yet, a derived record of the contract before number 1. It needs no admission, and its tag may
@@ -260,7 +260,7 @@ per version the tap has held, `#BrewVersion` of the contract:
     "url": "https://maintainer.octolab.org/changelog/v0.6.2/",
     "slogan": "Fetch, status and the hub in one binary"
   },
-  "written_by": "octomation/brew-action@v0.2.4",
+  "written_by": "octomation/brew-action@v0.3.0",
   "package": "formula"
 }
 ```
@@ -287,9 +287,15 @@ installs only the current one.
 The owner revokes a package with the skill's
 `scripts/revoke.mjs <name>... --reason <text> [--hub <dir>] [--dry-run]
 [--no-push]`, under the owner's own `gh` login (`--dry-run` prints the plan
-and writes nothing): the name leaves `PUB_BREW`, and one checked commit removes
+and writes nothing): one checked commit removes
 `catalog/<name>/` and `history/<name>/` and keeps the package file with
-the sign of a revocation, right under its class or cask line:
+the sign of a revocation, right under its class or cask line. `publish`
+refuses to write over a package file with the sign, so the package does
+not come back by its next release. `PUB_BREW` stays as it is: it admits
+the repository, not the package, and the repository, if admitted, stays
+admitted. The script prints the command that takes the repository's key
+out of it; removing the key is the owner's separate decision, and it
+stops every package of the repository:
 
 ```ruby
   disable! date: "2026-12-06", because: "revoked: <reason>"
@@ -306,7 +312,7 @@ a history is a problem of the check.
 The contract of the record is the package `hugs` of contract 1 of Hugs,
 copied word for word into `schema/hugs/` (`brew.cue`, `core.cue` and the
 rest);
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.2.4/CONTRACT.md)
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.0/CONTRACT.md)
 says where each field comes from and what each command does with it.
 
 ```bash
@@ -373,12 +379,16 @@ is missing, and a warning names it.
   with the fix. It prints every problem and exits 1 on any. It warns, and
   passes, on a published card without the file of its tag (a publisher on
   an old pin) and on a record of a newer contract. It checks no address
-  and no command. What needs `PUB_BREW` — one name for one repository
-  id — `publish` checks.
+  and no command. A name belongs to one repository, its line of
+  `ownership.yml`: every name with records has one, every card and file of
+  a version carries its id, and a name is a Formula or a Cask, never
+  both. It reads no organization variable: the admission, `PUB_BREW`, is
+  `publish`'s.
 - **The first filling**, once, locally:
   [`describe`](/describe/), then a commit of the result.
 - **The gate**, `PUB_BREW` (see [the gate](/publish/#the-gate)), an
-  organization variable and nothing else, and **a GitHub App** installed
+  organization variable of repository id to `owner/repo` that admits
+  publishers and nothing else, and **a GitHub App** installed
   on the tap with Contents: write and Variables: read, whose key the
   projects have as secrets.
 

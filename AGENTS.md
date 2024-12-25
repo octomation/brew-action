@@ -33,9 +33,10 @@ scripts/link.mjs          link and link --hub: the #BrewRef of a package for the
 scripts/showcase.mjs      hugs.json of a tap: the type and the contract it takes, read before a write
 scripts/history.mjs       history/<name>/<tag>.json: the file of a version, #BrewVersion
 scripts/describe.mjs      describe: the first filling of a working copy of a tap, records and history, checked first
-scripts/gate.mjs          PUB_BREW: parsing, decisions, the command that admits a package
+scripts/gate.mjs          PUB_BREW: parsing, decisions, the command that admits a repository
 scripts/record.mjs        the card, #BrewRecord, its path and its canonical bytes, the trailers, the tag
 scripts/catalog.mjs       the check of a tap's records: schema, files next to each, names, history, revoked packages
+scripts/ownership.mjs     ownership.yml: the line grammar, its writer, the claim, the invariant, the early check
 scripts/catalog-check.mjs the one command a tap runs on its records
 scripts/tap.mjs           the tap through the API: head, files, the commit, retries
 scripts/offline.mjs       the mode without the network: snapshots as the API, a directory as the tap
@@ -49,7 +50,7 @@ CONTRACT.md               the contract in prose: every field, its source, the co
 skills/brew-action/       the skill that connects a project: AGENTS.md blocks, the workflows, the check
 skills/brew-action/scripts/agents.mjs     the hub blocks of AGENTS.md, the old picture's name → thumb.png
 skills/brew-action/scripts/workflows.mjs  cd.hub.yml, the job hub, hub-check or ci.hub.yml: the areas of brew
-skills/brew-action/scripts/revoke.mjs     takes packages out of the tap: PUB_BREW, then one checked commit
+skills/brew-action/scripts/revoke.mjs     takes packages out of the tap: one checked commit; prints the PUB_BREW key command
 skills/brew-action/templates/             the verbatim skeletons: cd.hub.yml, cd.yml, ci.hub.yml, the jobs
 tests/                    unit tests, the hub's reference cases, the publication on a fake GitHub,
                           the end-to-end check without the network, the skill, a real GoReleaser run
@@ -108,11 +109,30 @@ action does around it:
   later.
 - **The repository, then the gate.** The source repository is read with
   `github-token` for its id, then `admitted()` reads `PUB_BREW` of the tap
-  with `token`, before the release is read and anything is written. The
-  gate fails closed: a refusal, a token that can't read the variables or
-  any other failure to read them fails the run, with the reason; the
-  refusal ends with the command that admits the package. It is not an
-  access boundary: anyone who can mint a token for the tap writes past it.
+  with `token`, before the release is read and anything is written.
+  `PUB_BREW` is `{"<repository id>": "owner/repo"}` and admits publishers,
+  nothing else: the id is a key or it is not; the value decides nothing
+  and a stale one is a warning titled `PUB_BREW`. The gate fails closed: a refusal, a gate
+  not of that form (one of names, say), a token that can't read the
+  variables or any other failure to read them fails the run, with a fixed
+  reason; the refusal ends with the command that admits the repository. It
+  is not an access boundary: anyone who can mint a token for the tap
+  writes past it.
+- **A name belongs to one repository: the tap's rule, not the gate's.**
+  `ownership.yml` at the tap's root holds a line per name, `<name>:
+  {"<repository id>": "owner/repo"}`, sorted, nothing else, parsed by its
+  line grammar in `scripts/ownership.mjs` (no YAML dependency). The first
+  publication claims the name in the commit of its record; a maintainer
+  may reserve a name; only removing the line frees it, a revocation does
+  not. `publish` refuses a name another repository's line holds, a missing
+  or broken file, and records of the name of another id than the line's
+  (or, with no line yet, than its own); a stale label is rewritten in its
+  commit. `catalog-check` refuses a name with records (a package file,
+  revoked or not, a card, a history) and no line, a record of another id
+  than its line's, and a name both a Formula and a Cask, without reading
+  any variable. `check` with the tap named says yours, free or held (a
+  refusal), and warns when it cannot read the file. The gate never reads
+  it.
 - **The schema before the write.** The record is built from the
   repository (its metadata and topics), the release, `README.md`,
   `docs/public/thumb.png` and `docs/public/icon.svg` at the tag, the
@@ -157,7 +177,7 @@ action does around it:
   `package.json`, whatever ref a workflow pins (the schema takes no other):
   `cd` refuses a tag that `package.json` disagrees with.
 - **The check of a tap** is `node scripts/catalog-check.mjs <root>`:
-  every card with the package, a newer contract a warning, the files next
+  `ownership.yml` and its invariant, every card with the package, a newer contract a warning, the files next
   to each card, the facts against the package file, the history against
   its card (`#BrewVersion`, the id, every field of the card for the current
   tag, `notes`) and revoked packages. It knows no address and no command.
@@ -177,14 +197,17 @@ action does around it:
   `hub` and `hub-check` by the hubs' layout, for the tap the user names
   (`--catalog`), and migrates the earlier `brew.yml`, `source-tag` and the
   merge of links into an object; `scripts/revoke.mjs` takes a package out
-  of the tap the user names under the owner's `gh`.
+  of the tap the user names under the owner's `gh`, leaves `ownership.yml`
+  as it is (a revocation does not free a name), and only prints the
+  command that removes the repository's key from `PUB_BREW`.
 - **A renamed repository** keeps its id: the gate admits it, and the record
   of its last publication names its former name, so the package in the
   tap that downloads from that name is taken over, not refused.
 
 ## A tap refused the publication
 
-The message ends with the command that admits the package to `PUB_BREW`.
+The message ends with the command that admits the repository to
+`PUB_BREW`, keyed by its id.
 It needs an owner of the tap's organization, using their own `gh`. Print
 it, and run it only with the owner's OK in the conversation. Then rerun the
 failed job and nothing else: `gh run rerun <run-id> --failed`.
@@ -276,16 +299,16 @@ its inputs, outputs, what it writes to the tap and what it accepts. The
 series starts at `v0.1.0`: the contract is not stable until it has been
 proven in practice, and 1.0.0 is a separate decision.
 
-| Change | v0.2, now | After 1.0 | Examples |
+| Change | Before 1.0 | After 1.0 | Examples |
 |:-------|:----------|:----------|:---------|
 | a fix inside; callers change nothing | patch | patch | retry logic, an error message, a fix of a check |
 | something new; existing calls work as before | patch | minor | a new optional input or output, a new kind of package |
-| callers must change their workflow, or a release that passed before is now refused | patch, named as breaking | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a tap must follow |
+| callers must change their workflow, or a release that passed before is now refused | minor, named as breaking | major | an input renamed, removed or made required, a new token permission, a stricter rule, a schema a tap must follow |
 
-The current minor, v0.2, is the series that breaks the contract until it
-settles: every release in it is a patch, a breaking one included, and its
-release note and tag message name each breaking part plainly, `breaking:`
-first. The next minor, or 1.0.0, is a separate decision, taken when the
+Before 1.0 a breaking change opens a new minor: v0.3.0, the gate of
+repositories, follows the v0.2 line, whose patches broke the contract while
+it settled. The release note and the tag message name each breaking part
+plainly, `breaking:` first. 1.0.0 is a separate decision, taken when the
 contract holds.
 
 A new action version rewrites the
@@ -329,7 +352,7 @@ This project's agent skills are published to the skills hub with `octomation/ski
 - Give every skill `metadata.summary`: one line of at most 160 characters for people, next to the description for agents; and `metadata.platforms` (`macos linux windows`, separated by spaces): the tool's platforms for the main skill, the same or fewer for an extra skill.
 - The inputs of the channel (`extra-skills`, `platforms`, `embedded` with `binary`, `mcp`, `guide`) are the same in `Check skills`, `Link skills` and the `skills` job; change them in all three.
 - A release that was published keeps its skills: to change them, release a new version. Running `Hubs` by hand with the tag of the current release writes the card again from the repository; with an older tag it adds that version to the history of the hub.
-- When `publish` is refused because the hub does not admit the name, its message carries the command for an owner of the hub's organization (`PUB_SKILLS`). Once it has run, rerun the failed job.
+- When `publish` is refused because the hub does not admit this repository, its message carries the command for an owner of the hub's organization (`PUB_SKILLS`, one key per repository, whatever tools and skills it publishes). Once it has run, rerun the failed job. When it is refused because the plugin name, the tool, belongs to another repository in the hub, name the tool otherwise; an extra skill may share its name with a skill of another plugin.
 <!-- /hub:skills -->
 
 Immutable releases are on for the repository: while a published release

@@ -27,6 +27,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
 import { APIError, client } from './github.mjs'
+import { rawOwnership } from './ownership.mjs'
 
 const sha1 = (s) => createHash('sha1').update(s).digest('hex')
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
@@ -295,8 +296,10 @@ export function localTapClient(dir, { catalog, gate, journal = join(dir, '.brew-
   return { rest, graphql, asset, dir: root, journal: jdir, head, commits, tags }
 }
 
-// clientsFromEnv returns the clients of a run: { source, tap }, each the
-// GitHub API or its local stand-in, by the variables above.
+// clientsFromEnv returns the clients of a run: { source, tap, offline, raw },
+// each the GitHub API or its local stand-in, by the variables above; raw
+// reads ownership.yml of a public tap without a token, and is null off
+// github.com (GITHUB_API_URL elsewhere) or without the network.
 export function clientsFromEnv(env, { token = '', githubToken = '', catalog = '' } = {}) {
   const source = env.BREW_ACTION_SNAPSHOTS
     ? replayClient(env.BREW_ACTION_SNAPSHOTS, { assets: env.BREW_ACTION_ASSETS || null, overlay: env.BREW_ACTION_OVERLAY || null })
@@ -304,7 +307,9 @@ export function clientsFromEnv(env, { token = '', githubToken = '', catalog = ''
   const tap = env.BREW_ACTION_TAP_DIR
     ? localTapClient(env.BREW_ACTION_TAP_DIR, { catalog, gate: env.BREW_ACTION_PUB_BREW, journal: env.BREW_ACTION_TAP_JOURNAL || undefined })
     : client(token)
-  return { source, tap, offline: Boolean(env.BREW_ACTION_SNAPSHOTS || env.BREW_ACTION_TAP_DIR) }
+  const offline = Boolean(env.BREW_ACTION_SNAPSHOTS || env.BREW_ACTION_TAP_DIR)
+  const github = (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/$/, '') === 'https://api.github.com'
+  return { source, tap, offline, raw: offline || !github ? null : rawOwnership }
 }
 
 // tree lists the files of a directory, relative and sorted, the journal and

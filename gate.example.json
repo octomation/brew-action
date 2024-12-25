@@ -1,13 +1,13 @@
 {
-  "godownloader": 415391941,
-  "goimports": 163137903,
-  "golangci-lint": 360137792,
-  "harness": 1475521890,
-  "indexit": 1230552290,
-  "maintainer": 325270885,
-  "pulse": 653571204,
-  "reminders": 1477481831,
-  "service": 256576533,
-  "sparkle": 702211960,
-  "sushi": 1462596894
+  "163137903": "kamilsk/go-tools",
+  "256576533": "octomation/go-service",
+  "325270885": "octomation/maintainer",
+  "360137792": "kamilsk/golangci-lint",
+  "415391941": "kamilsk/godownloader",
+  "653571204": "octomation/pulse",
+  "702211960": "withsparkle/service",
+  "1230552290": "octopot/indexit",
+  "1462596894": "octopot/sushi",
+  "1475521890": "lifeosm/harness",
+  "1477481831": "tact-app/reminders"
 }

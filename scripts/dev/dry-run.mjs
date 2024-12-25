@@ -129,7 +129,7 @@ export async function dryRun(out, { fixtures = FIXTURES, stubs = join(fixtures.t
     // the tap as it is: package files and the cards of v0.2.0
     const tap = join(scratch, 'tap')
     mkdirSync(tap)
-    for (const d of ['Formula', 'Casks', 'catalog', 'hugs.json']) cpSync(join(fixtures.tap, d), join(tap, d), { recursive: true })
+    for (const d of ['Formula', 'Casks', 'catalog', 'hugs.json', 'ownership.yml']) cpSync(join(fixtures.tap, d), join(tap, d), { recursive: true })
     const base = { BREW_ACTION_TAP_DIR: tap, BREW_ACTION_SNAPSHOTS: fixtures.snapshots, BREW_ACTION_ASSETS: fixtures.assets, GITHUB_WORKSPACE: scratch }
 
     // as-is: describe over the tap as it is (nothing is published)
@@ -142,7 +142,6 @@ export async function dryRun(out, { fixtures = FIXTURES, stubs = join(fixtures.t
     // target: publish what the stub target holds as published, then describe
     const target = { ...base, BREW_ACTION_OVERLAY: fixtures.overlay, BREW_ACTION_PUB_BREW: gate }
     const published = readdirSync(join(stubs, 'target', 'catalog')).sort().filter((n) => json(join(stubs, 'target', 'catalog', n, 'index.json')).profile === 'published')
-    const registry = JSON.parse(gate)
     logs.target = ''
     for (const name of published) {
       const stub = json(join(stubs, 'target', 'catalog', name, 'index.json'))
@@ -150,7 +149,7 @@ export async function dryRun(out, { fixtures = FIXTURES, stubs = join(fixtures.t
       const file = join(tap, kind === 'cask' ? 'Casks' : 'Formula', `${name}.rb`)
       const inputs = { command: 'publish', 'catalog-repository': CATALOG, [kind]: file, tag: stub.tag, token: 'offline' }
       if (stub.service?.open) inputs['service-open'] = stub.service.open
-      r = await run(inputs, { ...target, GITHUB_REPOSITORY: stub.repository, GITHUB_REPOSITORY_ID: String(registry[name]) })
+      r = await run(inputs, { ...target, GITHUB_REPOSITORY: stub.repository, GITHUB_REPOSITORY_ID: String(stub.repository_id) })
       if (log) console.log(r.log)
       if (r.code !== 0) fail('target', `publish ${name}`, r)
       logs.target += `${r.log}\n`
@@ -172,11 +171,13 @@ export async function dryRun(out, { fixtures = FIXTURES, stubs = join(fixtures.t
   }
 }
 
-// save copies the catalog/ of a tap to dest/catalog, replacing it.
+// save copies the catalog/ and ownership.yml of a tap to dest, replacing
+// them.
 function save(tap, dest) {
   rmSync(join(dest, 'catalog'), { recursive: true, force: true })
   mkdirSync(dest, { recursive: true })
   cpSync(join(tap, 'catalog'), join(dest, 'catalog'), { recursive: true })
+  if (existsSync(join(tap, 'ownership.yml'))) cpSync(join(tap, 'ownership.yml'), join(dest, 'ownership.yml'))
 }
 
 const cli = async () => {

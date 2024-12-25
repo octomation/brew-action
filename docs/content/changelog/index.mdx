@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action.
 
+<Link href="/changelog/v0.3.0/" className="release-entry">
+  <span className="release-label">v0.3.0 · LATEST</span>
+  <h2>The gate admits repositories by id.</h2>
+  <p>PUB_BREW is now an object of repository id to owner/repo and admits a repository to publish, whatever Formulae and Casks it has; which repository a name belongs to is the tap's own rule, written in its ownership.yml and checked by catalog-check, which reads no variable.</p>
+  <p>Breaking, so a new minor: the switch is one step, the owner rewrites PUB_BREW in the new form together with moving every publisher to v0.3.0. A revoked package does not come back by its next release, and revoke no longer edits the gate.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.2.4/" className="release-entry">
-  <span className="release-label">v0.2.4 · LATEST</span>
+  <span className="release-label">v0.2.4 · STABLE</span>
   <h2>Facts in the tap, the commands on its site.</h2>
   <p>The tap keeps facts by contract 1 of Hugs: the card names its type and its writer, keeps the links of the other showcases as a list, and carries no address and no command; the site of the tap makes the page and every brew command from them.</p>
   <p>link gives one #BrewRef, publish writes only into a tap whose hugs.json takes contract 1, and the action names no tap of its own. Read the breaking changes before moving the pin.</p>

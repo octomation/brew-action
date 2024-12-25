@@ -4,7 +4,7 @@
 //
 //   1. the check of the tap (catalog-check.mjs) on <root>;
 //   2. describe (the command, scripts/cli.mjs) on a copy of <root>'s
-//      Formula/, Casks/, catalog/ and history/ (sources from the
+//      Formula/, Casks/, catalog/, history/ and ownership.yml (sources from the
 //      snapshots): it must exit 0 and not a byte of the copy may change;
 //   3. every package of Formula/ and Casks/ must be described and found
 //      unchanged (kept, or derived anew with no file to write): one that
@@ -37,7 +37,7 @@ export async function hubCheck(root, { log = () => {}, catalog = 'octolab/homebr
   const packages = ['Formula', 'Casks'].flatMap((d) => (existsSync(join(root, d)) ? readdirSync(join(root, d)).filter((f) => f.endsWith('.rb')).map((f) => f.slice(0, -3)) : []))
   const tap = mkdtempSync(join(tmpdir(), 'brew-hub-check-'))
   try {
-    for (const d of ['Formula', 'Casks', 'catalog', 'history']) if (existsSync(join(root, d))) cpSync(join(root, d), join(tap, d), { recursive: true })
+    for (const d of ['Formula', 'Casks', 'catalog', 'history', 'ownership.yml']) if (existsSync(join(root, d))) cpSync(join(root, d), join(tap, d), { recursive: true })
     const before = snapshotOf(tap)
     const r = await describeTap(tap, { BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_ASSETS: FIXTURES.assets }, catalog)
     log(`$ describe\n${r.log}\nexit ${r.code}`)

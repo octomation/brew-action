@@ -24,7 +24,7 @@ The skills hub serves it as a plugin once a release of the action
 publishes it there; until then copy it from a tag:
 
 ```bash
-gh api repos/octomation/brew-action/tarball/v0.2.4 | tar -xz --strip-components=2 --wildcards '*/skills/brew-action'
+gh api repos/octomation/brew-action/tarball/v0.3.0 | tar -xz --strip-components=2 --wildcards '*/skills/brew-action'
 ```
 
 The steps below are what it does, and what it leaves to you.
@@ -90,26 +90,29 @@ has every field and every rule.
 
 ## 3. Admit the project in GitHub
 
-The tap admits a package with one organization variable, `PUB_BREW`: a
-JSON object of package name to repository id, such as
-`{"tool":123456789}`, shared with the tap alone. The owner of octolab adds
-the pair: the command reads the variable, adds the name with the id of the
-repository, writes it back and reads it again:
+The tap admits a repository with one organization variable, `PUB_BREW`:
+a JSON object of repository id to `owner/repo`, such as
+`{"123456789": "owner/tool"}`, shared with the tap alone. One key admits
+every Formula and Cask of the repository. The owner of octolab adds the
+pair: the command reads the variable, adds the id of the repository with
+its `owner/repo`, writes it back and reads it again:
 
 ```bash
-id="$(gh api repos/owner/tool -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" \
-  && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" \
+id="$(gh api repos/owner/tool -q .id)" \
+  && v="$(gh variable get PUB_BREW --org octolab)" \
+  && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r owner/tool 'if type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string") then . + {($id): $r} else error("PUB_BREW is not in the form {\"<repository id>\": \"owner/repo\"}") end')" \
   && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null \
-  && gh variable get PUB_BREW --org octolab | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
+  && gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'
 ```
 
 Skip it and the first `publish` fails with this command in its error,
 written for the project and the tap. For a tap without `PUB_BREW` yet, the
 error names the command that shares an existing variable with the tap and
-the one that creates it with the first package; the latter never
+the one that creates it with the first repository; the latter never
 overwrites a variable the organization has. Nothing is written until the
-pair is there, and a renamed or moved repository keeps its id. See
-[the gate](/publish/#the-gate).
+key is there, and a renamed or moved repository keeps its id. The name
+of the package is the tap's to judge, not the gate's: a name another
+repository holds in the tap is refused. See [the gate](/publish/#the-gate).
 
 The tap itself carries `hugs.json` at its root, the configuration of a
 showcase of Hugs: `{"schema": 1, "type": "brew", "site": "https://<host>"}`.
@@ -130,9 +133,9 @@ connected to. Its skeleton is shared by the skills of the hub actions;
 each skill puts only its own areas between the `# hub:` markers, in the
 order of the channels, and never touches text outside them. The skill
 writes it from the
-[skeleton](https://github.com/octomation/brew-action/blob/v0.2.4/skills/brew-action/templates/cd.hub.yml)
+[skeleton](https://github.com/octomation/brew-action/blob/v0.3.0/skills/brew-action/templates/cd.hub.yml)
 and puts the tap's areas into it;
-[the result for a new project](https://github.com/octomation/brew-action/blob/v0.2.4/tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml)
+[the result for a new project](https://github.com/octomation/brew-action/blob/v0.3.0/tests/fixtures/skill/new/out/.github/workflows/cd.hub.yml)
 is a fixture the tests compare with the skill's output. It has three jobs:
 
 - **tag**: the tag of the call, or of the run by hand; empty, the latest
@@ -147,7 +150,7 @@ is a fixture the tests compare with the skill's output. It has three jobs:
         # hub:link:brew v1
         - name: Link brew
           continue-on-error: true
-          uses: octomation/brew-action@v0.2.4
+          uses: octomation/brew-action@v0.3.0
           with:
             command: link
             tag: ${{ needs.tag.outputs.tag }}
@@ -164,7 +167,7 @@ is a fixture the tests compare with the skill's output. It has three jobs:
   links of the other hubs:
 
   ```yaml
-        - uses: octomation/brew-action@v0.2.4
+        - uses: octomation/brew-action@v0.3.0
           with:
             command: publish
             tag: ${{ needs.tag.outputs.tag }}
@@ -219,7 +222,7 @@ artifact it downloads:
 The condition on the ref keeps a run of the release workflow on a branch
 (a snapshot) from publishing. A project without a release workflow, such
 as a library released by its tags, gets a minimal
-[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.2.4/skills/brew-action/templates/cd.yml):
+[`cd.yml`](https://github.com/octomation/brew-action/blob/v0.3.0/skills/brew-action/templates/cd.yml):
 a job `release` creates the GitHub release of the tag from its annotation
 when there is none, then the job `hub` runs. A failed publication is a job of its own: rerun
 only it; GoReleaser does not run again, and the links are not computed
@@ -239,14 +242,14 @@ is in the tap.
 
 The CI checks the card on every pull request and push to `main`: the job
 `hub-check` in the project's CI workflow, or
-[`ci.hub.yml`](https://github.com/octomation/brew-action/blob/v0.2.4/skills/brew-action/templates/ci.hub.yml)
+[`ci.hub.yml`](https://github.com/octomation/brew-action/blob/v0.3.0/skills/brew-action/templates/ci.hub.yml)
 when the project has none, with a step per hub:
 
 ```yaml
       # hub:check:brew v1
       - name: Check brew
         if: ${{ !cancelled() }}
-        uses: octomation/brew-action@v0.2.4
+        uses: octomation/brew-action@v0.3.0
         with:
           command: check
           catalog-repository: octolab/homebrew-tap
@@ -259,7 +262,7 @@ record, so it is fixed before the tag. The same check runs on your
 machine:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.4 check --name tool
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.3.0 check --name tool
 ```
 
 See [Check before a tag](/check-command/). Then tag and push as usual. The

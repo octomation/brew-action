@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The action's entry point: maps the inputs from action.yml to one of the
 // commands check, link and publish, writes the outputs and the step
-// summary. Exit codes: 0 success or nothing to do, 1 refused or an API
+// summary, which opens with every warning of the run. Exit codes: 0 success or nothing to do, 1 refused or an API
 // failure, 2 usage. The API clients are GitHub's, or their local stand-ins
 // when BREW_ACTION_SNAPSHOTS or BREW_ACTION_TAP_DIR are set (offline.mjs).
 
@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { check } from './check.mjs'
 import { CueError } from './cue.mjs'
 import { link } from './link.mjs'
-import { escape } from './log.mjs'
+import { annotation, attention, escape, printWarning } from './log.mjs'
 import { clientsFromEnv } from './offline.mjs'
 import { RefusedError, UsageError } from './package.mjs'
 import { publish } from './publish.mjs'
@@ -44,8 +44,9 @@ function writeOutputs(out, env) {
 
 const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
 
-function writeSummary(command, out, env, catalog, dryRun) {
-  if (!env.GITHUB_STEP_SUMMARY) return
+// summaryOf is the usual summary of a command; main writes it after the
+// warnings of the run (attention).
+function summaryOf(command, out, catalog, dryRun) {
   let rows
   if (command === 'publish') {
     rows = [
@@ -56,7 +57,7 @@ function writeSummary(command, out, env, catalog, dryRun) {
   } else {
     rows = ['| Package | Refusals | Warnings |', '|:--|:--|:--|', `| ${cell(out.name)} | ${out.refusals.length} | ${out.warnings.length} |`]
   }
-  appendFileSync(env.GITHUB_STEP_SUMMARY, `### ${cell(catalog)} · ${command}\n\n${rows.join('\n')}\n`)
+  return `### ${cell(catalog)} · ${command}\n\n${rows.join('\n')}\n`
 }
 
 const boolean = (name, env) => {
@@ -98,8 +99,12 @@ const FOREIGN = {
 export function printCheck(out, log, warn) {
   log(`the record the catalog would get, before the release:\n${asciiJSON(out.preview).trimEnd()}`)
   for (const n of out.notes ?? []) log(`${out.name}: ${n}`)
+  if (out.ownership && ['yours', 'free', 'unchecked'].includes(out.ownership.status)) log(out.ownership.message)
   for (const w of out.warnings) warn(`${out.name}: ${w}`)
-  for (const r of out.refusals) log(`::error::${escape(`${out.name}: ${r}`)}`)
+  if (out.gateWarning) warn(`${out.name}: ${out.gateWarning.message}`, out.gateWarning)
+  // a refusal that names the package already (the early check of
+  // ownership.yml) is not named twice
+  for (const r of out.refusals) log(annotation('error', r.startsWith(`${out.name}: `) ? r : `${out.name}: ${r}`))
 }
 
 export async function main(env = process.env, deps = {}) {
@@ -109,6 +114,14 @@ export async function main(env = process.env, deps = {}) {
   // the writer of a record is this package and its version, whatever ref
   // pins it (CONTRACT.md 2)
   const publisher = publisherOf(VERSION)
+  // every warning of the run, for the summary: printed as it comes
+  const warnings = []
+  const print = deps.warning || printWarning(log)
+  const warning = (message, how = {}) => {
+    warnings.push({ ...how, message })
+    print(message, how)
+  }
+  let summary = ''
   try {
     const command = input('command', env) || 'publish'
     if (command === 'describe') throw new UsageError('describe is no command of the action any more: it fills a tap once, locally (npx … describe --hub <tap>); a project publishes again by hand instead (cd.hub.yml)')
@@ -119,7 +132,7 @@ export async function main(env = process.env, deps = {}) {
     if (!catalog) throw new UsageError('the action needs the input catalog-repository')
     const clients = deps.clients || clientsFromEnv(env, { token: input('token', env), githubToken: input('github-token', env), catalog })
     if (clients.offline) log('offline: the API answers from local files (BREW_ACTION_SNAPSHOTS, BREW_ACTION_TAP_DIR)')
-    const common = { catalogClient: clients.tap, sourceClient: clients.source, ...deps }
+    const common = { catalogClient: clients.tap, sourceClient: clients.source, raw: clients.raw ?? null, ...deps, warning }
     let out
     if (command === 'link') {
       const given = ['formula', 'cask'].filter((k) => input(k, env))
@@ -193,21 +206,24 @@ export async function main(env = process.env, deps = {}) {
         },
         common,
       )
-      const warn = deps.warning || ((m) => log(`::warning::${escape(m)}`))
-      printCheck(out, log, warn)
+      printCheck(out, log, warning)
       // a refusal fails the step, with the decision refuse (action.yml)
       writeOutputs({ decision: out.refusals.length ? 'refuse' : 'pass', changed: false, name: out.name }, env)
-      writeSummary(command, out, env, catalog, false)
+      summary = summaryOf(command, out, catalog, false)
       return out.refusals.length ? 1 : 0
     }
     writeOutputs(out, env)
-    writeSummary(command, out, env, catalog, boolean('dry-run', env))
+    summary = summaryOf(command, out, catalog, boolean('dry-run', env))
     return 0
   } catch (err) {
-    log(`::error::${escape(err.message)}`)
+    log(annotation('error', err.message))
     // a cue that cannot run is the runner's, not a bug of the action: no stack
     if (!(err instanceof UsageError || err instanceof RefusedError || err instanceof CueError || err?.status !== undefined)) log(escape(err.stack || ''))
     return err instanceof UsageError ? 2 : 1
+  } finally {
+    // the warnings first, whatever the outcome; then the usual summary
+    const text = attention(warnings) + summary
+    if (env.GITHUB_STEP_SUMMARY && text) appendFileSync(env.GITHUB_STEP_SUMMARY, text)
   }
 }
 

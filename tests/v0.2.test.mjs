@@ -20,9 +20,9 @@ import { historyPath, versionOf } from '../scripts/history.mjs'
 import { goreleaserEntries, goreleaserFacts, hubLinks, isRevoked, link } from '../scripts/link.mjs'
 import { replayClient } from '../scripts/offline.mjs'
 import { canonical } from '../scripts/record.mjs'
-import { main as revokeMain, REVOKED, revokedText, withoutNames } from '../skills/brew-action/scripts/revoke.mjs'
+import { main as revokeMain, REVOKED, revokedText, withdrawal } from '../skills/brew-action/scripts/revoke.mjs'
 import { addJob, areas, connect, EARLIER, fromAreas, jobsOf, main as workflows, MERGE, mergeStep, ownRepository, PIN, pinOf, place, resolveTag, TAG, renameNeeds, renameSourceTag, withoutJobs } from '../skills/brew-action/scripts/workflows.mjs'
-import { scratch } from './fake.mjs'
+import { ghCommand, HAS_JQ, scratch } from './fake.mjs'
 
 // the skill resolves the tag of the action with git ls-remote: no network in
 // the tests, a repository that does not exist stands for it being down
@@ -122,9 +122,11 @@ test('the revocation sign: disable! or deprecate! whose because: starts with rev
   assert.ok(!isRevoked('class A < Formula\n  desc "disable! because: \\"revoked\\""\nend\n'))
 })
 
-// tapWith makes a working copy of a tap: package files and records.
+// tapWith makes a working copy of a tap: package files and records, and
+// the ownership.yml of the fixture tap, which holds every name of it.
 function tapWith({ formula = [], cask = [], records = [] } = {}) {
   const dir = scratch('tap7-')
+  cpSync(join(TAP, 'ownership.yml'), join(dir, 'ownership.yml'))
   for (const n of formula) cpSync(join(TAP, 'Formula', `${n}.rb`), join(dir, 'Formula', `${n}.rb`))
   for (const n of cask) cpSync(join(TAP, 'Casks', `${n}.rb`), join(dir, 'Casks', `${n}.rb`))
   for (const n of records) cpSync(RECORD_OF(n), join(dir, 'catalog', n), { recursive: true })
@@ -246,7 +248,7 @@ test('the check of the tap: the history agrees with the record, the package file
   writeFileSync(join(dir, 'history/maintainer/notes.txt'), 'x')
   let p = await findings()
   assert.ok(p.includes('history/maintainer/v0.6.1.json: its tag is "v0.6.0", the file name v0.6.1.json'), p.join('\n'))
-  assert.ok(p.includes("history/maintainer/v0.6.1.json: repository_id 1, the record's 325270885"), p.join('\n'))
+  assert.ok(p.includes('history/maintainer/v0.6.1.json: repository 1 does not hold maintainer; ownership.yml gives it to octomation/maintainer (325270885)'), p.join('\n'))
   assert.ok(p.includes('history/maintainer/notes.txt: not a file of a version, <tag>.json'), p.join('\n'))
   rmSync(join(dir, 'history/maintainer/v0.6.1.json'))
   rmSync(join(dir, 'history/maintainer/notes.txt'))
@@ -335,6 +337,68 @@ test('the check of the tap: the history agrees with the record, the package file
   assert.ok((await findings()).includes('Casks/sushi.rb: revoked, but catalog/sushi/ or history/sushi/ is still there'))
 })
 
+test('the check of the tap keeps a name to one repository: the card and its history, one namespace for Formulae and Casks; no gate read', async () => {
+  const { dir, version } = published()
+  const findings = async () => (await checkCatalog(dir, { cue: () => cue })).problems
+  assert.deepEqual(await findings(), [])
+  // a file of the history of another repository than the line's
+  const foreign = 'history/maintainer/v0.6.1.json: repository 7 does not hold maintainer; ownership.yml gives it to octomation/maintainer (325270885)'
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', repository_id: 7 }))
+  assert.deepEqual(await findings(), [foreign])
+  rmSync(join(dir, 'history/maintainer/v0.6.1.json'))
+  // a file of the former contract of another repository: the owner is named too
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', repository_id: 7, publisher: 'octomation/brew-action@v0.2.3' }))
+  let p = await findings()
+  assert.ok(p.includes(foreign), p.join('\n'))
+  assert.ok(p.some((x) => x.startsWith('history/maintainer/v0.6.1.json: a file of the contract before number 1')), p.join('\n'))
+  // of the card's repository, it is only out of step
+  writeFileSync(join(dir, 'history/maintainer/v0.6.1.json'), canonical({ ...version, tag: 'v0.6.1', publisher: 'octomation/brew-action@v0.2.3' }))
+  p = await findings()
+  assert.ok(!p.some((x) => x.includes('does not hold')), p.join('\n'))
+  rmSync(join(dir, 'history/maintainer/v0.6.1.json'))
+  // the card of another repository than the line's
+  const card = join(dir, 'catalog/maintainer/index.json')
+  const cardText = readFileSync(card, 'utf8')
+  writeFileSync(card, cardText.replace('"repository_id": 325270885', '"repository_id": 7'))
+  p = await findings()
+  assert.ok(p.includes('catalog/maintainer/index.json: repository 7 does not hold maintainer; ownership.yml gives it to octomation/maintainer (325270885)'), p.join('\n'))
+  writeFileSync(card, cardText)
+  // ownership.yml decides: a name with records and no line is an error at
+  // once, a line without records is a reservation, a missing or broken
+  // file fails the check
+  const lines = readFileSync(join(dir, 'ownership.yml'), 'utf8')
+  writeFileSync(join(dir, 'ownership.yml'), lines.split('\n').filter((l) => !l.startsWith('maintainer:')).join('\n'))
+  assert.deepEqual(await findings(), ['maintainer has records but no line in ownership.yml'])
+  writeFileSync(join(dir, 'ownership.yml'), `${lines}zzz-reserved: {"7": "someone/reserved"}\n`)
+  assert.deepEqual(await findings(), [], 'a reservation')
+  writeFileSync(join(dir, 'ownership.yml'), lines.replace('"325270885": "octomation/maintainer"', '"7": "someone/maintainer"'))
+  p = await findings()
+  assert.ok(p.includes('catalog/maintainer/index.json: repository 325270885 does not hold maintainer; ownership.yml gives it to someone/maintainer (7)'), p.join('\n'))
+  assert.ok(p.includes('history/maintainer/v0.6.2.json: repository 325270885 does not hold maintainer; ownership.yml gives it to someone/maintainer (7)'), p.join('\n'))
+  writeFileSync(join(dir, 'ownership.yml'), `# names\n${lines}`)
+  assert.deepEqual(await findings(), ['ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'])
+  rmSync(join(dir, 'ownership.yml'))
+  assert.deepEqual(await findings(), ['ownership.yml is missing; every showcase holds its names in it'])
+  writeFileSync(join(dir, 'ownership.yml'), lines)
+  // a revoked package keeps its line: revocation does not free the name
+  const formula = readFileSync(join(dir, 'Formula/maintainer.rb'), 'utf8')
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formula.replace(/^(class .*< Formula)$/m, '$1\n  disable! date: "2026-12-06", because: "revoked: x"'))
+  rmSync(join(dir, 'catalog/maintainer'), { recursive: true })
+  rmSync(join(dir, 'history/maintainer'), { recursive: true })
+  assert.deepEqual(await findings(), [])
+  writeFileSync(join(dir, 'ownership.yml'), lines.split('\n').filter((l) => !l.startsWith('maintainer:')).join('\n'))
+  assert.deepEqual(await findings(), ['maintainer has records but no line in ownership.yml'], 'the package file is a record of the name')
+  writeFileSync(join(dir, 'ownership.yml'), lines)
+  writeFileSync(join(dir, 'Formula/maintainer.rb'), formula)
+  cpSync(RECORD_OF('maintainer'), join(dir, 'catalog/maintainer'), { recursive: true })
+  // a Cask of the name of a Formula
+  mkdirSync(join(dir, 'Casks'), { recursive: true })
+  writeFileSync(join(dir, 'Casks/maintainer.rb'), 'cask "maintainer" do\nend\n')
+  assert.ok((await findings()).includes('Casks/maintainer.rb: Formula/maintainer.rb holds the name too; a name is either a Formula or a Cask'))
+  // the check of the showcase reads no organization variable
+  for (const f of ['scripts/catalog.mjs', 'scripts/catalog-check.mjs']) assert.doesNotMatch(readFileSync(join(ROOT, f), 'utf8'), /gate\.mjs|process\.env/, f)
+})
+
 // a field absent on both sides
 // agrees; on one side only, or with other values, it differs, derived too
 test('the file of a derived record\'s tag agrees with it field by field; an older derived file has nulls for what is not known', async () => {
@@ -406,7 +470,9 @@ test('describe writes the derived history of the versions the tap held: its git 
   writeFileSync(join(dir, 'history/maintainer/v0.5.0.json'), readFileSync(join(dir, 'history/maintainer/v0.5.0.json'), 'utf8'))
   const again = await describe({ dir, catalog: 'octolab/homebrew-tap', publisher: 'octomation/brew-action@v0.2.0' }, { sourceClient: replayClient(SNAPSHOTS), cue, log: () => {}, warning: () => {} })
   assert.deepEqual(again.written, [])
-  assert.equal(git(dir, 'status', '--porcelain').split('\n').filter((l) => l && !l.includes('catalog/') && !l.includes('history/')).length, 0, 'describe writes the working copy, never commits')
+  assert.equal(git(dir, 'status', '--porcelain').split('\n').filter((l) => l && !l.includes('catalog/') && !l.includes('history/') && !l.includes('ownership.yml')).length, 0, 'describe writes the working copy, never commits')
+  // the name of what it described is claimed, the file made for it
+  assert.equal(readFileSync(join(dir, 'ownership.yml'), 'utf8'), 'maintainer: {"325270885": "octomation/maintainer"}\n')
 })
 
 // ------------------------------------------------------------------ workflows
@@ -573,11 +639,14 @@ test('connect: a project without workflows gets cd.hub.yml, cd.yml and ci.hub.ym
 
 // ------------------------------------------------------------------ revoke
 
-test('revoke: the names leave PUB_BREW; the sign goes under the class or cask line, once', () => {
-  assert.deepEqual(withoutNames('{"a":1,"b":2}', ['a', 'c']), { value: '{"b":2}', gone: ['a'] })
-  assert.deepEqual(withoutNames('{}', ['a']), { value: '{}', gone: [] })
-  assert.throws(() => withoutNames('{', ['a']), /not JSON/)
-  assert.throws(() => withoutNames('[]', ['a']), /not an object/)
+test('revoke: the command that takes a key out of PUB_BREW; the sign goes under the class or cask line, once', () => {
+  assert.equal(
+    withdrawal({ org: 'octolab', id: 325270885 }),
+    `v="$(gh variable get PUB_BREW --org octolab)" ` +
+      `&& v="$(printf '%s' "$v" | jq -ce --arg id 325270885 'if type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string") then del(.[$id]) else error("PUB_BREW is not in the form {\\"<repository id>\\": \\"owner/repo\\"}") end')" ` +
+      `&& gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null ` +
+      `&& gh variable get PUB_BREW --org octolab | jq -e --arg id 325270885 '.[$id] == null'`,
+  )
   const formula = 'class A < Formula\n  desc "x"\n  disable! date: "2020-01-01", because: :unmaintained\nend\n'
   const once = revokedText(formula, { date: '2026-12-06', reason: 'the owner asked "why"' })
   assert.equal(once, 'class A < Formula\n  disable! date: "2026-12-06", because: "revoked: the owner asked \\"why\\""\n  desc "x"\nend\n')
@@ -587,7 +656,7 @@ test('revoke: the names leave PUB_BREW; the sign goes under the class or cask li
   assert.throws(() => revokedText('# nothing\n', { date: 'd', reason: 'r' }), /no class/)
 })
 
-test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () => {
+test('revoke: a trial run on a clone with a bare origin and a stand-in gh; PUB_BREW is never touched', () => {
   const base = scratch('revoke-')
   const origin = join(base, 'origin.git')
   const seed = join(base, 'seed')
@@ -596,7 +665,7 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   mkdirSync(seed)
   git(seed, 'init', '-q', '-b', 'main')
   const { dir: tap } = published()
-  for (const d of ['Formula', 'catalog', 'history']) cpSync(join(tap, d), join(seed, d), { recursive: true })
+  for (const d of ['Formula', 'catalog', 'history', 'ownership.yml']) cpSync(join(tap, d), join(seed, d), { recursive: true })
   cpSync(join(TAP, 'Casks'), join(seed, 'Casks'), { recursive: true })
   // every package of the tap has its card
   cpSync(join(TAP, 'stubs/as-is/catalog/sushi'), join(seed, 'catalog/sushi'), { recursive: true })
@@ -607,7 +676,8 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   execFileSync('git', ['clone', '-q', origin, hub])
   // the stand-in gh: the organization variable in a file, every call logged
   const state = join(base, 'pub_brew.json')
-  writeFileSync(state, JSON.stringify({ name: 'PUB_BREW', value: JSON.stringify({ maintainer: 325270885, sushi: 1 }) }))
+  const value = JSON.stringify({ 325270885: 'octomation/maintainer', 1: 'octopot/sushi' })
+  writeFileSync(state, JSON.stringify({ name: 'PUB_BREW', value }))
   const gh = join(base, 'gh')
   writeFileSync(gh, `#!${process.execPath}\nconst fs = require('node:fs')\nconst a = process.argv.slice(2)\nfs.appendFileSync(${JSON.stringify(join(base, 'gh.log'))}, a.join(' ') + '\\n')\nif (a[0] === 'api' && a[1] === '-X') { const s = JSON.parse(fs.readFileSync(${JSON.stringify(state)}, 'utf8')); s.value = a[a.indexOf('-f') + 1].slice(6); fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(s)) }\nelse if (a[0] === 'api') process.stdout.write(fs.readFileSync(${JSON.stringify(state)}, 'utf8'))\nelse process.exit(3)\n`)
   chmodSync(gh, 0o755)
@@ -620,24 +690,34 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   assert.equal(revoke('maintainer', '--reason', 'x', '--catalog', 'nope').status, 1)
   assert.equal(revoke('--reason', 'x', '--catalog', CATALOG, 'Bad_Name').status, 1)
 
+  // the key of the repository: printed, never run; it stops every package of the repository
+  const key = (stdout) => {
+    assert.match(stdout, /^PUB_BREW: not changed; it admits repositories, not packages\. A revoked package does not come back by its next release: the tap refuses to publish over the sign of a revocation$/m)
+    assert.match(stdout, /^ownership\.yml: not changed; a revocation does not free a name, its line stays\. Removing the line frees the name: a maintainer's commit of its own$/m)
+    assert.ok(
+      stdout.includes(`octomation/maintainer (repository 325270885), the repository of maintainer: if admitted, stays admitted. Removing its key is a separate decision of the owner and stops every package of that repository, not only maintainer; if the owner decides so: ${withdrawal({ org: 'octolab', id: 325270885 })}\n`),
+      stdout,
+    )
+  }
   // a dry run prints the plan and writes nothing: no variable, no file, no commit
   let r = revoke('maintainer', '--catalog', CATALOG, '--reason', 'the owner asked', '--hub', hub, '--package', ROOT, '--dry-run')
   assert.equal(r.status, 0, r.stderr + r.stdout)
-  assert.match(r.stdout, /^PUB_BREW: would remove maintainer: \{"sushi":1\}$/m)
+  key(r.stdout)
   assert.match(r.stdout, /^would commit:\nchore\(maintainer\): revoke\n\nReason: the owner asked\n\n- catalog\/maintainer\/ removed\n- history\/maintainer\/ removed\n- Formula\/maintainer\.rb: disable!$/m)
-  assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, JSON.stringify({ maintainer: 325270885, sushi: 1 }))
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, value)
   assert.ok(existsSync(join(hub, 'catalog/maintainer')))
   assert.equal(git(hub, 'status', '--porcelain'), '')
   assert.equal(git(hub, 'rev-list', '--count', 'HEAD').trim(), '1')
 
   r = revoke('--catalog', CATALOG, '--reason', 'the owner asked', '--hub', hub, '--package', ROOT, '--no-push', 'maintainer')
   assert.equal(r.status, 0, r.stderr + r.stdout)
-  assert.match(r.stdout, /^PUB_BREW: removed maintainer$/m)
-  assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, '{"sushi":1}')
+  key(r.stdout)
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).value, value, 'PUB_BREW stays as it is')
   assert.match(r.stdout, /^OK 1 record\(s\)$/m, 'the check of the tap ran before the commit')
   assert.match(r.stdout, /^1 commit\(s\) not pushed \(--no-push\)$/m)
   assert.ok(!existsSync(join(hub, 'catalog/maintainer')) && !existsSync(join(hub, 'history/maintainer')))
   assert.ok(isRevoked(readFileSync(join(hub, 'Formula/maintainer.rb'), 'utf8')))
+  assert.match(readFileSync(join(hub, 'ownership.yml'), 'utf8'), /^maintainer: \{"325270885": "octomation\/maintainer"\}$/m, 'the name stays held')
   const message = git(hub, 'log', '-1', '--format=%B')
   assert.match(message, /^chore\(maintainer\): revoke\n\nReason: the owner asked\n\n- catalog\/maintainer\/ removed\n- history\/maintainer\/ removed\n- Formula\/maintainer\.rb: disable!\n/)
   assert.equal(git(origin, 'rev-list', '--count', 'main').trim(), '1', 'nothing pushed')
@@ -645,7 +725,8 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   // the second run finishes it: nothing left to remove, the commit pushed
   r = revoke('--catalog', CATALOG, '--reason', 'the owner asked', '--hub', hub, '--package', ROOT, 'maintainer')
   assert.equal(r.status, 0, r.stderr + r.stdout)
-  assert.match(r.stdout, /^PUB_BREW: none of the names is there; nothing to remove$/m)
+  // the card is gone: its repository is read in the tap's git history
+  key(r.stdout)
   assert.match(r.stdout, /^the tap holds nothing of the names to remove$/m)
   assert.match(r.stdout, /^pushed 1 commit\(s\)$/m)
   assert.equal(git(origin, 'rev-list', '--count', 'main').trim(), '2')
@@ -664,8 +745,7 @@ test('revoke: a trial run on a clone with a bare origin and a stand-in gh', () =
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /change\(s\) of an interrupted run are taken as they are/)
   assert.match(readFileSync(join(hub, 'Casks/sushi.rb'), 'utf8'), /disable! date: "\d{4}-\d\d-\d\d", because: "revoked: x"/)
-  const calls = readFileSync(join(base, 'gh.log'), 'utf8').trim().split('\n')
-  assert.ok(calls.every((c) => c.startsWith('api ') && c.includes('orgs/octolab/actions/variables/PUB_BREW')), calls.join('\n'))
+  assert.ok(!existsSync(join(base, 'gh.log')), 'gh was never called: the tap is a clone, the variable is the owner\'s')
 })
 
 // edge cases: concurrent runs, multi-line revocations, migrations
@@ -679,7 +759,24 @@ test('revoke: an earlier disable! or deprecate! over several lines goes whole; t
   assert.ok(!REVOKED.test('  disable! date: "2026-01-01", because: :unmaintained\n  desc "revoked"'))
 })
 
-test('revoke: without the check of the tap nothing changes, PUB_BREW included', async () => {
+test('revoke: the command that takes a key out runs on a gate of the form only; null and the earlier form stop it', { skip: !HAS_JQ && 'no jq' }, () => {
+  const del = withdrawal({ org: 'octolab', id: 325270885 })
+  let r = ghCommand(del, { value: '{"1": "octopot/sushi", "325270885": "octomation/maintainer"}' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.value), { 1: 'octopot/sushi' })
+  for (const value of ['{"maintainer": 325270885, "sushi": 1}', 'null', '[]', '{"325270885": 1}']) {
+    r = ghCommand(del, { value })
+    assert.notEqual(r.status, 0, value)
+    assert.equal(r.value, value, `${value}: not written`)
+    assert.match(r.stderr, /PUB_BREW is not in the form \{"<repository id>": "owner\/repo"\}/, value)
+  }
+  // the template for a repository the tap does not name runs too
+  r = ghCommand(`id="$(gh api repos/octomation/maintainer -q .id)" && ${withdrawal({ org: 'octolab', id: '"$id"' })}`, { value: '{"4242": "o/r", "1": "x/y"}' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.value), { 1: 'x/y' })
+})
+
+test('revoke: without the check of the tap nothing changes; the command names the organization of the tap', async () => {
   const dir = scratch('revoke-nocheck-')
   const log = join(dir, 'gh.log')
   const gh = join(dir, 'gh')
@@ -687,9 +784,30 @@ test('revoke: without the check of the tap nothing changes, PUB_BREW included', 
   chmodSync(gh, 0o755)
   await assert.rejects(revokeMain(['--catalog', CATALOG, '--reason', 'r', '--hub', dir, '--package', join(dir, 'none'), 'x'], { BREW_REVOKE_GH: gh }, { log: () => {} }), /catalog-check\.mjs: not found; nothing changed/)
   assert.ok(!existsSync(log), 'gh was not called')
-  // the variable is the one of the organization that owns the tap
-  await revokeMain(['--catalog', 'acme/homebrew-tap', '--reason', 'r', '--hub', dir, '--package', ROOT, '--dry-run', 'x'], { BREW_REVOKE_GH: gh }, { log: () => {} }).catch(() => {})
-  assert.match(readFileSync(log, 'utf8'), /^api orgs\/acme\/actions\/variables\/PUB_BREW$/m)
+  // the variable is the one of the organization that owns the tap, --org another one
+  const hub = join(dir, 'hub')
+  mkdirSync(join(hub, 'catalog/x'), { recursive: true })
+  git(hub, 'init', '-q', '-b', 'main')
+  writeFileSync(join(hub, 'catalog/x/index.json'), JSON.stringify({ repository_id: 9, repository: 'acme/x' }))
+  for (const [more, org] of [[[], 'acme'], [['--org', 'other'], 'other']]) {
+    const lines = []
+    await revokeMain(['--catalog', 'acme/homebrew-tap', '--reason', 'r', '--hub', hub, '--package', ROOT, '--dry-run', ...more, 'x'], { BREW_REVOKE_GH: gh }, { log: (l) => lines.push(l) })
+    assert.ok(lines.some((l) => l.startsWith('acme/x (repository 9), the repository of x: if admitted, stays admitted.') && l.endsWith(withdrawal({ org, id: 9 }))), lines.join('\n'))
+  }
+  rmSync(join(hub, 'catalog'), { recursive: true })
+  // a name whose card is gone, with a file of its history left
+  mkdirSync(join(hub, 'history/h'), { recursive: true })
+  writeFileSync(join(hub, 'history/h/v1.0.0.json'), JSON.stringify({ repository_id: 11 }))
+  // a name nothing in the tap names the repository of
+  let lines = []
+  await revokeMain(['--catalog', 'acme/homebrew-tap', '--reason', 'r', '--hub', hub, '--package', ROOT, '--dry-run', 'h', 'nobody'], { BREW_REVOKE_GH: gh }, { log: (l) => lines.push(l) })
+  assert.ok(lines.some((l) => l.startsWith('the repository (repository 11), the repository of h: if admitted, stays admitted.')), lines.join('\n'))
+  assert.ok(lines.includes(
+    'nobody: no card or history in the tap names the repository, so it is not known. If the owner decides to remove its key, they find the repository (the Source: trailer of the tap\'s commits of the name names it) and run, with it in place of <owner/repo>: ' +
+      `id="$(gh api repos/<owner/repo> -q .id)" && ${withdrawal({ org: 'acme', id: '"$id"' })}`,
+  ), lines.join('\n'))
+  lines = []
+  assert.ok(!existsSync(log), 'gh was not called')
 })
 
 test('place: an area that holds another marker is a broken pair: refused', () => {

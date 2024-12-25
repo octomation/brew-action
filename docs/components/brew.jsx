@@ -31,7 +31,7 @@ export function Command({ children, label, prompt = '$' }) {
 
 // In the order the action checks them (scripts/publish.mjs).
 const CHECKS = [
-  ['PUB_BREW', 'the tap admits maintainer from octomation/maintainer'],
+  ['PUB_BREW', 'the tap admits octomation/maintainer'],
   ['v0.6.2', 'a published release, not a prerelease'],
   ['class Maintainer', 'the Formula of the name maintainer'],
   ['version "0.6.2"', 'the release, nothing else'],
@@ -140,13 +140,13 @@ export function GateFigure() {
   return (
     <div className="ba-decide">
       <div className="ba-decide-run">
-        <p className="ba-decide-state">octolab › Settings › Variables › <b>PUB_BREW</b> = {'{"maintainer":325270885, …}'}, shared with octolab/homebrew-tap; no key harness.</p>
+        <p className="ba-decide-state">octolab › Settings › Variables › <b>PUB_BREW</b> = {'{"325270885": "octomation/maintainer", …}'}, shared with octolab/homebrew-tap; no key for lifeosm/harness.</p>
         <div className="ba-annotation is-fail">
           <b>✕ Publishing the Formula</b>
-          <code>{`::error::octolab/homebrew-tap does not admit harness from lifeosm/harness. The owner admits it: id="$(gh api repos/lifeosm/harness -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" && … && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null && …. Then run the job again.`}</code>
+          <code>{`::error::octolab/homebrew-tap does not admit lifeosm/harness (repository 1475521890). The owner admits it: id="$(gh api repos/lifeosm/harness -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" && … && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null && …. Then run the job again.`}</code>
         </div>
         <div className="ba-annotation is-log"><code>$ gh run rerun 1234567890 --failed</code></div>
-        <p className="ba-decide-result">Nothing of the release was read and nothing was written to the tap. The owner adds the name with the repository’s id once; the rerun publishes, and GoReleaser does not run again.</p>
+        <p className="ba-decide-result">Nothing of the release was read and nothing was written to the tap. The owner adds the repository by its id once, for every package it publishes; the rerun publishes, and GoReleaser does not run again.</p>
       </div>
     </div>
   )
@@ -255,7 +255,7 @@ export function RecordFigure() {
         {'  '}{k('"tag"')}: {s('"v1.2.0"')}, {k('"sha"')}: {s('"5b7a9aba…"')}, {k('"published_at"')}: {s('"2026-11-15T10:30:00Z"')},{'\n'}
         <span className="hl">{'  '}{k('"slogan"')}: {s('"Launch from anywhere"')},</span>{'\n'}
         {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/acme/rocket/releases/tag/v1.2.0"')} {'}'},{'\n'}
-        {'  '}{k('"written_by"')}: {s('"octomation/brew-action@v0.2.4"')},{'\n'}
+        {'  '}{k('"written_by"')}: {s('"octomation/brew-action@v0.3.0"')},{'\n'}
         <span className="hl">{'  '}{k('"project"')}: {'{'} {k('"name"')}: {s('"rocket"')}, {k('"title"')}: {s('"Rocket"')}, {k('"emoji"')}: {s('"🚀"')},</span>{'\n'}
         <span className="hl">{'    '}{k('"about"')}: {s('"Launches local services from the command line."')},</span>{'\n'}
         <span className="hl">{'    '}{k('"kind"')}: {s('"service"')}, {k('"theme"')}: {s('"dev-workflow"')}, {k('"family"')}: {s('"acme"')}, {k('"status"')}: {s('"active"')}, … {'}'},</span>{'\n'}

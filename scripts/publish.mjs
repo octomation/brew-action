@@ -3,19 +3,22 @@
 // catalog/<name>/index.json (profile published) and the picture and icon
 // that pass their checks, in one GitHub-signed commit on main of the tap,
 // then the tag <name>--vX.Y.Z on that commit. The tap's hugs.json must take
-// the records of this contract and its PUB_BREW must admit the package
-// first; the record and the file of the version are checked against the
+// the records of this contract and its PUB_BREW must admit the repository
+// first; the name must be free or this repository's in the tap's
+// ownership.yml, which the first publication of a name claims in the same
+// commit; the record and the file of the version are checked against the
 // contract (schema/hugs) before anything is written. What the project gets wrong in its card is a null
 // and a warning, never a refusal: publish refuses on the identity,
 // the admission and the artifact only.
 
 import { cardFacts, factsOf, inapplicable, kindAgainstFact, channelWarnings, serviceOf, SERVICE_URL } from './channel.mjs'
-import { admitted } from './gate.mjs'
-import { historyPath, notesOf, utc, versionOf } from './history.mjs'
-import { neighborsOf } from './link.mjs'
+import { admitted, VARIABLE } from './gate.mjs'
+import { historyDir, historyPath, notesOf, utc, versionOf } from './history.mjs'
+import { isRevoked, neighborsOf } from './link.mjs'
 import { diagnosticText, logger } from './log.mjs'
+import { claim, FILE as OWNERSHIP, formatOwnership, heldBy, notHolder, OwnershipError, readOwnership } from './ownership.mjs'
 import {
-  checkName, checkPackage, compareVersions, isPrerelease, KINDS, otherKind, packagePath, packageVersion, parseVersion, RefusedError,
+  checkName, checkPackage, compareVersions, isPackageName, isPrerelease, KINDS, otherKind, packagePath, packageVersion, parseVersion, RefusedError,
   REPOSITORY, sourcesOf, UsageError,
 } from './package.mjs'
 import { canonical, isCard, isFormer, MEDIA, parseRecord, PUBLISHER, recordDir, recordOf, recordPath, releaseTag, sameRecord, trailers } from './record.mjs'
@@ -27,6 +30,95 @@ import { ATTEMPTS, backoff, commitOn, createTag, diff, existingTag, headOf, tagH
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const refuse = (message) => {
   throw new RefusedError(message)
+}
+
+// REVOKED_IN_TAP is the refusal of a package the tap holds revoked: the
+// revocation is the tap's rule, and it holds whether the repository is
+// still admitted or not.
+const revokedInTap = (name) => `${name} is revoked in the tap; a maintainer lifts the revocation first`
+
+const isId = (id) => Number.isSafeInteger(id) && id > 0
+
+// recordId reads the repository a record of the tap names: its
+// repository_id, or undefined for a record of brew-action v0.1.0, which
+// names its repository only by name. A record that is not JSON, or names no
+// repository at all, is refused: a damaged record never passes.
+export function recordId(catalog, path, bytes) {
+  const r = parseRecord(bytes)
+  if (r === null || typeof r !== 'object' || Array.isArray(r)) refuse(`${catalog}: ${path} is not a JSON object; a maintainer has to look at it`)
+  if (isId(r.repository_id)) return r.repository_id
+  if (isFormer(r) && r.repository_id === undefined && typeof r.repository === 'string') return undefined
+  refuse(`${catalog}: ${path} names no repository_id of a repository; a maintainer has to look at it`)
+}
+
+// recordsOf reads the records of a name at ref, fail closed: [{ path, id }]
+// of its card and of every file under history/<name>/. Anything there that
+// is not a readable record of a repository is refused.
+async function recordsOf(rest, catalog, name, ref) {
+  const out = []
+  const card = await tapFile(rest, catalog, recordPath(name), ref)
+  if (card) out.push({ path: recordPath(name), id: recordId(catalog, recordPath(name), card) })
+  const dir = historyDir(name)
+  for (const e of await tapList(rest, catalog, dir, ref)) {
+    const at = `${dir}/${e.name}`
+    if (e.type !== 'file' || !e.name.endsWith('.json')) refuse(`${catalog}: ${at} is not a file of a version; a maintainer has to look at it`)
+    const v = parseRecord(await tapFile(rest, catalog, at, ref))
+    if (v === null || typeof v !== 'object' || !isId(v.repository_id)) refuse(`${catalog}: ${at} names no repository_id of a repository; a maintainer has to look at it`)
+    out.push({ path: at, id: v.repository_id })
+  }
+  return out
+}
+
+// owning decides the name by the tap's ownership.yml at head: a missing or
+// unreadable file and a line of another repository refuse; so do records
+// of the name that its line, or the claim, would not cover, and a package
+// file of a name with no line and no card of this repository (the tap is
+// inconsistent: a maintainer fixes it). Returns null when the line is this
+// repository's as it stands, else { bytes, notice }: the file with the line
+// claimed or its label rewritten, written in the same commit as the record.
+export async function owning(rest, catalog, name, head, repo, src = null) {
+  let entries
+  try {
+    entries = readOwnership(await tapFile(rest, catalog, OWNERSHIP, head), { isName: isPackageName })
+  } catch (err) {
+    if (err instanceof OwnershipError) refuse(`${catalog}: ${err.message}`)
+    throw err
+  }
+  const c = claim(entries, name, repo.id, repo.full_name)
+  if (c.status === 'held') refuse(heldBy(name, c.entry))
+  const line = entries.get(name)
+  const records = await recordsOf(rest, catalog, name, head)
+  for (const r of records) {
+    if (line && r.id !== undefined && String(r.id) !== line.id) refuse(`${catalog}: ${notHolder(r.path, r.id, name, line)}`)
+    if (!line && r.id !== repo.id) {
+      refuse(`${catalog}: ${r.path} is of ${r.id === undefined ? 'a repository named only by name' : `repository ${r.id}`}, and ${OWNERSHIP} has no line of ${name}; the tap is inconsistent, a maintainer fixes it`)
+    }
+  }
+  // no line, and a package file of the name without a card of this
+  // repository: the claim stands only on a file that installs from this
+  // repository's releases (GoReleaser's push of the same release, a file
+  // from before the records, the former name of a renamed repository);
+  // any other is the tap's inconsistency
+  if (!line && !records.some((r) => r.path === recordPath(name))) {
+    for (const k of Object.values(KINDS)) {
+      const p = `${k.dir}/${name}.rb`
+      const b = await tapFile(rest, catalog, p, head)
+      if (b && !(await installsFrom(b.toString('utf8'), repo, src))) refuse(`${catalog}: ${p} is in the tap, and neither ${OWNERSHIP} nor a card of this repository says whose ${name} is; the tap is inconsistent, a maintainer fixes it`)
+    }
+  }
+  return c.status === 'yours' ? null : { bytes: Buffer.from(formatOwnership(c.entries)), notice: c.notice }
+}
+
+// installsFrom tells whether a package file downloads from the releases of
+// the repository: by its name, or by a former name GitHub answers with its
+// id (src, the source client's rest).
+async function installsFrom(text, repo, src) {
+  const sources = sourcesOf(text)
+  if (sources.size !== 1) return false
+  const [only] = sources
+  if (only === repo.full_name.toLowerCase()) return true
+  const found = src ? await src('GET', `/repos/${only}`).catch(() => null) : null
+  return found?.id === repo.id
 }
 
 const publisherRepository = (publisher) => /^([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)@v\d+\.\d+\.\d+$/.exec(publisher || '')?.[1] ?? null
@@ -129,11 +221,15 @@ export async function publish(opts, deps = {}) {
   log(`${catalog} is a tap of contract 1 and later`)
 
   // the gate: who may publish is decided in GitHub, by the id of the
-  // repository, before the release is read and anything is written
+  // repository, before the release is read and anything is written. It
+  // admits the repository, not the name: which repository a name belongs to
+  // is the tap's rule, kept by ownership.yml below
   const repo = await sourceRepository(src.rest, caller, opts.repositoryId)
-  const gate = await admitted({ rest: cat.rest, catalog, name, repository: caller, repositoryId: repo.id })
+  const gate = await admitted({ rest: cat.rest, catalog, repository: caller, repositoryId: repo.id })
   if (gate.status !== 'admitted') refuse(gate.reason)
-  log(`${catalog} admits ${name} from ${caller}`)
+  log(`${catalog} admits ${caller}`)
+  // the owner's to do: a warning under the variable's name
+  if (gate.warning) warn(gate.warning, { title: VARIABLE, command: gate.command })
 
   // a GitHub release marked a draft or a prerelease is no stable release
   // either: the same skip, with nothing written
@@ -149,10 +245,15 @@ export async function publish(opts, deps = {}) {
   const now = deps.now || (() => new Date())
   const startHead = await headOf(cat.rest, catalog)
   const held = (await tapFile(cat.rest, catalog, path, startHead))?.toString('utf8') ?? null
+  // a revoked package stays revoked: its next release does not bring it back
+  if (held !== null && isRevoked(held)) refuse(revokedInTap(name))
+  // the name belongs to one repository: its line of ownership.yml, read
+  // before anything else of the package and again on every attempt
+  await owning(cat.rest, catalog, name, startHead, repo, src.rest)
   const heldVersion = held === null ? null : packageVersion(held)
   // a tag older than the tap's: only the file of its version
   if (heldVersion && parseVersion(`v${heldVersion}`) && compareVersions(`v${heldVersion}`, tag) > 0) {
-    return olderTag({ opts, deps, name, tag, kind, path, repo, release, base, done, log, warn, now })
+    return olderTag({ opts, deps, name, tag, kind, path, repo, release, base, done, log, notice, warn, now })
   }
   let text = opts.text
   if (text === null || text === undefined) {
@@ -213,7 +314,6 @@ export async function publish(opts, deps = {}) {
   // file, the date of the tap's tag, else the moment of this publication
   const hpath = historyPath(name, tag)
   const hbefore = parseRecord(await tapFile(cat.rest, catalog, hpath, startHead))
-  if (hbefore && hbefore.repository_id !== repo.id) refuse(`${catalog}: ${hpath} is of repository ${hbefore.repository_id}, not ${repo.id}; a maintainer has to look at it`)
   if (hbefore?.sha && hbefore.sha !== release.sha) refuse(`${catalog}: ${hpath} names ${hbefore.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`)
   const listedAt = hbefore?.listed_at ?? (tagged ? await tagDate(cat.rest, catalog, tagged) : null) ?? utc(now())
   const version = versionOf({
@@ -232,10 +332,14 @@ export async function publish(opts, deps = {}) {
     const head = await headOf(cat.rest, catalog)
     const read = (p) => tapFile(cat.rest, catalog, p, head)
     const want = new Map(files)
+    // the name: free (claimed in this commit) or this repository's
+    const owned = await owning(cat.rest, catalog, name, head, repo, src.rest)
+    if (owned) want.set(OWNERSHIP, owned.bytes)
 
     const other = packagePath(otherKind(kind), name)
     if (await read(other)) refuse(`${catalog} holds ${other}: a name is either a Formula or a Cask; a maintainer moves it first`)
     const current = (await read(path))?.toString('utf8') ?? null
+    if (current !== null && isRevoked(current)) refuse(revokedInTap(name))
     if (current !== null) {
       const sources = sourcesOf(current)
       // a package from before any record with the id: GitHub redirects the
@@ -261,7 +365,6 @@ export async function publish(opts, deps = {}) {
     // the file of this version as it is now: its commit never changes and
     // its listed_at stays as first written
     const hnow = parseRecord(await read(hpath))
-    if (hnow && hnow.repository_id !== repo.id) refuse(`${catalog}: ${hpath} is of repository ${hnow.repository_id}, not ${repo.id}; a maintainer has to look at it`)
     const rnow = parseRecord(await read(recordPath(name)))
     if ((isCard(rnow) || isFormer(rnow)) && rnow.tag === tag && rnow.sha && rnow.sha !== release.sha) refuse(`${catalog}: ${recordPath(name)} names ${rnow.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`)
     if (hnow?.sha && hnow.sha !== release.sha) refuse(`${catalog}: ${hpath} names ${hnow.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`)
@@ -269,13 +372,6 @@ export async function publish(opts, deps = {}) {
     if (hnow?.listed_at && hnow.listed_at !== version.listed_at) want.set(hpath, Buffer.from(canonical({ ...version, listed_at: hnow.listed_at })))
     const recordBytes = await read(recordPath(name))
     const recorded = parseRecord(recordBytes)
-    // a record names its repository by id; one of brew-action v0.1.0, which
-    // this version does not read as a card, still by name: the guard keeps
-    // a publication from replacing the record of another project
-    const elsewhere = Number.isSafeInteger(recorded?.repository_id)
-      ? recorded.repository_id !== repo.id
-      : typeof recorded?.repository === 'string' && !who.sources.some((s) => s.toLowerCase() === recorded.repository.toLowerCase())
-    if (elsewhere) refuse(`${catalog}: ${recordPath(name)} describes ${recorded.repository}, not ${caller}; set the name input, or a maintainer moves it`)
     // the same release, published by a newer action: keep what it wrote
     const ours = publisherVersion(opts.publisher, publishers)
     const theirs = publisherVersion(recorded?.written_by, publishers)
@@ -315,6 +411,7 @@ export async function publish(opts, deps = {}) {
       return done('unchanged', { 'tagged-commit': sha })
     }
     if (opts.dryRun) {
+      if (owned) log(`would write ${OWNERSHIP}: ${owned.notice}`)
       log(`would commit ${additions.length + deletions.length} change(s)${tagged ? `; ${ctag} stays at ${tagged}` : ` and tag ${ctag}`}`)
       return done('publish', { record })
     }
@@ -333,6 +430,7 @@ export async function publish(opts, deps = {}) {
       continue
     }
     log(`published ${created.url}`)
+    if (owned) notice(owned.notice)
     // the commit this run wrote is a publication of this release by construction
     const sha = tagged ? keepTag() : await createTag(cat.rest, catalog, ctag, created.oid, who, log)
     return done('publish', { changed: true, 'catalog-commit': created.oid, 'tagged-commit': sha, record })
@@ -350,7 +448,7 @@ async function tagDate(rest, catalog, sha) {
 // writes or updates the file of that version only; the record, the package
 // and the tap's tags stay. The file of the package of that version is not
 // needed: the tap serves only the current one, and the history names the kind.
-async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base, done, log, warn, now }) {
+async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base, done, log, notice, warn, now }) {
   const cat = deps.catalogClient
   const src = deps.sourceClient
   const catalog = opts.catalog
@@ -368,8 +466,8 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
     // the file of a version stands next to a card of this contract: without
     // one the current version is published first
     if (!isCard(recorded)) refuse(`${catalog} has no card of contract 1 for ${name}; publish its current version first, then ${tag} writes its file of the version`)
-    if (Number.isSafeInteger(recorded?.repository_id) && recorded.repository_id !== repo.id) refuse(`${catalog}: ${recordPath(name)} describes ${recorded.repository}, not ${caller}; set the name input, or a maintainer moves it`)
-    if (before && before.repository_id !== repo.id) refuse(`${catalog}: ${hpath} is of repository ${before.repository_id}, not ${repo.id}; a maintainer has to look at it`)
+    // the name: this repository's line of ownership.yml, or claimed now
+    const owned = await owning(cat.rest, catalog, name, head, repo, src.rest)
     if (before?.sha && before.sha !== release.sha) refuse(`${catalog}: ${hpath} names ${before.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`)
     const ctag = releaseTag(name, tag)
     const tref = await cat.rest('GET', `/repos/${catalog}/git/ref/tags/${ctag}`)
@@ -392,17 +490,25 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
     const bytes = Buffer.from(canonical(version))
     const invalid = (deps.vet || vet)(cue, bytes.toString('utf8'), '#BrewVersion')
     if (invalid.length) refuse(`the file of version ${tag} of ${name} does not pass the contract (#BrewVersion):\n${invalid.join('\n')}`)
-    if (before && sameRecord(before, version)) {
+    if (before && sameRecord(before, version) && !owned) {
       log(`${catalog} already holds ${hpath}`)
       return done('unchanged', { 'catalog-tag': '' })
     }
-    log(`${hpath}:\n${diff(before ? canonical(before) : '', bytes.toString('utf8'))}`)
+    const additions = []
+    if (!(before && sameRecord(before, version))) {
+      log(`${hpath}:\n${diff(before ? canonical(before) : '', bytes.toString('utf8'))}`)
+      additions.push({ path: hpath, contents: bytes.toString('base64') })
+    }
+    if (owned) {
+      log(`${opts.dryRun ? 'would write ' : ''}${OWNERSHIP}: ${owned.notice}`)
+      additions.push({ path: OWNERSHIP, contents: owned.bytes.toString('base64') })
+    }
     if (opts.dryRun) return done('history', { 'catalog-tag': '' })
     const created = await commitOn(cat.graphql, catalog, {
       head,
       headline: `chore(${name}): record ${tag}`,
       body: trailers({ repository: caller, sha: release.sha, publisher: opts.publisher }).join('\n'),
-      additions: [{ path: hpath, contents: bytes.toString('base64') }],
+      additions,
       deletions: [],
     })
     if (!created) {
@@ -411,6 +517,7 @@ async function olderTag({ opts, deps, name, tag, kind, path, repo, release, base
       continue
     }
     log(`published ${created.url}`)
+    if (owned) notice(owned.notice)
     return done('history', { changed: true, 'catalog-commit': created.oid, 'catalog-tag': '' })
   }
 }

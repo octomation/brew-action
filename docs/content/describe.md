@@ -14,7 +14,7 @@ asks, on a working copy of the tap; the result is committed as an
 ordinary change of the tap.
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.2.4 \
+GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.3.0 \
   describe --hub ../homebrew-tap --catalog octolab/homebrew-tap \
   --links install.links.json --links skills.links.json --links vanity.links.json
 ```
@@ -69,7 +69,7 @@ packages, keyed by repository id, with its action's `link --hub`; the
 tap's own is
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.4 link --hub ../homebrew-tap --catalog octolab/homebrew-tap > brew.links.json
+npx --yes github:octomation/brew-action#v0.3.0 link --hub ../homebrew-tap --catalog octolab/homebrew-tap > brew.links.json
 ```
 
 `--links <file>` hands `describe` the file of another showcase, once per
@@ -95,6 +95,18 @@ its version, its `listed_at` kept. The
 releases of the repository are not imported one by one: only what the tap
 has held.
 
+## ownership.yml
+
+Every package it describes or keeps whose name has no line in the
+working copy's [`ownership.yml`](/publish/#ownershipyml) gets one, for the
+repository of its record; a working copy with no file gets one, seeded
+first from the `repository_id` of its cards and files of versions (a name
+whose records name two repositories refuses the run), and a log line follows the package's: `tool: claimed in
+ownership.yml for owner/tool (repository 123456789)`. A line of another
+repository leaves the package untouched, and a file that breaks its form
+writes nothing at all. A revoked package keeps the line it has; without
+one, the check of the tap refuses it until a maintainer adds it.
+
 ## Checked before it writes
 
 A package that fails keeps what it has, is listed with the reason, and
@@ -115,7 +127,7 @@ maintainer: kept
 sushi: written, 6 file(s)
 warning: sushi: thumb: warning, no docs/public/thumb.png; the field is null
 the records pass the check of the tap: 11 record(s)
-wrote 12 and deleted 1 file(s); commit them as a change of the tap, with the trailer Publisher: octomation/brew-action@v0.2.4
+wrote 12 and deleted 1 file(s); commit them as a change of the tap, with the trailer Publisher: octomation/brew-action@v0.3.0
 ```
 
 `--name` describes one package; `--catalog` names the tap the working copy

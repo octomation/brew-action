@@ -6,9 +6,9 @@ description: The command line of brew-action — check prints the card the tap w
 # Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.4 check [--name NAME] [--formula FILE | --cask FILE] \
+npx --yes github:octomation/brew-action#v0.3.0 check [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.4 check --release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.3.0 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
 ```
 
@@ -52,15 +52,28 @@ the tag:
   `kind--service`, a Cask with an `app` without `kind--app`, or the
   reverse;
 - `--service-url` or `--service-open` for a package without a service;
-- a package file that gives no platform: the card names one at least.
+- a package file that gives no platform: the card names one at least;
+- with `--catalog`, a name the tap's [`ownership.yml`](/publish/#ownershipyml)
+  gives to another repository, `<name>: held by <owner/repo> (repository
+  <id>)`, and a file there that breaks its form. A name that is this
+  repository's, or free, is a note: `<name>: yours`, `<name>: free,
+  claimed by the first publication; a maintainer can reserve it now`. A
+  file it cannot read, the raw file of a public tap without a token or
+  through the API with `GITHUB_TOKEN`, is a warning, `not checked:
+  ownership.yml of <tap> is not readable`, never a pass. Without
+  `--catalog` the name is not checked, and a note says so:
+  `ownership.yml is not checked: no catalog-repository`.
 
 Everything else is a warning: a missing description or emoji, a homepage
 that is not https, no `kind--…` or `theme--…` topic, a README without a
 heading or a paragraph, a missing picture or icon; a Formula license
 other than the repository's; a service without an address; no package
 file to compare the kind with. In the action, `command: check` with a
-`token` also asks the tap's gate and refuses a name `PUB_BREW` does not
-admit, and refuses a repository whose id is not the workflow's.
+`token` also asks the tap's gate, the publisher's own question: would
+the tap admit my publication? It refuses a repository whose id is not a
+key of `PUB_BREW`, and a `note:` names a key whose value no longer names
+the repository. It refuses a repository whose id is not the workflow's
+too.
 
 A `note:` line prints the axes as read, and one more names each value
 outside the values in use: no refusal and no warning, since the values are
@@ -130,9 +143,9 @@ Formula/maintainer.rb: Formula maintainer v0.6.2, 4 download(s) from octomation/
 ## The link
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.4 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.3.0 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
   [--tag TAG] [--name NAME] [--repository OWNER/NAME] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.4 link --hub DIR --catalog OWNER/NAME
+npx --yes github:octomation/brew-action#v0.3.0 link --hub DIR --catalog OWNER/NAME
 ```
 
 The first form is `command: link`: it prints the `#BrewRef` the other

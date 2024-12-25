@@ -12,6 +12,6 @@
     "release": "https://github.com/tact-app/reminders/releases/tag/v0.1.0"
   },
   "notes": null,
-  "written_by": "octomation/brew-action@v0.2.4",
+  "written_by": "octomation/brew-action@v0.3.0",
   "package": "formula"
 }

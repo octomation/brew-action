@@ -173,13 +173,15 @@ export async function cli(argv, io = {}) {
         serviceUrl: values['service-url'],
         serviceOpen: values['service-open'],
       },
-      { sourceClient: clients.source, catalogClient: clients.tap },
+      { sourceClient: clients.source, catalogClient: clients.tap, raw: clients.raw ?? null },
     )
     out.write(asciiJSON(result.preview))
     for (const n of result.notes ?? []) err.write(`note: ${n}\n`)
+    if (result.ownership && ['yours', 'free', 'unchecked'].includes(result.ownership.status)) err.write(`note: ${result.ownership.message}\n`)
     for (const w of result.warnings) err.write(`warning: ${w}\n`)
+    if (result.gateWarning) err.write(`warning: ${result.gateWarning.message}\n`)
     for (const r of result.refusals) err.write(`refused: ${r}\n`)
-    err.write(`${result.refusals.length ? 'refused' : 'passed'}: ${result.refusals.length} refusal(s), ${result.warnings.length} warning(s)\n`)
+    err.write(`${result.refusals.length ? 'refused' : 'passed'}: ${result.refusals.length} refusal(s), ${result.warnings.length + (result.gateWarning ? 1 : 0)} warning(s)\n`)
     return result.refusals.length ? 1 : 0
   } catch (e) {
     err.write(`${e.message}\n`)

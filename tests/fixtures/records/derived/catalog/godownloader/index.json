@@ -11,7 +11,7 @@
   "links": {
     "release": "https://github.com/kamilsk/godownloader/releases/tag/v0.1.23"
   },
-  "written_by": "octomation/brew-action@v0.2.4",
+  "written_by": "octomation/brew-action@v0.3.0",
   "project": {
     "name": "godownloader",
     "title": null,

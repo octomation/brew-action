@@ -26,38 +26,52 @@ writes nothing when it refuses:
 | `octolab/homebrew-tap: hugs.json names no contract number (schema); its owner fixes it` | `schema` is an integer, `1` |
 | `octolab/homebrew-tap accepts contract 0, and this action writes contract 1: the tap moves to a version of Hugs that accepts 1 first` | the tap moves first, then the projects publish |
 
-## The tap does not admit the package
+## The tap does not admit the repository
 
 ```text
-octolab/homebrew-tap does not admit tool from owner/tool. The owner admits it: id="$(gh api repos/owner/tool -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null && gh variable get PUB_BREW --org octolab | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
+octolab/homebrew-tap does not admit owner/tool (repository 123456789). The owner admits it: id="$(gh api repos/owner/tool -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r owner/tool 'if type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string") then . + {($id): $r} else error("PUB_BREW is not in the form {\"<repository id>\": \"owner/repo\"}") end')" && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null && gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'. Then run the job again.
 ```
 
-`PUB_BREW` has no key `tool`. The owner of the tap's organization runs
-the command: it reads the variable, adds the name with the id of the
-repository, writes the value back, and reads it again to see the pair
-survived a concurrent edit. Every step must succeed before the next, so an
-empty read never overwrites the registry, and the write changes the value
-alone: the taps the variable is shared with stay as they are. Then rerun
-the job. `publish` and `check` with a `token` ask the same gate.
+`PUB_BREW` has no key for the id of the repository. The owner of the
+tap's organization runs the command: it reads the variable, adds the id
+of the repository with its `owner/repo`, writes the value back, and reads
+it again to see the key is there. Every step must succeed before the next,
+so an empty read never overwrites the registry, and the write changes the
+value alone: the taps the variable is shared with stay as they are. One
+key admits every package of the repository. Then rerun the job.
+`publish` and `check` with a `token` ask the same gate.
 
 ```text
-octolab/homebrew-tap has no PUB_BREW shared with it, so it admits no package. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs/octolab/actions/variables/PUB_BREW/repositories/$(gh api repos/octolab/homebrew-tap -q .id); or creates it with the first package: gh api orgs/octolab/actions/variables/PUB_BREW 2>&1 >/dev/null | grep -q 'HTTP 404' && id="$(gh api repos/owner/tool -q .id)" && v='{}' && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" && gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap --body "$v" && gh variable get PUB_BREW --org octolab | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'. Then run the job again.
+octolab/homebrew-tap has no PUB_BREW shared with it, so it admits no repository. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs/octolab/actions/variables/PUB_BREW/repositories/$(gh api repos/octolab/homebrew-tap -q .id); or creates it with the first repository: gh api orgs/octolab/actions/variables/PUB_BREW 2>&1 >/dev/null | grep -q 'HTTP 404' && id="$(gh api repos/owner/tool -q .id)" && v="$(jq -cn --arg id "$id" --arg r owner/tool '{($id): $r}')" && gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap --body "$v" && gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'. Then run the job again.
 ```
 
 The tap sees no `PUB_BREW`: the organization has none yet, or has one
 that is not shared with this tap. The action can't tell the two apart, so
 the message names both commands. The first shares an existing variable of
 selected visibility with one more tap, keeping the others; the second
-creates the variable with this package, and refuses to run when the
+creates the variable with this repository, and refuses to run when the
 organization has one already, so it never overwrites a registry the tap
 can't see.
 
+The messages of a variable not of the form `{"<repository id>": "owner/repo"}`
+are fixed: none of them quotes a key or a value of it.
+
 | Message | Fix |
 |:--|:--|
-| `octolab/homebrew-tap admits tool for another repository, not owner/tool; set the name input to another name, or the owner moves the name` | the name maps to another repository id: choose another `name`, or the owner changes the id |
 | `octolab/homebrew-tap: PUB_BREW is not valid JSON; the owner fixes the variable` | the variable must be a JSON object |
-| `octolab/homebrew-tap: PUB_BREW is not a JSON object of package name to repository id; the owner fixes the variable` | an array or a scalar: make it `{"tool":123456789}` |
-| `octolab/homebrew-tap: PUB_BREW holds a value that is not a repository id; the owner fixes the variable` | every value is a positive integer, the id, not `owner/name` |
+| `octolab/homebrew-tap: PUB_BREW is not a JSON object; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable` | an array or a scalar: make it `{"123456789": "owner/tool"}` |
+| `octolab/homebrew-tap: PUB_BREW: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable` | every key is the decimal id of a repository, such as `"123456789"`; a gate of the earlier form, package name to id, is rewritten with one key for each publishing repository |
+| `octolab/homebrew-tap: PUB_BREW: a value is not an owner/repo string; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable` | every value is the repository as `owner/repo`, a string |
+
+A warning titled `PUB_BREW`, not a failure: `octolab/homebrew-tap admits owner/tool by its
+id, but the value of its key in PUB_BREW does not name owner/tool; the
+owner may bring it up to date: …`. The repository was moved or renamed;
+the id still admits it, and the command writes its `owner/repo` as the
+value.
+
+A name another repository holds in the tap is not the gate's refusal:
+both repositories may be admitted. The tap refuses it by the card of the
+name, its history or its package file (see [the tap](#the-tap) below).
 
 ## The gate cannot be read
 
@@ -97,7 +111,6 @@ a rate limit passes with time.
 | `octolab/homebrew-tap holds Formula/tool.rb of v1.2.3 with other content: the artifact of a version never changes; a maintainer has to look at it` | the artifact of another GoReleaser run of the tag, or a Formula edited in the tap: a version is published once |
 | `octolab/homebrew-tap: tool v1.2.4 was published meanwhile, newer than v1.2.3; run it again to write the file of v1.2.3 only` | a newer release came first: rerun, and the run writes only the history file of v1.2.3 |
 | `octolab/homebrew-tap: history/tool/v1.2.3.json names …, but v1.2.3 points at …; a version never changes its commit` | the tag was moved after its publication: a maintainer has to look at it |
-| `octolab/homebrew-tap: history/tool/v1.2.3.json is of repository 123456789, not 987654321; …` | the file belongs to another repository |
 | `owner/tool: no published release v1.2.3; run the brew job after the release is published` | `needs: [ release ]`; a draft release counts as none |
 | `owner/tool: no tag v1.2.3, or it names no commit` | the release has no tag of that name, or the tag points at no commit; the action reads the tag itself, never a branch of the same name |
 | `owner/tool v1.2.3 points at <sha>, but the workflow runs on <sha>` | the brew job runs on the tag, but the tag was moved since: publish the release the tag names now, or run the job from a branch |
@@ -158,13 +171,35 @@ tool: the service has no address: neither the service-url input nor the caveats 
 |:--|:--|
 | `octolab/homebrew-tap holds tool 1.3.0, newer than v1.2.3; refusing to downgrade it` | a patch of an older line stays a GitHub release |
 | `octolab/homebrew-tap: Formula/tool.rb installs from someone/tool, not from the releases of owner/tool; set the name input, or a maintainer moves it` | the name belongs to another repository: choose another `name`. A renamed repository is not another: the action knows it by its id, from its record in the tap or from GitHub's redirect of the former name |
-| `octolab/homebrew-tap: catalog/tool/index.json describes someone/tool, not owner/tool; …` | the record belongs to another repository: the same |
 | `octolab/homebrew-tap holds Casks/tool.rb: a name is either a Formula or a Cask; a maintainer moves it first` | a maintainer removes the other kind first, with a migration in `tap_migrations.json` or `cask_renames.json` |
+| `tool is revoked in the tap; a maintainer lifts the revocation first` | the package file carries the sign of a revocation: its next release does not bring it back, admitted or not. A maintainer removes the sign by hand if the owner decides so |
+| `octolab/homebrew-tap: catalog/tool/index.json is not a JSON object; a maintainer has to look at it` (or `names no repository_id of a repository`) | a damaged card never lets the name go: a maintainer restores it |
+| `octolab/homebrew-tap: history/tool/v1.2.3.json names no repository_id of a repository; a maintainer has to look at it` (or `is not a file of a version`) | every file of the history of the name is read, and a damaged one never lets the name go: a maintainer looks at it |
 | `octolab/homebrew-tap: Formula/tool.rb is not a file; a maintainer has to look at it` | a directory or a link where the Formula goes, or in `catalog/tool/` |
 | `octolab/homebrew-tap: no main branch, or the token can't read it` | the token is not installed on the tap |
 | `main of octolab/homebrew-tap kept moving; 5 attempts failed, run it again` | many publications at once: rerun the job |
 | `graphql: 200 [{"type":"FORBIDDEN",…}]`, `POST /repos/octolab/homebrew-tap/git/refs: 403 …` | the token can't write the tap: the App needs Contents: write and its installation on the tap |
 | `octolab/homebrew-tap: tool--v1.2.3 already tags a commit that is not a publication of tool v1.2.3 by brew-action (…: its headline is "…", …); a tag never moves, a maintainer has to look at it` | someone tagged another commit: a maintainer checks it and removes the tag, then rerun |
+
+## ownership.yml
+
+`publish` reads the tap's `ownership.yml` at the head it builds on, after
+the gate, and writes nothing when it refuses:
+
+| Message | Fix |
+|:--|:--|
+| `tool is held by someone/tool (repository 123456789) in ownership.yml; choose another name, or a maintainer moves the line` | the name is another repository's, by its line: choose another `name`, or a maintainer moves the line in a commit of the tap |
+| `octolab/homebrew-tap: ownership.yml is missing; every showcase holds its names in it` | the tap has no `ownership.yml`: a maintainer adds it, a line per name its records hold |
+| `octolab/homebrew-tap: ownership.yml:3: expected <name>: {"<repository id>": "owner/repo"}` | line 3 is not of the form: no comments, blank lines, indentation or other keys |
+| `octolab/homebrew-tap: ownership.yml:3: tool is out of order; lines are sorted by name`, `…: tool appears twice` | a maintainer sorts the lines bytewise and keeps each name once |
+| `octolab/homebrew-tap: catalog/tool/index.json: repository 987654321 does not hold tool; ownership.yml gives it to owner/tool (123456789)` (also a file of `history/tool/`) | a record of another repository than the line's: the tap is inconsistent, a maintainer fixes the record or the line |
+| `octolab/homebrew-tap: catalog/tool/index.json is of repository 987654321, and ownership.yml has no line of tool; the tap is inconsistent, a maintainer fixes it` (or `is of a repository named only by name`, a record of v0.1.0) | a first publication never claims over records of another repository: a maintainer adds the line of their repository, or removes the records |
+| `octolab/homebrew-tap: Formula/tool.rb is in the tap, and neither ownership.yml nor a card of this repository says whose tool is; the tap is inconsistent, a maintainer fixes it` (or `Casks/tool.rb`) | the name has no line and its package file installs from another repository's releases (or from none): a maintainer adds the line of the repository that holds the name, or removes the file |
+
+| Notice | |
+|:--|:--|
+| `::notice::tool: claimed in ownership.yml for owner/tool (repository 123456789)` | the first publication of the name wrote its line, in the commit of the record |
+| `::notice::tool: the line of ownership.yml named owner/old-tool, now owner/tool (repository 123456789); rewritten` | the repository was renamed or moved: the label follows it, the id stays |
 
 ## The card
 
@@ -173,7 +208,7 @@ says `null`, and a warning names the field, its class and the reason. In a
 run of the action each warning starts with the package's name:
 
 ```text
-::warning::tool: project.emoji: warning, the description of the repository does not start with an emoji; the field is null
+::warning title=Brew::tool: project.emoji: warning, the description of the repository does not start with an emoji; the field is null
 ```
 
 `check` refuses on a **form error** and warns about the rest.
@@ -283,7 +318,10 @@ read the service of a Formula.
 ## The check of the tap
 
 `node <brew-action>/scripts/catalog-check.mjs .` prints every problem and
-exits 1 on any; warnings pass.
+exits 1 on any; warnings pass. It reads no organization variable: a tap's
+CI needs no access to `PUB_BREW`. Which repository a name belongs to is
+its line of `ownership.yml`, and a line without records is a
+reservation.
 
 | Problem | Fix |
 |:--|:--|
@@ -297,7 +335,11 @@ exits 1 on any; warnings pass.
 | `history/tool/v1.2.3.json: a file of the contract before number 1 (it names its writer in publisher): publish tool again with brew-action v0.2.4 or later, or describe writes the history anew` | the file of a version v0.2.0 to v0.2.3 wrote |
 | `history/tool/: no card catalog/tool/index.json of contract 1; a revocation removes both` | remove the history, or restore the card |
 | `history/tool/v1.2.3.json: its tag is "v1.2.4", the file name v1.2.3.json` | the file is named by its tag |
-| `history/tool/v1.2.3.json: repository_id …, the record's …` | the history belongs to the record's repository |
+| `ownership.yml is missing; every showcase holds its names in it` | every tap holds the file, an empty one when it holds no names: a maintainer adds it, or `describe` writes it, seeded from the records |
+| `ownership.yml:3: expected <name>: {"<repository id>": "owner/repo"}` (or `… is out of order; lines are sorted by name`, `… appears twice`) | the form of [ownership.yml](/publish/#ownershipyml); a last line without its newline is not of the form either |
+| `tool has records but no line in ownership.yml` | a name with a package file, a card or a history needs its line: a maintainer adds it; a revoked package keeps its line too |
+| `catalog/tool/index.json: repository 987654321 does not hold tool; ownership.yml gives it to owner/tool (123456789)` (also a file of `history/tool/`) | a name belongs to one repository, the line's: the record or the line is wrong |
+| `Casks/tool.rb: Formula/tool.rb holds the name too; a name is either a Formula or a Cask` | Formulae and Casks share one namespace: a maintainer removes one, with a migration in `tap_migrations.json` or `cask_renames.json` |
 | `history/tool/v1.2.3.json: slogan "…", the record's "…"` (any common field, `written_by`, `package`) | the file of the record's tag says what the record says: publish again |
 | `history/tool/v1.2.3.json: notes …, the record's changelog neighbour gives …` | `notes` is `{ url, slogan }` of the card's `changelog` neighbour, or `null`: publish again |
 | `Formula/tool.rb: revoked, but catalog/tool/ or history/tool/ is still there` | a revocation removes both: run `revoke.mjs` again |
@@ -322,6 +364,7 @@ what it has and is listed with the reason; the others go on.
 | `Formula/tool.rb has no version line` | the package file must say its version |
 | `the tap holds both Formula/tool.rb and Casks/tool.rb` | a maintainer removes one |
 | `contract 2 is newer than 1, which this action writes` | a newer action wrote the record: run the newer action |
+| `tool is held by someone/tool (repository 123456789) in ownership.yml; choose another name, or a maintainer moves the line` | the line of the name is another repository's than the record's: a maintainer fixes the line or the record |
 
 Warnings of a run:
 
@@ -332,19 +375,26 @@ Warnings of a run:
 | `Formula/tool.rb: no card catalog/tool/index.json; …; the check of the tap refuses it` | describe did not write a card of it (a refusal above); the check of the tap refuses it |
 | `tool: the package downloads from owner/old-tool, the repository 123456789 is now owner/tool: renamed` | the record follows the new name; the Formula keeps the old URLs until the next release |
 | `tool: catalog/tool/index.json is not JSON; it is replaced` | |
+| `tool has records but no line in ownership.yml; the check of the tap refuses it` | describe claimed no line for a package it did not describe (a revoked one, a refusal above): a maintainer adds the line |
+
+A package it describes or keeps whose name has no line in
+`ownership.yml` gets one for the repository of its record, the file made,
+seeded from the records, if the working copy has none: `tool: claimed in ownership.yml for
+owner/tool (repository 123456789)` follows its line in the log.
 
 | Refusal of the whole run | Fix |
 |:--|:--|
 | `the working copy describe would leave does not pass the check of the tap; nothing is written:` and the problems | the problems name the records and the history files |
 | `describe needs --hub DIR, a working copy of the tap` | name the working copy |
 | `describe needs --catalog OWNER/NAME, the tap the working copy is of` | name the tap |
+| `ownership.yml:3: expected <name>: {"<repository id>": "owner/repo"}; nothing is written` (or another problem of its form) | the working copy's `ownership.yml` breaks its form: fix it first |
 | `--links FILE: not an object keyed by repository_id` | pass the output of `link --hub` of another showcase; the form `<channel>=<file>` is gone |
 | `--links: links[1]: a second link of skills into octolab/skills …` | a package with two links of one type into one showcase: fix the link files |
 
 ## The tag is not created
 
 ```text
-::warning::octolab/homebrew-tap holds tool v1.2.3, but no publication commit of brew-action wrote it (…: its headline is "Brew formula update for tool version v1.2.3", it has no Publisher trailer of octomation/brew-action, …); tool--v1.2.3 is not created: it tags publications only
+::warning title=Brew::octolab/homebrew-tap holds tool v1.2.3, but no publication commit of brew-action wrote it (…: its headline is "Brew formula update for tool version v1.2.3", it has no Publisher trailer of octomation/brew-action, …); tool--v1.2.3 is not created: it tags publications only
 ```
 
 The tap holds exactly what the run would write, the record included, but
@@ -354,7 +404,7 @@ the next publication of the package writes its commit and its tag.
 ## Notices
 
 ```text
-::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.2.5, newer than octomation/brew-action@v0.2.4; nothing to do
+::notice::catalog/tool/index.json of v1.2.3 was written by octomation/brew-action@v0.3.0, newer than octomation/brew-action@v0.2.4; nothing to do
 ```
 
 A rerun with an older pin of the action keeps what a newer one wrote.
@@ -396,4 +446,10 @@ own:
 | `one of --formula or --cask is required`, `--formula and --cask exclude each other` | `--release` checks one file |
 | `--tag (none): release tags look like vX.Y.Z` | pass `--tag`, or a file with a `version` |
 | `no package file: neither the formula or cask input nor octolab/homebrew-tap has tool; the declared kind is not compared with it` | a warning: pass a snapshot build's file with `--formula`, or publish first |
+| `note: tool: yours`, `note: tool: free, claimed by the first publication; a maintainer can reserve it now` | the line of the name in the tap's `ownership.yml`: this repository's, or none yet |
+| `note: ownership.yml is not checked: no catalog-repository` | `check` ran without `--catalog`: pass the tap to see whose the name is |
+| `refused: tool: held by someone/tool (repository 123456789)` | the tap's `ownership.yml` gives the name to another repository: choose another name, or a maintainer moves the line |
+| `refused: octolab/homebrew-tap: ownership.yml:3: …` | the tap's file breaks its form: `publish` would refuse too, the tap's maintainer fixes it |
+| `warning: not checked: ownership.yml of octolab/homebrew-tap is not readable` | neither the raw file nor the API with the token read it: a private tap needs `GITHUB_TOKEN` that can read it |
+| `warning: octolab/homebrew-tap: ownership.yml is missing; every showcase holds its names in it` | the tap is readable and has no file: `publish` would refuse; the tap's maintainer adds it |
 | `Unknown option '--card'` | the `--card` of v0.1.0 is gone: the card comes from the repository and the working copy |

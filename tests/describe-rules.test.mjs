@@ -123,6 +123,8 @@ test('the check of a tap passes a record of a newer contract whatever its shape'
   mkdirSync(join(root, 'catalog', 'sushi'), { recursive: true })
   writeFileSync(join(root, 'catalog', 'sushi', 'index.json'), '{"schema":3,"type":"brew","whatever":true}\n')
   writeFileSync(join(root, 'catalog', 'sushi', 'extra.bin'), '')
+  // its name is held all the same: a record of any contract has its line
+  writeFileSync(join(root, 'ownership.yml'), 'sushi: {"1462596894": "octopot/sushi"}\n')
   const r = spawnSync(process.execPath, [join(here, '..', 'scripts', 'catalog-check.mjs'), root], { encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /^OK 1 record\(s\)$/m)

@@ -24,7 +24,7 @@ or by `describe`: see
 | | v0.1.0 | v0.2.0 |
 |:--|:--|:--|
 | The tap | `octolab/homebrew-tap` by default | `catalog-repository`, required |
-| The gate | a variable per package, `PUB_<NAME>` = `<name>=<owner/repo>` | one organization variable, `PUB_BREW`, name to repository id; it fails closed |
+| The gate | a variable per package, `PUB_<NAME>` = `<name>=<owner/repo>` | one organization variable, `PUB_BREW`, name to repository id, and since v0.3.0 repository id to `owner/repo`; it fails closed |
 | The card | `.github/card.json` at the tag, with its icon and preview | the repository: description, homepage, topics `kind--…`, README, `docs/public/thumb.png`, `docs/public/icon.svg`, the release's name |
 | The record | `"schema": 1`, with `icon.svg` and `og.png` | `"schema": 2`, profile `published` or `derived`, with `thumb.png`, `icon.svg` and `neighbors`; a file per version in `history/<name>/` |
 | The commands | publish | `check`, `publish`, `link` |
@@ -37,9 +37,11 @@ or by `describe`: see
 ## The tap, first
 
 1. **`PUB_BREW`.** The owner of the organization creates the variable,
-   shared with the tap alone, with a pair for every package a project
-   publishes: `{"tool":123456789}`, the id from
-   `gh api repos/owner/tool -q .id`. The variables `PUB_<NAME>` admit
+   shared with the tap alone, with a pair for every repository that
+   publishes, in the form of the current version:
+   `{"123456789": "owner/tool"}`, the id from
+   `gh api repos/owner/tool -q .id`; one key admits every package of the
+   repository. The variables `PUB_<NAME>` admit
    nothing any more and can go once every project has moved.
 2. **The App.** The Releaser App needs the repository permission
    **Variables: read** on the tap, besides Contents: write; the owner
@@ -64,8 +66,7 @@ or by `describe`: see
 
 ## A project, at its next release
 
-1. **The admission.** Its name is in `PUB_BREW` with the id of its
-   repository. Without it, the first `publish` fails with the command
+1. **The admission.** The id of its repository is a key of `PUB_BREW`. Without it, the first `publish` fails with the command
    that adds it.
 2. **The card.** Set the description of the repository to
    `<emoji> <what it is>.` and an https homepage, add the topics

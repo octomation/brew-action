@@ -25,9 +25,16 @@
 // tap and every new file of a version passes #BrewVersion; a package left
 // without a card, or behind it, is named as a warning, which the check of
 // the tap refuses.
+//
+// ownership.yml: the line of every package it describes, or keeps, is
+// claimed for the repository of its record when the name has none; a line
+// of another repository leaves the package untouched. A working copy with
+// no file gets one, seeded from its cards and files of versions first. A
+// revoked package keeps the line it has. A package left without a line is
+// named as a warning, which the check of the tap refuses.
 
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -38,7 +45,8 @@ import { APIError } from './github.mjs'
 import { HISTORY, historyPath, notesOf, utc, versionOf } from './history.mjs'
 import { isRevoked, neighborsOf } from './link.mjs'
 import { diagnosticText, logger } from './log.mjs'
-import { KINDS, NAME, packagePath, packageVersion, readPackage, RefusedError, releaseURL, REPOSITORY, UsageError } from './package.mjs'
+import { claim, FILE as OWNERSHIP, formatOwnership, heldBy, OwnershipError, readOwnership } from './ownership.mjs'
+import { isPackageName, KINDS, NAME, packagePath, packageVersion, readPackage, RefusedError, releaseURL, REPOSITORY, UsageError } from './package.mjs'
 import { canonical, isCard, isFormer, isNewer, MEDIA, parseRecord, recordDir, recordOf, recordPath, ROOT, SCHEMA_VERSION, sameRecord } from './record.mjs'
 import { requireCue, vet } from './schema.mjs'
 import { CHANNEL, coreAt, EntityError, releaseOf, tagCommit } from './source.mjs'
@@ -282,6 +290,41 @@ function packagesIn(dir) {
 // --links specs), only (one name, optional), dryRun, publisher. deps:
 // sourceClient, cue, vet, log, warning. Returns { results, written,
 // deleted, warnings }.
+// seedOwnership gives the lines the records of a working copy without
+// ownership.yml hold: the repository_id of each card and file of a
+// version, labelled by the card's repository. A name whose records name two
+// repositories refuses: a maintainer decides whose it is. A name without a
+// card of a repository gets no line here; describing it claims one.
+export function seedOwnership(dir) {
+  const ids = new Map()
+  const labels = new Map()
+  const add = (name, id) => {
+    if (!Number.isSafeInteger(id) || id <= 0) return
+    if (!ids.has(name)) ids.set(name, new Set())
+    ids.get(name).add(id)
+  }
+  const root = join(dir, ROOT)
+  for (const name of existsSync(root) ? readdirSync(root).sort() : []) {
+    const p = join(root, name, 'index.json')
+    const r = existsSync(p) ? parseRecord(readFileSync(p)) : null
+    if (!r || typeof r !== 'object') continue
+    add(name, r.repository_id)
+    if (typeof r.repository === 'string') labels.set(name, r.repository)
+  }
+  const hroot = join(dir, HISTORY)
+  for (const name of existsSync(hroot) ? readdirSync(hroot).sort() : []) {
+    const hdir = join(hroot, name)
+    if (!lstatSync(hdir).isDirectory()) continue
+    for (const f of readdirSync(hdir).filter((x) => x.endsWith('.json'))) add(name, parseRecord(readFileSync(join(hdir, f)))?.repository_id)
+  }
+  const out = new Map()
+  for (const [name, set] of ids) {
+    if (set.size > 1) throw new OwnershipError(`${OWNERSHIP} is missing, and the records of ${name} name the repositories ${[...set].join(', ')}: a maintainer writes the line of ${name}`)
+    if (labels.has(name) && isPackageName(name)) out.set(name, { id: String([...set][0]), label: labels.get(name) })
+  }
+  return out
+}
+
 export async function describe(opts, deps = {}) {
   const { log, warn, count } = logger(deps)
   const dir = opts.dir
@@ -298,6 +341,16 @@ export async function describe(opts, deps = {}) {
   for (const p of packages) byName.set(p.name, [...(byName.get(p.name) ?? []), p])
   const changes = new Map()
   const results = []
+  // the names the working copy holds: claimed for what is described
+  const opath = join(dir, OWNERSHIP)
+  const ownedBefore = existsSync(opath) ? readFileSync(opath, 'utf8') : null
+  let owners = new Map()
+  try {
+    owners = ownedBefore !== null ? readOwnership(ownedBefore, { isName: isPackageName }) : seedOwnership(dir)
+  } catch (err) {
+    if (err instanceof OwnershipError) throw new RefusedError(`${err.message}; nothing is written`)
+    throw err
+  }
   for (const [name, list] of byName) {
     const r = { name, kind: list[0].kind, action: 'untouched', reason: null, warnings: [], files: 0 }
     results.push(r)
@@ -337,6 +390,8 @@ export async function describe(opts, deps = {}) {
       const id = d.record.repository_id
       const repo = await src.rest('GET', `/repositories/${id}`)
       if (!repo) entity(`repository ${id} is not visible to the token`, 'repository-not-visible')
+      const owned = claim(owners, name, repo.id, repo.full_name)
+      if (owned.status === 'held') entity(heldBy(name, owned.entry), 'held')
       // a record of the contract before number 1 kept as it is has no
       // history of this contract to stand next to
       const hist = isFormer(d.record) ? new Map() : await historyOf(dir, { name, kind: r.kind, repo, publisher: opts.publisher, src, skip: d.record.profile === 'published' ? d.record.tag : null, record: d.record, warnings: r.warnings })
@@ -347,6 +402,8 @@ export async function describe(opts, deps = {}) {
       }
       for (const [p, b] of mine) changes.set(p, b)
       r.files = mine.size
+      owners = owned.entries
+      r.claim = owned.notice ?? null
     } catch (err) {
       if (!(err instanceof EntityError || err instanceof APIError || err instanceof RefusedError)) throw err
       r.action = 'untouched'
@@ -361,16 +418,21 @@ export async function describe(opts, deps = {}) {
   }
   for (const r of results) {
     log(`${r.name}: ${r.action}${r.reason ? ` (${r.reason})` : ''}${r.files ? `, ${r.files} file(s)` : ''}`)
+    if (r.claim) log(r.claim)
     for (const w of r.warnings) warn(`${r.name}: ${w}`)
   }
 
+  const ownedAfter = formatOwnership(owners)
+  if (ownedAfter !== ownedBefore) changes.set(OWNERSHIP, Buffer.from(ownedAfter))
+
   // the working copy describe would leave passes the check of the tap: the
-  // records, the history and the package files it reads
+  // records, the history, the package files and ownership.yml it reads
   const scratch = mkdtempSync(join(tmpdir(), 'brew-describe-'))
   try {
     for (const d of [ROOT, HISTORY, ...Object.values(KINDS).map((k) => k.dir)]) {
       if (existsSync(join(dir, d))) cpSync(join(dir, d), join(scratch, d), { recursive: true })
     }
+    if (ownedBefore !== null) writeFileSync(join(scratch, OWNERSHIP), ownedBefore)
     for (const [p, b] of changes) {
       if (b === null) rmSync(join(scratch, p), { force: true })
       else {

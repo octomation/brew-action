@@ -1,0 +1,11 @@
+godownloader: {"415391941": "kamilsk/godownloader"}
+goimports: {"163137903": "kamilsk/go-tools"}
+golangci-lint: {"360137792": "kamilsk/golangci-lint"}
+harness: {"1475521890": "lifeosm/harness"}
+indexit: {"1230552290": "octopot/indexit"}
+maintainer: {"325270885": "octomation/maintainer"}
+pulse: {"653571204": "octomation/pulse"}
+reminders: {"1477481831": "tact-app/reminders"}
+service: {"256576533": "octomation/go-service"}
+sparkle: {"702211960": "withsparkle/service"}
+sushi: {"1462596894": "octopot/sushi"}

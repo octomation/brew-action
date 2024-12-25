@@ -12,6 +12,6 @@
     "release": "https://github.com/octomation/pulse/releases/tag/v0.2.1"
   },
   "notes": null,
-  "written_by": "octomation/brew-action@v0.2.4",
+  "written_by": "octomation/brew-action@v0.3.0",
   "package": "formula"
 }

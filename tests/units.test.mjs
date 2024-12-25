@@ -14,42 +14,119 @@ import { occupancy } from '../scripts/check.mjs'
 import { releaseSource } from '../scripts/describe.mjs'
 import { historyPath, notesOf, utc, versionOf } from '../scripts/history.mjs'
 import { CUE_VERSION, CueError, ensureCue } from '../scripts/cue.mjs'
-import { decide, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
+import { decide, FORM_ERROR, FORM_GUARD, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { RefusedError } from '../scripts/package.mjs'
 import { neighborsOf, refOf } from '../scripts/link.mjs'
 import { asciiJSON, canonical, isCard, isFormer, isNewer, parseTrailers, recordOf, recordPath, releaseTag, sameRecord, trailers } from '../scripts/record.mjs'
 import { CONTRACT, PACKAGE, requireCue, SCHEMA, vet } from '../scripts/schema.mjs'
 import { acceptsOf, CONFIG } from '../scripts/showcase.mjs'
-import { scratch, text } from './fake.mjs'
+import { ghCommand, HAS_JQ, scratch, text } from './fake.mjs'
 
 const RECORD = text('record/index.json')
 const cue = await ensureCue()
 
-test('PUB_BREW: a JSON object of package name to repository id', () => {
+test('PUB_BREW: the form {"<repository id>": "owner/repo"}, fail closed', () => {
   assert.equal(VARIABLE, 'PUB_BREW')
-  assert.deepEqual(registryOf('{"hello": 42}'), { registry: { hello: 42 } })
+  assert.deepEqual(registryOf('{"325270885": "octomation/maintainer"}'), { registry: { 325270885: 'octomation/maintainer' } })
   assert.deepEqual(registryOf('{}'), { registry: {} })
-  for (const value of ['', '{', 'null', '[]', '"x"']) assert.ok(registryOf(value).error, value)
-  for (const value of ['{"a": "42"}', '{"a": 0}', '{"a": -1}', '{"a": 1.5}', '{"a": null}']) assert.match(registryOf(value).error, /not a repository id/, value)
-  assert.deepEqual(decide({ hello: 42 }, { name: 'hello', repositoryId: 42 }), { admitted: true })
-  assert.deepEqual(decide({ hello: 42 }, { name: 'hello', repositoryId: 43 }), { admitted: false, why: 'taken' })
-  assert.deepEqual(decide({ hello: 42 }, { name: 'other', repositoryId: 42 }), { admitted: false, why: 'unknown' })
-  assert.deepEqual(decide({}, { name: 'constructor', repositoryId: 42 }), { admitted: false, why: 'unknown' }, 'own keys only')
+  for (const value of ['', '{', 'secret=1']) assert.equal(registryOf(value).error, 'PUB_BREW is not valid JSON', value)
+  for (const value of ['null', '[]', '1', '"x"']) assert.equal(registryOf(value).error, 'PUB_BREW is not a JSON object; the gate is {"<repository id>": "owner/repo"}', value)
+  // the earlier form, package name to id, gets a fixed message
+  const key = 'PUB_BREW: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}'
+  assert.equal(registryOf('{"maintainer": 325270885}').error, key)
+  for (const k of ['0', '01', '-1', '1.5', ' 1', '9007199254740993', 'o/r', 'constructor']) assert.equal(registryOf(JSON.stringify({ [k]: 'o/r' })).error, key, k)
+  const value = 'PUB_BREW: a value is not an owner/repo string; the gate is {"<repository id>": "owner/repo"}'
+  for (const v of [325270885, null, true, ['o/r'], { o: 'r' }, '', 'o', 'o/r/x', 'o/ r', 'https://github.com/o/r']) {
+    assert.equal(registryOf(JSON.stringify({ 1: v })).error, value, JSON.stringify(v))
+  }
+  // no key or value of the registry reaches a message
+  for (const v of ['{"secret": 1}', '{"1": "secret"}', '{"1": 7, "secret": "x"}']) assert.ok(!registryOf(v).error.includes('secret'), v)
 })
 
-test('the command that admits a package reads, writes and reads the registry back', () => {
-  const add = registration({ catalog: 'octolab/homebrew-tap', name: 'hello', repository: 'octomation/hello' })
+test('PUB_BREW admits by the id alone; the value only brings a warning', () => {
+  const registry = { 325270885: 'octomation/maintainer' }
+  assert.deepEqual(decide(registry, { repositoryId: 325270885, repository: 'octomation/maintainer' }), { admitted: true, stale: false })
+  assert.deepEqual(decide(registry, { repositoryId: 325270885, repository: 'Octomation/Maintainer' }), { admitted: true, stale: false })
+  assert.deepEqual(decide(registry, { repositoryId: 325270885, repository: 'octolab/maintainer' }), { admitted: true, stale: true })
+  // the value names the caller, but another id is not admitted
+  assert.deepEqual(decide(registry, { repositoryId: 7, repository: 'octomation/maintainer' }), { admitted: false })
+  assert.deepEqual(decide({}, { repositoryId: 325270885, repository: 'octomation/maintainer' }), { admitted: false })
+})
+
+test('the command that admits a repository reads, writes and reads the registry back', () => {
+  const add = registration({ catalog: 'octolab/homebrew-tap', repository: 'octomation/hello' })
   assert.equal(
     add,
     `id="$(gh api repos/octomation/hello -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" ` +
-      `&& v="$(printf '%s' "$v" | jq -ce --arg p hello --argjson id "$id" '. + {($p): $id}')" ` +
+      `&& v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r octomation/hello 'if ${FORM_GUARD} then . + {($id): $r} else ${FORM_ERROR} end')" ` +
       `&& gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null ` +
-      `&& gh variable get PUB_BREW --org octolab | jq -e --arg p hello --argjson id "$id" '.[$p] == $id'`,
+      `&& gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'`,
   )
-  assert.doesNotMatch(add, /--visibility|--repos/, 'adding a package keeps the taps the variable is shared with')
-  const first = registration({ catalog: 'octolab/homebrew-tap', name: 'hello', repository: 'octomation/hello', first: true })
-  assert.match(first, /^gh api orgs\/octolab\/actions\/variables\/PUB_BREW 2>&1 >\/dev\/null \| grep -q 'HTTP 404' && .* v='\{\}' && .*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap --body "\$v"/, 'created only when the organization has none')
+  assert.equal(FORM_GUARD, 'type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string")')
+  assert.equal(FORM_ERROR, 'error("PUB_BREW is not in the form {\\"<repository id>\\": \\"owner/repo\\"}")')
+  assert.doesNotMatch(add, /--visibility|--repos/, 'adding a repository keeps the taps the variable is shared with')
+  assert.equal(
+    registration({ catalog: 'octolab/homebrew-tap', repository: 'octomation/hello', first: true }),
+    `gh api orgs/octolab/actions/variables/PUB_BREW 2>&1 >/dev/null | grep -q 'HTTP 404' && id="$(gh api repos/octomation/hello -q .id)" ` +
+      `&& v="$(jq -cn --arg id "$id" --arg r octomation/hello '{($id): $r}')" ` +
+      `&& gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap --body "$v" ` +
+      `&& gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'`,
+    'created only when the organization has none',
+  )
   assert.equal(sharing({ catalog: 'octolab/homebrew-tap' }), 'gh api -X PUT orgs/octolab/actions/variables/PUB_BREW/repositories/$(gh api repos/octolab/homebrew-tap -q .id)')
+})
+
+test('the command that admits a repository runs: it edits only a gate of the form, null and the earlier form stop it', { skip: !HAS_JQ && 'no jq' }, () => {
+  const add = registration({ catalog: 'octolab/homebrew-tap', repository: 'octomation/hello' })
+  // a good value: the pair is added, the others stay
+  let r = ghCommand(add, { value: '{"1": "octopot/sushi"}' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.value), { 1: 'octopot/sushi', 4242: 'octomation/hello' })
+  // again: the value is brought up to date, nothing else changes
+  r = ghCommand(add, { value: '{"4242": "octomation/old-hello"}' })
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.value), { 4242: 'octomation/hello' })
+  // the earlier form, null, other values: stopped before the write
+  for (const value of ['{"hello": 4242}', 'null', '[]', '{"4242": 1}', '{"01": "o/r"}']) {
+    r = ghCommand(add, { value })
+    assert.notEqual(r.status, 0, value)
+    assert.equal(r.value, value, `${value}: not written`)
+    assert.match(r.stderr, /PUB_BREW is not in the form \{"<repository id>": "owner\/repo"\}/, value)
+  }
+  // the first one: created only when there is none
+  const first = registration({ catalog: 'octolab/homebrew-tap', repository: 'octomation/hello', first: true })
+  r = ghCommand(first)
+  assert.equal(r.status, 0, r.stderr)
+  assert.deepEqual(JSON.parse(r.value), { 4242: 'octomation/hello' })
+  r = ghCommand(first, { value: '{"1": "octopot/sushi"}' })
+  assert.notEqual(r.status, 0)
+  assert.equal(r.value, '{"1": "octopot/sushi"}', 'never overwritten')
+})
+
+test('the docs print the commands of the gate as the action does, word for word', () => {
+  const root = fileURLToPath(new URL('..', import.meta.url))
+  const c = { catalog: 'octolab/homebrew-tap', repository: 'owner/tool' }
+  const add = registration(c)
+  // a block of the docs: the line that starts the command and its
+  // continuation lines, joined back into one
+  const blockOf = (file) => {
+    const lines = readFileSync(join(root, file), 'utf8').split('\n')
+    const at = lines.findIndex((l) => l.startsWith('id="$(gh api repos/owner/tool -q .id)"'))
+    assert.ok(at >= 0, file)
+    const out = []
+    for (let i = at; ; i++) {
+      out.push(lines[i].replace(/^\s+/, '').replace(/ \\$/, ''))
+      if (!lines[i].endsWith(' \\')) break
+    }
+    return out.join(' ')
+  }
+  for (const file of ['README.md', 'docs/content/quick-start.md']) assert.equal(blockOf(file), add, file)
+  const troubleshooting = readFileSync(join(root, 'docs/content/troubleshooting.md'), 'utf8').split('\n')
+  assert.ok(troubleshooting.includes(`octolab/homebrew-tap does not admit owner/tool (repository 123456789). The owner admits it: ${add}. Then run the job again.`))
+  assert.ok(troubleshooting.includes(
+    `octolab/homebrew-tap has no PUB_BREW shared with it, so it admits no repository. The owner of octolab shares the variable with the tap, if the organization has one: ${sharing(c)}; ` +
+      `or creates it with the first repository: ${registration({ ...c, first: true })}. Then run the job again.`,
+  ))
 })
 
 const MAINTAINER = text('tap/maintainer.rb')

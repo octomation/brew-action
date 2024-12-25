@@ -23,8 +23,12 @@ export const otherKind = (kind) => (kind === 'formula' ? 'cask' : 'formula')
 export const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 // checkName returns a valid package name or throws a UsageError.
+// isPackageName is the rule of a name of the tap: kebab-case, at most 100
+// characters; ownership.yml writes the name bare by this rule.
+export const isPackageName = (name) => typeof name === 'string' && name.length <= 100 && NAME.test(name)
+
 export function checkName(name) {
-  if (typeof name !== 'string' || name.length > 100 || !NAME.test(name)) {
+  if (!isPackageName(name)) {
     throw new UsageError(`name ${JSON.stringify(name)}: kebab-case, at most 100 characters, e.g. maintainer`)
   }
   return name

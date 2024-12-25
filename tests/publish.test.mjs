@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
 
+import { FORM_ERROR, FORM_GUARD } from '../scripts/gate.mjs'
 import { RefusedError, UsageError } from '../scripts/package.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { diff } from '../scripts/tap.mjs'
@@ -62,7 +63,7 @@ beforeEach(() => {
   gh.sources.clear()
   gh.release(SOURCE, TAG)
   gh.commits.splice(1)
-  gh.commits[0].files = new Map([['README.md', Buffer.from('# tap\n')], ['hugs.json', Buffer.from(SHOWCASE)]])
+  gh.commits[0].files = new Map([['README.md', Buffer.from('# tap\n')], ['hugs.json', Buffer.from(SHOWCASE)], ['ownership.yml', Buffer.from('')]])
   gh.tags.clear()
   gh.variables = [ADMITTED]
   gh.variablesStatus = 200
@@ -95,6 +96,65 @@ test('a new package: one commit with the Formula, its record and picture, then t
   assert.deepEqual(warnings, [])
 })
 
+test('ownership.yml: the first publication claims the name in its commit; the file decides, fails closed and is read after the gate', async () => {
+  // claimed in the commit of the record, a notice
+  await run()
+  assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hello"}\n')
+  assert.ok(gh.head().changed.has('ownership.yml'))
+  assert.equal(gh.commits.length, 2, 'one commit')
+  assert.ok(logs.includes('notice: hello: claimed in ownership.yml for octomation/hello (repository 4242)'), logs.join('\n'))
+  // the next publication of its own name leaves the file
+  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
+  assert.equal((await run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') })).decision, 'publish')
+  assert.ok(!gh.head().changed.has('ownership.yml'))
+  // a line keeps the others sorted; a reservation of another repository refuses
+  gh.commits.splice(1)
+  gh.tags.clear()
+  gh.push({ 'ownership.yml': 'aaa: {"1": "someone/aaa"}\nhello: {"7": "octomation/other"}\nzzz: {"2": "someone/zzz"}\n' }, 'chore: reserve hello')
+  const commits = gh.commits.length
+  await assert.rejects(run(), (err) => err instanceof RefusedError && err.message === 'hello is held by octomation/other (repository 7) in ownership.yml; choose another name, or a maintainer moves the line')
+  gh.push({ 'ownership.yml': 'aaa: {"1": "someone/aaa"}\nzzz: {"2": "someone/zzz"}\n' }, 'chore: free hello')
+  assert.equal((await run()).decision, 'publish')
+  assert.equal(gh.file('ownership.yml'), 'aaa: {"1": "someone/aaa"}\nhello: {"4242": "octomation/hello"}\nzzz: {"2": "someone/zzz"}\n')
+  // missing or broken: refused, nothing written
+  gh.release(SOURCE, 'v1.2.5', { assets: ASSETS_124.map((x) => x.replace('1.2.4', '1.2.5')) })
+  const next = { sourceTag: 'v1.2.5', text: bump(FORMULA, '1.2.5') }
+  const before = gh.commits.length
+  for (const [bytes, message] of [
+    [null, 'octolab/homebrew-tap: ownership.yml is missing; every showcase holds its names in it'],
+    ['hello: {"4242": "octomation/hello"}', 'octolab/homebrew-tap: ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'],
+    ['zzz: {"2": "someone/zzz"}\nhello: {"4242": "octomation/hello"}\n', 'octolab/homebrew-tap: ownership.yml:2: hello is out of order; lines are sorted by name'],
+    ['hello: {"4242": "octomation/hello"}\nhello: {"4242": "octomation/hello"}\n', 'octolab/homebrew-tap: ownership.yml:2: hello appears twice'],
+    ['hello: 4242\n', 'octolab/homebrew-tap: ownership.yml:1: expected <name>: {"<repository id>": "owner/repo"}'],
+  ]) {
+    gh.push({ 'ownership.yml': bytes }, 'by hand')
+    await assert.rejects(run(next), (err) => err instanceof RefusedError && err.message === message, String(bytes))
+  }
+  assert.equal(gh.commits.length, before + 5, 'nothing written but the pushes by hand')
+  assert.ok(commits < before)
+  // the gate comes first: a repository it does not admit never reads the file
+  gh.requests.length = 0
+  gh.variables = [gate({ 1: 'octomation/other' })]
+  await assert.rejects(run(next), /does not admit octomation\/hello/)
+  assert.ok(!gh.requests.some((r) => r.url.includes('ownership.yml')), 'not read before the gate')
+})
+
+test('ownership.yml: an older tag claims a name without its line, in the commit of its file of the version', async () => {
+  await run()
+  gh.push({ 'ownership.yml': '' }, 'by hand: the line lost')
+  gh.release(SOURCE, 'v1.2.2', { assets: ASSETS_124.map((x) => x.replace('1.2.4', '1.2.2')) })
+  const out = await run({ sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') })
+  assert.equal(out.decision, 'history')
+  assert.deepEqual([...gh.head().changed].sort(), ['history/hello/v1.2.2.json', 'ownership.yml'])
+  assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hello"}\n')
+  // the file of that version there already: the line alone
+  gh.push({ 'ownership.yml': 'hello: {"4242": "octomation/hello-old"}\n' }, 'by hand')
+  assert.equal((await run({ sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') })).decision, 'history')
+  assert.deepEqual([...gh.head().changed], ['ownership.yml'])
+  assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hello"}\n')
+  assert.equal((await run({ sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') })).decision, 'unchanged')
+})
+
 test('the tokens: the tap token for the tap, the source token for the source', async () => {
   await run()
   const tap = tapReads()
@@ -105,7 +165,7 @@ test('the tokens: the tap token for the tap, the source token for the source', a
 
 test('the configuration of the tap comes first: hugs.json of a tap of contract 1 and later, else nothing is read or written', async () => {
   const showcase = (value) => {
-    gh.commits[0].files = new Map([['README.md', Buffer.from('# tap\n')], ...(value === null ? [] : [['hugs.json', Buffer.from(value)]])])
+    gh.commits[0].files = new Map([['README.md', Buffer.from('# tap\n')], ['ownership.yml', Buffer.from('')], ...(value === null ? [] : [['hugs.json', Buffer.from(value)]])])
     gh.requests.length = 0
   }
   const refused = async (value, message) => {
@@ -127,24 +187,150 @@ test('the configuration of the tap comes first: hugs.json of a tap of contract 1
 
 test('the gate comes first: refused before the release is read and anything is written', async () => {
   const before = () => gh.requests.every((r) => r.url.includes('/organization-variables') || r.url === `/repos/${SOURCE}` || r.url.startsWith(`/repos/${CATALOG}/contents/hugs.json`))
-  // no PUB_BREW at all: the owner starts it with this package
+  // no PUB_BREW at all: the owner starts it with this repository
   gh.variables = [{ name: 'PUB_HELLO', value: `hello=${SOURCE}` }]
-  await assert.rejects(run(), (err) => err instanceof RefusedError && /octolab\/homebrew-tap has no PUB_BREW shared with it, so it admits no package\. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_BREW\/repositories\/.*; or creates it with the first package: gh api orgs\/octolab\/actions\/variables\/PUB_BREW .*v='\{\}'.*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap.*\. Then run the job again\.$/.test(err.message))
+  await assert.rejects(run(), (err) => err instanceof RefusedError && /octolab\/homebrew-tap has no PUB_BREW shared with it, so it admits no repository\. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs\/octolab\/actions\/variables\/PUB_BREW\/repositories\/.*; or creates it with the first repository: gh api orgs\/octolab\/actions\/variables\/PUB_BREW .*'\{\(\$id\): \$r\}'.*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap.*\. Then run the job again\.$/.test(err.message))
   assert.ok(before(), 'nothing but the repository and the gate was read')
-  // another package only: the owner adds this one
+  // another repository only: the owner adds this one, by its id
   gh.requests.length = 0
-  gh.variables = [gate({ other: 1 })]
-  await assert.rejects(run(), (err) => /octolab\/homebrew-tap does not admit hello from octomation\/hello\. The owner admits it: id="\$\(gh api repos\/octomation\/hello -q \.id\)" && v="\$\(gh variable get PUB_BREW --org octolab\)".*Then run the job again\./.test(err.message))
+  gh.variables = [gate({ 1: 'octomation/other' })]
+  await assert.rejects(run(), (err) => /^octolab\/homebrew-tap does not admit octomation\/hello \(repository 4242\)\. The owner admits it: id="\$\(gh api repos\/octomation\/hello -q \.id\)" && v="\$\(gh variable get PUB_BREW --org octolab\)".*then \. \+ \{\(\$id\): \$r\} else error.*'\.\[\$id\] != null'\. Then run the job again\.$/.test(err.message))
   assert.ok(before(), 'nothing but the repository and the gate was read')
-  // the name belongs to another repository
-  gh.variables = [gate({ hello: REPOSITORY_ID + 1 })]
-  await assert.rejects(run(), /admits hello for another repository, not octomation\/hello; set the name input to another name, or the owner moves the name/)
+  // the value names the caller, but the key is another id: the id decides
+  gh.variables = [gate({ [REPOSITORY_ID + 1]: SOURCE })]
+  await assert.rejects(run(), /does not admit octomation\/hello \(repository 4242\)/)
+  // a gate of the earlier form, package name to id: a fixed message
+  gh.variables = [gate({ hello: REPOSITORY_ID })]
+  await assert.rejects(run(), (err) => err.message === 'octolab/homebrew-tap: PUB_BREW: a key is not a repository id; the gate is {"<repository id>": "owner/repo"}; the owner fixes the variable')
   // a registry that is not one
-  for (const value of ['{', '[1]', '{"hello":"octomation/hello"}']) {
+  for (const [value, message] of [
+    ['{', 'PUB_BREW is not valid JSON'],
+    ['[1]', 'PUB_BREW is not a JSON object; the gate is {"<repository id>": "owner/repo"}'],
+    [`{"${REPOSITORY_ID}": ${REPOSITORY_ID}}`, 'PUB_BREW: a value is not an owner/repo string; the gate is {"<repository id>": "owner/repo"}'],
+  ]) {
     gh.variables = [{ name: 'PUB_BREW', value }]
-    await assert.rejects(run(), /octolab\/homebrew-tap: PUB_BREW (is not valid JSON|is not a JSON object of package name to repository id|holds a value that is not a repository id); the owner fixes the variable/)
+    await assert.rejects(run(), (err) => err.message === `octolab/homebrew-tap: ${message}; the owner fixes the variable`, value)
   }
   assert.equal(gh.commits.length, 1)
+})
+
+test('the gate admits by the id: a value that no longer names the repository brings a warning to the owner, not a refusal', async () => {
+  gh.variables = [gate({ [REPOSITORY_ID]: 'octomation/old-hello' })]
+  assert.equal((await run()).decision, 'publish')
+  assert.ok(logs.includes('octolab/homebrew-tap admits octomation/hello'), logs.join('\n'))
+  assert.ok(!logs.some((l) => l.startsWith('notice: ') && l.includes('PUB_BREW')), 'a warning, not a notice')
+  assert.deepEqual(warnings.filter((l) => l.includes('PUB_BREW')), [
+    'octolab/homebrew-tap admits octomation/hello by its id, but the value of its key in PUB_BREW does not name octomation/hello; the owner may bring it up to date: ' +
+      `id="$(gh api repos/octomation/hello -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" ` +
+      `&& v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r octomation/hello 'if ${FORM_GUARD} then . + {($id): $r} else ${FORM_ERROR} end')" ` +
+      `&& gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null && gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'`,
+  ], 'once')
+  // the case of the value is no difference
+  logs.length = 0
+  warnings.length = 0
+  gh.variables = [gate({ [REPOSITORY_ID]: 'Octomation/Hello' })]
+  await run()
+  assert.ok(!warnings.some((l) => l.includes('PUB_BREW')), warnings.join('\n'))
+})
+
+test('one key admits every package of its repository: a Formula and a Cask', async () => {
+  assert.deepEqual(JSON.parse(ADMITTED.value), { [REPOSITORY_ID]: SOURCE })
+  assert.equal((await run()).decision, 'publish')
+  assert.equal((await run({ kind: 'cask', text: CASK, name: 'hello-app', file: 'dist/homebrew/Casks/hello-app.rb' })).decision, 'publish')
+  assert.equal(JSON.parse(gh.file('catalog/hello/index.json')).repository_id, REPOSITORY_ID)
+  assert.equal(JSON.parse(gh.file('catalog/hello-app/index.json')).repository_id, REPOSITORY_ID)
+})
+
+test('a name of the tap belongs to one repository: another admitted repository is refused by the tap, not by the gate', async () => {
+  await run()
+  const other = 'octomation/other'
+  gh.repos.set(other, { ...REPO, id: 7, full_name: other })
+  gh.variables = [gate({ [REPOSITORY_ID]: SOURCE, 7: other })]
+  gh.release(other, 'v1.2.4', { assets: ASSETS_124 })
+  const formula = bump(FORMULA, '1.2.4').replaceAll(SOURCE, other)
+  const theirs = { callerRepository: other, repositoryId: '7', sourceTag: 'v1.2.4', text: formula }
+  const commits = gh.commits.length
+  const byTheTap = (re) => (err) => err instanceof RefusedError && re.test(err.message) && !err.message.includes('PUB_BREW')
+  // the first publication claimed the name in ownership.yml: its line decides
+  assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hello"}\n')
+  await assert.rejects(run(theirs), byTheTap(/^hello is held by octomation\/hello \(repository 4242\) in ownership\.yml; choose another name, or a maintainer moves the line$/))
+  assert.ok(logs.includes('octolab/homebrew-tap admits octomation/other'), 'the gate admitted it')
+  // a line removed by hand frees the name, but records of another
+  // repository are never claimed over: the tap is inconsistent
+  gh.push({ 'ownership.yml': '' }, 'by hand')
+  await assert.rejects(run(theirs), byTheTap(/^octolab\/homebrew-tap: catalog\/hello\/index\.json is of repository 4242, and ownership\.yml has no line of hello; the tap is inconsistent, a maintainer fixes it$/))
+  gh.push({ 'catalog/hello/index.json': null, 'catalog/hello/thumb.png': null, 'catalog/hello/icon.svg': null }, 'by hand')
+  await assert.rejects(run(theirs), byTheTap(/history\/hello\/v1\.2\.3\.json is of repository 4242, and ownership\.yml has no line of hello/))
+  // without the history too, the package file of another repository with
+  // no line: nothing says whose the name is
+  gh.push({ 'history/hello/v1.2.3.json': null }, 'by hand')
+  await assert.rejects(run(theirs), byTheTap(/^octolab\/homebrew-tap: Formula\/hello\.rb is in the tap, and neither ownership\.yml nor a card of this repository says whose hello is; the tap is inconsistent, a maintainer fixes it$/))
+  // a line of another repository moved there by a maintainer still meets the package file
+  gh.push({ 'ownership.yml': 'hello: {"7": "octomation/other"}\n' }, 'by hand')
+  await assert.rejects(run(theirs), byTheTap(/Formula\/hello\.rb installs from octomation\/hello/))
+  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
+  await assert.rejects(run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') }), byTheTap(/^hello is held by octomation\/other \(repository 7\) in ownership\.yml/))
+  assert.equal(gh.commits.length, commits + 4, 'nothing written but the pushes by hand')
+})
+
+test('a revoked package stays revoked: its next release, admitted or not, does not bring it back', async () => {
+  await run()
+  const revoked = FORMULA.replace(/^(class Hello < Formula)$/m, '$1\n  disable! date: "2026-12-06", because: "revoked: the owner asked"')
+  assert.notEqual(revoked, FORMULA)
+  gh.push({ 'Formula/hello.rb': revoked, 'catalog/hello/index.json': null, 'catalog/hello/thumb.png': null, 'catalog/hello/icon.svg': null, 'history/hello/v1.2.3.json': null }, 'chore(hello): revoke')
+  const commits = gh.commits.length
+  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
+  gh.release(SOURCE, 'v1.2.2', { assets: ASSETS_124.map((x) => x.replace('1.2.4', '1.2.2')) })
+  for (const o of [{ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') }, {}, { sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') }]) {
+    await assert.rejects(run(o), (err) => err instanceof RefusedError && err.message === 'hello is revoked in the tap; a maintainer lifts the revocation first', JSON.stringify(o))
+  }
+  // the sign in a deprecate! over lines is the same
+  gh.push({ 'Formula/hello.rb': FORMULA.replace(/^(class Hello < Formula)$/m, '$1\n  deprecate! date: "2026-12-06",\n             because: "revoked: x"') }, 'by hand')
+  await assert.rejects(run({ sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') }), /^Error: hello is revoked in the tap/)
+  assert.equal(gh.commits.length, commits + 1, 'nothing written')
+})
+
+test('a damaged record of the name never lets a publication through', async () => {
+  await run()
+  const card = gh.file('catalog/hello/index.json')
+  const history = gh.file('history/hello/v1.2.3.json')
+  const next = { sourceTag: 'v1.2.4', text: bump(FORMULA, '1.2.4') }
+  gh.release(SOURCE, 'v1.2.4', { assets: ASSETS_124 })
+  const commits = gh.commits.length
+  // a card that is not JSON, or names no repository_id
+  for (const bad of ['{', 'null', '[]', JSON.stringify({ ...JSON.parse(card), repository_id: '4242' }), JSON.stringify({ ...JSON.parse(card), repository_id: 0 })]) {
+    gh.push({ 'catalog/hello/index.json': bad }, 'by hand')
+    await assert.rejects(run(next), /octolab\/homebrew-tap: catalog\/hello\/index\.json (is not a JSON object|names no repository_id of a repository); a maintainer has to look at it/, bad.slice(0, 40))
+  }
+  // without a card, any file of the history that is not of this
+  // repository, or not readable
+  gh.push({ 'catalog/hello/index.json': null }, 'by hand')
+  for (const [file, bytes, message] of [
+    ['history/hello/v1.0.0.json', '{', /history\/hello\/v1\.0\.0\.json names no repository_id of a repository/],
+    ['history/hello/v1.0.0.json', JSON.stringify({ ...JSON.parse(history), tag: 'v1.0.0', repository_id: 1 }), /^Error: octolab\/homebrew-tap: history\/hello\/v1\.0\.0\.json: repository 1 does not hold hello; ownership\.yml gives it to octomation\/hello \(4242\)$/],
+    ['history/hello/notes.txt', 'x', /history\/hello\/notes\.txt is not a file of a version/],
+  ]) {
+    gh.push({ [file]: bytes }, 'by hand')
+    await assert.rejects(run(next), message)
+    gh.push({ [file]: null }, 'by hand')
+  }
+  gh.push({ 'catalog/hello/index.json': card }, 'by hand')
+  // an older tag needs the card of the line's repository
+  gh.push({ 'catalog/hello/index.json': JSON.stringify({ ...JSON.parse(card), repository_id: 1 }) }, 'by hand')
+  gh.release(SOURCE, 'v1.2.2', { assets: ASSETS_124.map((x) => x.replace('1.2.4', '1.2.2')) })
+  await assert.rejects(run({ sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') }), /catalog\/hello\/index\.json: repository 1 does not hold hello; ownership\.yml gives it to octomation\/hello \(4242\)/)
+  assert.equal(gh.commits.length, commits + 14, 'nothing written but the pushes by hand')
+})
+
+test('a package file without a card is taken over only from its own releases', async () => {
+  gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replaceAll(SOURCE, 'someone/hello') }, 'by hand')
+  // no line and no card: the tap is inconsistent
+  await assert.rejects(run(), new RegExp('^Error: octolab/homebrew-tap: Formula/hello\\.rb is in the tap, and neither ownership\\.yml nor a card of this repository says whose hello is; the tap is inconsistent, a maintainer fixes it$'))
+  // a line of this repository: the file still installs from another one
+  gh.push({ 'ownership.yml': 'hello: {"4242": "octomation/hello"}\n' }, 'by hand')
+  await assert.rejects(run(), /Formula\/hello\.rb installs from someone\/hello, not from the releases of octomation\/hello/)
+  gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2') }, 'by hand')
+  assert.equal((await run()).decision, 'publish')
 })
 
 test('the gate fails closed: a token that cannot read it, or any failure to read it, refuses', async () => {
@@ -180,6 +366,11 @@ test('a renamed repository keeps its id: it stays admitted and takes over its pa
   assert.equal(gh.file('Formula/hello.rb'), formula)
   assert.equal(record().repository, renamed)
   assert.equal(record().repository_id, REPOSITORY_ID)
+  // the label of the line follows the rename in the same commit, a notice
+  assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hi"}\n')
+  assert.ok(gh.head().changed.has('ownership.yml'))
+  assert.ok(logs.includes('notice: hello: the line of ownership.yml named octomation/hello, now octomation/hi (repository 4242); rewritten'), logs.join('\n'))
+  assert.ok(!warnings.some((w) => w.includes('ownership.yml')), 'a stale label is no warning: it fixes itself')
   // the release before the rename is still its own: a rerun keeps its tag
   gh.release(renamed, TAG)
   gh.tags.delete('hello--v1.2.4')
@@ -188,21 +379,22 @@ test('a renamed repository keeps its id: it stays admitted and takes over its pa
   assert.equal(gh.tags.get('hello--v1.2.4'), gh.head().oid)
   // another repository under the old name is not the same one
   gh.repos.set(SOURCE.toLowerCase(), { ...REPO, id: REPOSITORY_ID + 1 })
-  gh.variables = [gate({ hello: REPOSITORY_ID + 1 })]
+  gh.variables = [gate({ [REPOSITORY_ID + 1]: SOURCE })]
   gh.release(SOURCE, 'v1.2.5', { assets: ASSETS_124.map((x) => x.replace('1.2.4', '1.2.5')) })
-  await assert.rejects(run({ sourceTag: 'v1.2.5', text: bump(FORMULA, '1.2.5'), repositoryId: String(REPOSITORY_ID + 1) }), /Formula\/hello\.rb installs from octomation\/hi, not from the releases of octomation\/hello/)
+  const other = { sourceTag: 'v1.2.5', text: bump(FORMULA, '1.2.5'), repositoryId: String(REPOSITORY_ID + 1) }
+  await assert.rejects(run(other), /^Error: hello is held by octomation\/hi \(repository 4242\) in ownership\.yml; choose another name, or a maintainer moves the line$/)
 })
 
 test('a repository renamed before its first record: GitHub’s redirect of the former name tells it is the same one', async () => {
   const former = 'octomation/old-hello'
   gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replaceAll(SOURCE, former) }, 'Brew formula update for hello version v1.2.2')
-  await assert.rejects(run(), /Formula\/hello\.rb installs from octomation\/old-hello, not from the releases of octomation\/hello/)
+  await assert.rejects(run(), /Formula\/hello\.rb is in the tap, and neither ownership\.yml nor a card of this repository says whose hello is/)
   gh.repos.set(former, REPO)
   assert.equal((await run()).decision, 'publish')
   assert.equal(gh.file('Formula/hello.rb'), FORMULA)
   gh.repos.set(former, { ...REPO, id: REPOSITORY_ID + 1 })
   gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replaceAll(SOURCE, former) }, 'by hand')
-  await assert.rejects(run(), /installs from octomation\/old-hello/, 'another repository under the former name')
+  await assert.rejects(run(), /installs from octomation\/old-hello/, 'another repository under the former name, past the line of this one')
 })
 
 test('the gate reads every page of the organization variables', async () => {
@@ -332,7 +524,7 @@ test('the history file: listed_at stays as first written, a file of another repo
   assert.deepEqual(record().neighbors, [changelog])
   const commits = gh.commits.length
   gh.push({ 'history/hello/v1.2.3.json': JSON.stringify({ ...first, repository_id: 1 }) })
-  await assert.rejects(run(), /history\/hello\/v1\.2\.3\.json is of repository 1, not 4242/)
+  await assert.rejects(run(), /history\/hello\/v1\.2\.3\.json: repository 1 does not hold hello; ownership\.yml gives it to octomation\/hello \(4242\)/)
   gh.push({ 'history/hello/v1.2.3.json': JSON.stringify({ ...first, sha: 'f'.repeat(40) }) })
   await assert.rejects(run(), /history\/hello\/v1\.2\.3\.json names f{40}, but v1\.2\.3 points at c0ffee0{33}1; a version never changes its commit/)
   assert.equal(gh.commits.length, commits + 2, 'nothing written')
@@ -374,7 +566,7 @@ test('GoReleaser’s own push of the same release is adopted: only the record is
   const pushed = gh.head().oid
   const out = await run()
   assert.equal(out.decision, 'publish')
-  assert.deepEqual([...gh.head().changed].sort(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/thumb.png', 'history/hello/v1.2.3.json'])
+  assert.deepEqual([...gh.head().changed].sort(), ['catalog/hello/icon.svg', 'catalog/hello/index.json', 'catalog/hello/thumb.png', 'history/hello/v1.2.3.json', 'ownership.yml'])
   assert.match(gh.head().message, /^chore\(hello\): publish v1\.2\.3\n\nSource: /)
   assert.notEqual(gh.head().oid, pushed)
   assert.equal(gh.tags.get('hello--v1.2.3'), gh.head().oid, 'the tag names the publication, not the push')
@@ -426,19 +618,29 @@ test('an existing tag must name a publication of the same package and version', 
 test('a package of another repository, or a record of one, is refused', async () => {
   // an older version there: the same version with other content is refused before
   gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replaceAll('octomation/hello', 'someone/hello') })
+  await assert.rejects(run(), /Formula\/hello\.rb is in the tap, and neither ownership\.yml nor a card of this repository says whose hello is/)
+  gh.push({ 'ownership.yml': 'hello: {"4242": "octomation/hello"}\n' })
   await assert.rejects(run(), /Formula\/hello\.rb installs from someone\/hello, not from the releases of octomation\/hello; set the name input/)
   gh.push({ 'Formula/hello.rb': bump(FORMULA, '1.2.2').replace(/url "[^"]+"/, 'url "https://example.com/hello.tar.gz"') })
   await assert.rejects(run(), /installs from elsewhere/)
-  // a record names its repository by id
+  gh.push({ 'ownership.yml': '' })
+  // a record of another repository without a line: the first publication
+  // does not claim over it
   gh.push({ 'Formula/hello.rb': null, 'catalog/hello/index.json': RECORD.replace('"repository_id": 4242', '"repository_id": 1').replaceAll('octomation/hello', 'someone/hello') })
-  await assert.rejects(run(), /catalog\/hello\/index\.json describes someone\/hello, not octomation\/hello/)
-  // a record of brew-action v0.1.0 by name
+  await assert.rejects(run(), /^Error: octolab\/homebrew-tap: catalog\/hello\/index\.json is of repository 1, and ownership\.yml has no line of hello; the tap is inconsistent, a maintainer fixes it$/)
+  // a record of brew-action v0.1.0 names its repository by name only: no claim over it either
   gh.push({ 'catalog/hello/index.json': JSON.stringify({ schema: 1, name: 'hello', repository: 'someone/hello' }) })
-  await assert.rejects(run(), /catalog\/hello\/index\.json describes someone\/hello, not octomation\/hello/)
+  await assert.rejects(run(), /catalog\/hello\/index\.json is of a repository named only by name, and ownership\.yml has no line of hello/)
+  // with the line of another repository, the line decides
+  gh.push({ 'ownership.yml': 'hello: {"1": "someone/hello"}\n' })
+  await assert.rejects(run(), /^Error: hello is held by someone\/hello \(repository 1\) in ownership\.yml/)
 })
 
 test('a name is either a Formula or a Cask', async () => {
   gh.push({ 'Casks/hello.rb': 'cask "hello" do\nend\n' })
+  // no line: a Cask that installs from nowhere says nothing of whose it is
+  await assert.rejects(run(), /Casks\/hello\.rb is in the tap, and neither ownership\.yml nor a card of this repository says whose hello is/)
+  gh.push({ 'ownership.yml': 'hello: {"4242": "octomation/hello"}\n' })
   await assert.rejects(run(), /octolab\/homebrew-tap holds Casks\/hello\.rb: a name is either a Formula or a Cask/)
 })
 
@@ -459,13 +661,12 @@ test('a Cask goes to Casks/<name>.rb with its record', async () => {
 })
 
 test('what the package gets wrong is refused before anything is written', async () => {
-  gh.variables = [gate({ hello: REPOSITORY_ID, 'hello-world': REPOSITORY_ID })]
   await assert.rejects(run({ name: 'hello-world' }), /dist\/homebrew\/Formula\/hello\.rb: class Hello does not match the name hello-world/)
   await assert.rejects(run({ text: bump(FORMULA, '1.2.4') }), /version "1\.2\.4" is not the release v1\.2\.3/)
   gh.release(SOURCE, TAG, { assets: ['checksums.txt'] })
   await assert.rejects(run(), /the release v1\.2\.3 has no asset hello_1\.2\.3_darwin-amd64\.tar\.gz/)
   gh.repos.set('octomation/other', { ...REPO, id: 7, full_name: 'octomation/other' })
-  gh.variables = [gate({ hello: 7 })]
+  gh.variables = [gate({ 7: 'octomation/other' })]
   await assert.rejects(run({ callerRepository: 'octomation/other', repositoryId: '7' }), /no published release v1\.2\.3/)
   gh.release('octomation/other', TAG)
   await assert.rejects(run({ callerRepository: 'octomation/other', repositoryId: '7' }), /does not download from the releases of octomation\/other/)
@@ -601,6 +802,8 @@ test('the files are read at the released commit, and the picture checked for its
 
 test('a record of brew-action v0.1.0 is replaced, and its icon and preview go', async () => {
   gh.push({
+    // the tap holds the name for the repository: a record by name alone is no claim
+    'ownership.yml': 'hello: {"4242": "octomation/hello"}\n',
     'Formula/hello.rb': FORMULA,
     'catalog/hello/index.json': JSON.stringify({ schema: 1, name: 'hello', repository: SOURCE, icon: 'icon.svg', og: 'og.png', publisher: 'octomation/brew-action@v0.1.0' }),
     'catalog/hello/icon.svg': '<svg/>',

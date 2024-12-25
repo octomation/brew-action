@@ -2,7 +2,7 @@
 // on a working copy) over a working tree of the tap, offline. The stub as-is passes; a tap without records
 // does not, since the first describe writes them.
 import assert from 'node:assert/strict'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -21,6 +21,8 @@ function tapOf(catalog) {
   cpSync(join(TAP, 'hugs.json'), join(dir, 'hugs.json'))
   for (const d of ['Formula', 'Casks']) cpSync(join(TAP, d), join(dir, d), { recursive: true })
   if (catalog) copyStubs(catalog, join(dir, 'catalog'))
+  // the names the stub holds, next to its catalog/
+  if (catalog && existsSync(join(catalog, '..', 'ownership.yml'))) cpSync(join(catalog, '..', 'ownership.yml'), join(dir, 'ownership.yml'))
   else mkdirSync(join(dir, 'catalog'))
   return dir
 }

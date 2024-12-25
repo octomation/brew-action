@@ -5,6 +5,10 @@
 //
 //   node <package>/scripts/catalog-check.mjs [<tap root>]
 //
+// - a name belongs to one repository: the line of ownership.yml, whose id
+//   its card and every file of its history carry; the file is always
+//   there; Formulae and Casks share one namespace, so a name is a Formula
+//   or a Cask, never both;
 // - every card: cue vet -c -d '#BrewRecord' with the package of the
 //   contract, schema/hugs; a record of the contract before number 1 is
 //   refused, with the fix (publish again, describe); a newer contract is
@@ -19,8 +23,9 @@
 // the lock of the family. No catalog/ or no records: nothing to check, exit
 // 0. Any problem: every one is printed, exit 1. cue is the pinned v0.18.0:
 // the one on PATH when it is that version, else downloaded and checked
-// against its sha256 (cue.mjs). What needs PUB_BREW is the publish
-// command's. scripts/catalog.mjs holds the check itself.
+// against its sha256 (cue.mjs). It reads no organization variable: PUB_BREW
+// admits publishers, and only publish reads it. scripts/catalog.mjs holds the
+// check itself.
 import fs from 'node:fs'
 import path from 'node:path'
 

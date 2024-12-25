@@ -13,8 +13,9 @@ order of `scripts/publish.mjs`.
 
 It refuses, and writes nothing, only on the tap, the identity, the
 admission and the artifact: a tap whose `hugs.json` does not take
-contract 1, a name `PUB_BREW` does not admit, a repository that is not
-the one the workflow runs in, a tag that is not a published stable
+contract 1, a repository `PUB_BREW` does not admit or that is not
+the one the workflow runs in, a name the tap holds for another
+repository, a tag that is not a published stable
 release, a package file that breaks [the rules](/formula/), a service
 input for a package without a service, `links` that are not links of the
 contract. Anything wrong with what the
@@ -35,7 +36,7 @@ workflow failed has no release and is passed over. `links` is the output of the 
 `cd.hub.yml`, the list of the links of the release,
 `jq -s . .hub-links/*.json`. The name is the file
 name without `.rb` unless `name` sets it: one kebab-case word, the
-package's name in the tap, its record and the gate. `service-url` is
+package's name in the tap and its record. `service-url` is
 `http://<name>.localhost:<port>/`, and `service-open` one line of text. A
 usage error exits 2, before anything is read.
 
@@ -69,31 +70,89 @@ when the repository is not readable or its id is not the one the workflow
 runs in. Then, with `token`, it reads the organization variables shared
 with the tap,
 `GET /repos/<tap>/actions/organization-variables`, and takes `PUB_BREW`:
-a JSON object of package name to repository id, such as
-`{"tool":123456789}`.
+a JSON object of repository id to `owner/repo`, such as
+`{"123456789": "owner/tool"}`. It admits publishers and nothing else; it
+holds no package names.
 
-- **Admitted**: the name maps to the id of the repository. The log says
-  `octolab/homebrew-tap admits tool from owner/tool`, and the run goes on.
-  A renamed or moved repository keeps its id and stays admitted, and takes
-  over its package in the tap.
-- **Refused**: the name is missing, or maps to another id. The run fails
-  with the command the owner runs: it reads the variable, adds the pair,
-  writes it back and reads it again (see
-  [troubleshooting](/troubleshooting/#the-tap-does-not-admit-the-package)).
+- **Admitted**: the id of the repository is a key. The log says
+  `octolab/homebrew-tap admits owner/tool`, and the run goes on. One key
+  admits every Formula and Cask of the repository. A renamed or moved
+  repository keeps its id and stays admitted, and takes over its package
+  in the tap; when the value of its key no longer names it, a warning
+  titled `PUB_BREW` carries the command that brings the value up to date.
+- **Refused**: the id is not a key. The run fails with the command the
+  owner runs: it reads the variable, adds the pair `{($id): "owner/repo"}`,
+  writes it back and reads it again to see the key (see
+  [troubleshooting](/troubleshooting/#the-tap-does-not-admit-the-repository)).
   A tap without `PUB_BREW` gets the command that creates it with the first
-  package; a variable that is not such an object is the owner's to fix.
+  repository. A variable not of this form — not JSON, not an object, a key
+  that is not a repository id, a value that is not an `owner/repo` string,
+  a gate of names of the earlier form — is refused with a fixed message,
+  the owner's to fix.
 - **Not readable**: the token may not read the variables (401, 403), the
   tap answers 404, or the request fails otherwise. The run fails too: the
   gate fails closed, nothing unchecked is written, and the job is safe to
   rerun.
 
 Nothing of the release has been read and nothing has been written before
-the gate admits the package. GitHub lists the endpoint under the
+the gate admits the repository. Which repository a name belongs to is
+not the gate's question but the tap's: its `ownership.yml` (below), and a
+publication from another repository, admitted or not, is refused before
+anything is written. GitHub lists the endpoint under the
 repository permission **Variables: read**. The App behind `token` needs
 it, and the tap token is minted without `permission-*` inputs so that it
 inherits it, scoped to the tap by `owner` and `repositories`. The gate
 states intent and stops mistakes; it is not an access boundary: anyone who
 can mint a token for the tap writes past it.
+
+## ownership.yml
+
+The names the tap holds, one line per name, at the root of the tap and in
+its git history, like a `CODEOWNERS` of names:
+
+```yaml
+harness: {"1475521890": "lifeosm/harness"}
+maintainer: {"325270885": "octomation/maintainer"}
+```
+
+- **The form.** `<name>: {"<repository id>": "owner/repo"}` and nothing
+  else: no comments, no blank lines, no indentation, no other keys; LF
+  line ends and a newline at the end; lines sorted bytewise by name, every
+  name once; an empty file holds no names. The name is the bare name of
+  the Formula or the Cask, one namespace for both. The file is valid YAML,
+  but the action reads it by this line grammar alone, and writes it in
+  the same form.
+- **Who writes it.** The first publication of a name claims it: the line
+  goes into the commit of the record, with a notice. A maintainer may
+  reserve a name by hand, a line before any record. The id decides;
+  `owner/repo` is for people, and a publication rewrites a stale one in
+  its commit, with a notice.
+- **What frees a name.** Only removing its line, a maintainer's commit. A
+  revocation does not: the revoked package keeps its line, and its sign
+  still refuses the next release.
+- **What publish refuses**, on every attempt, at the head it builds on: a
+  missing or unreadable file (`ownership.yml is missing; every showcase
+  holds its names in it`, or the line that breaks the form); a line of
+  another repository (`<name> is held by <owner/repo> (repository <id>) in
+  ownership.yml; choose another name, or a maintainer moves the line`); a
+  card or a file of the history of another repository than the line's;
+  and, before claiming a name, any record of it of another repository:
+  the tap is inconsistent, a maintainer fixes it.
+- **The check of the tap** requires a line for every name with records (a
+  package file, revoked or not, a card, a file of its history) and the
+  line's id in every card and file of a version; a line without records
+  is a reservation.
+- **The early check.** `check` with the tap named reads its `ownership.yml`,
+  the raw file of a public tap without a token, else through the API with
+  the token it has, and says `<name>: yours`, `<name>: free, claimed by the
+  first publication; a maintainer can reserve it now`, or refuses
+  `<name>: held by <owner/repo> (repository <id>)`. A file it cannot read
+  is a warning, `not checked: ownership.yml of <tap> is not readable`,
+  never a pass; a readable tap without the file, the warning
+  `<tap>: ownership.yml is missing; every showcase holds its names in it`.
+
+The gate never reads the file, and the file admits no one: being in
+`ownership.yml` and being admitted by `PUB_BREW` are two questions.
 
 ## 2. The release
 
@@ -186,7 +245,14 @@ kind's path of the same name, the record and the files beside it.
 | the package of a newer release | `history`: the file of the tag's version only; the package, the record and the tags stay |
 | the package of the same version with other content than the artifact | failure: the artifact of a version never changes |
 | no artifact, and the tap holds no package of the tag's version | failure: publish from the release run |
-| a package that downloads from another repository, or a record of another repository | failure: set `name`, or a maintainer moves it |
+| a package that downloads from another repository | failure: set `name`, or a maintainer moves it |
+| the name's line of `ownership.yml` is another repository's | failure: `<name> is held by …; choose another name, or a maintainer moves the line` |
+| no line of the name | the line is claimed in the same commit, with a notice |
+| this repository's line under an old `owner/repo` | the label is rewritten in the same commit, with a notice |
+| no `ownership.yml`, or one that breaks its form | failure: the tap's maintainer fixes it |
+| a package file with the sign of a revocation | failure: the package is revoked in the tap, admitted or not; a maintainer lifts the revocation first |
+| a card or a file of `history/<name>/` of another repository than the line's, or than this one when no line is there yet | failure: the tap is inconsistent, a maintainer fixes it |
+| a card or a file of `history/<name>/` that is not JSON or names no repository id | failure: a maintainer has to look at it |
 | `Casks/<name>.rb` beside a Formula of that name, or `Formula/<name>.rb` beside a Cask | failure: a name is either a Formula or a Cask |
 | a directory or anything else than a file at the path | failure: a maintainer has to look at it |
 
@@ -204,7 +270,7 @@ The changes go to the tap in one commit made with GraphQL
 chore(tool): publish v1.2.3
 
 Source: owner/tool@3f9c2d…
-Publisher: octomation/brew-action@v0.2.4
+Publisher: octomation/brew-action@v0.3.0
 ```
 
 The tap tells a publication from any other commit by these trailers. The
@@ -296,9 +362,9 @@ picture and the icon, the commit, the tag and the decision:
 
 ```text
 octolab/homebrew-tap is a tap of contract 1 and later
-octolab/homebrew-tap admits tool from owner/tool
+octolab/homebrew-tap admits owner/tool
 owner/tool v1.2.3 (3f9c2d1a0b4e) → octolab/homebrew-tap Formula/tool.rb
-::warning::tool: slogan: warning, the name of the release does not read "<tag> — <Slogan>."; the field is null
+::warning title=Brew::tool: slogan: warning, the name of the release does not read "<tag> — <Slogan>."; the field is null
 Formula/tool.rb:
 …
 -   version "1.2.2"

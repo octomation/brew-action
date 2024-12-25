@@ -32,19 +32,44 @@ inputs.
 
 ## One variable, keyed by repository id
 
-Which repository may publish which name is decided by the owner of the
-tap's organization, in GitHub, without a commit to the tap: one
-organization variable, `PUB_BREW`, a JSON object of package name to
-repository id, shared with the tap alone. One variable is the whole
-registry, read in one request and edited with one command that reads it,
-adds the pair, writes it back and reads it again to see the pair
-survived a concurrent edit. It has the form of changelog-action's
-`PUB_CHANGELOG`, so an owner learns it once.
+Which repository may publish is decided by the owner of the tap's
+organization, in GitHub, without a commit to the tap: one organization
+variable, `PUB_BREW`, a JSON object of repository id to `owner/repo`,
+shared with the tap alone, such as `{"325270885": "octomation/maintainer"}`.
+It admits publishers and does nothing else: a repository whose id is a key
+publishes, whatever Formulae and Casks it has, with one key. One variable
+is the whole registry, read in one request and edited with one command
+that reads it, adds the pair, writes it back and reads it again to see the
+key is there. It has the form of changelog-action's `PUB_CHANGELOG`, so an
+owner learns it once.
 
-The value is the repository's id, not its name: a transferred or renamed
+The key is the repository's id, not its name: a transferred or renamed
 repository keeps its id and stays admitted, and a new repository that
-takes an old name is not. The action reads the repository first, for its
-id, and checks it against the id of the repository the workflow runs in.
+takes an old name is not. The value names the repository for the people
+who read the variable and decides nothing; when it no longer names the
+repository, the run goes on with a warning. The action reads the
+repository first, for its id, and checks it against the id of the
+repository the workflow runs in.
+
+## A name belongs to one repository: the tap says so
+
+The gate holds no package names. Which repository a name belongs to is
+the tap's own rule, written down in the tap: `ownership.yml` at its root
+holds a line per name, `<name>: {"<repository id>": "owner/repo"}`, in the
+tap's git history like a `CODEOWNERS` of names. Deciding the holder from
+the records instead (the card, then its history) left a name with no
+records free for anyone, made a revocation free the name, and gave a
+maintainer no way to keep a name for a project that has not published
+yet. With the file, the first publication of a name claims it in the
+commit of its record, a maintainer may reserve a name by hand, and only
+removing the line frees it. The card and every file of `history/<name>/`
+carry the line's id, and Formulae and Casks share one namespace.
+`publish` never writes a name another repository's line holds, even when
+both repositories are admitted, and never claims over records of another
+repository; the check of the tap refuses a name with records and no line,
+and a record of another id than its line's. Neither reads an
+organization variable, so a tap's CI needs no access to `PUB_BREW`, and
+the gate never reads `ownership.yml`.
 
 ## The gate fails closed
 
@@ -256,7 +281,8 @@ line is listed, and stays a GitHub release.
 skills-action and vanity-action require a signed, annotated source tag.
 brew-action does not: many projects of the tap tag without a signature,
 and what reaches brew is checked otherwise. The gate says which
-repository may publish the name, by its id, the Formula must download the assets of
+repository may publish, by its id, the tap's card which repository holds
+the name, the Formula must download the assets of
 the published release with their own checksums, and the commit names the
 tagged commit in its `Source:` trailer.
 

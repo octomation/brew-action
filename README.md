@@ -17,8 +17,8 @@ the other OctoLab hubs say about the project. Three commands:
 - `check`, in the project's CI, on the working copy: the card the tap
   would get, the axes, what refuses it and the warnings;
 - `publish`, after a stable release or by hand: reads the tap's
-  `hugs.json`, asks the tap's `PUB_BREW` whether the project may publish
-  the package, checks the file against the release, builds the record and
+  `hugs.json`, asks the tap's `PUB_BREW` whether the repository may
+  publish, checks the file against the release, builds the record and
   checks it against the contract, and writes `Formula/<name>.rb` (or
   `Casks/<name>.rb`) with `catalog/<name>/` and
   `history/<name>/<tag>.json` in one GitHub-signed commit, tagged
@@ -49,7 +49,7 @@ plugin once a release of the action publishes it there; until then copy
 it from a tag:
 
 ```bash
-mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.2.4.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.2.4/skills/brew-action
+mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.3.0.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.3.0/skills/brew-action
 ```
 
 ## 🚀 Publish from a project
@@ -138,7 +138,7 @@ checksums.
 | `token` | `publish`; `check` optionally | | token of the tap, minted without `permission-*` inputs; it writes the commit and the tag and reads `PUB_BREW`, see below |
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, e.g. `dist/homebrew/Formula/<name>.rb` |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
-| `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the key in `PUB_BREW` |
+| `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/` |
 | `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`; empty: the latest stable release. It was `source-tag` |
 | `links` | `publish` | | the output `links` of the job `links`, the list `jq -s . .hub-links/*.json`; kept as `neighbors`; empty: none, a warning; not a JSON list, a link of no form of the contract, or two links of one type into one showcase: refused |
 | `link-file` | `link` | | the file to write the link to |
@@ -167,8 +167,10 @@ pins the tag, with a note, when it can't; a later run pins the SHA.
 **`publish`** refuses, and writes nothing, only on the tap, identity,
 admission and the artifact: the tap has no `hugs.json`, or one of another
 type than `brew`, without an integer `schema`, or with a `schema` below 1;
-the name is not admitted by `PUB_BREW`; the repository is not
-the one the workflow runs in; the tag is not a published stable release;
+the repository is not admitted by `PUB_BREW`, or is not
+the one the workflow runs in; the tap holds the name for another
+repository (its line of `ownership.yml`), the file is missing or breaks
+its form, or a record of the name is of another repository; the tag is not a published stable release;
 the package file breaks the rules of
 [the Formula page](https://brew-action.octolab.org/formula) (the class or
 the cask token of the name, every `version` the tag's, every `url` an asset
@@ -239,21 +241,52 @@ tap: the trade-offs the owner accepts, in
 
 ## 🔐 The gate
 
-One Actions variable of the tap's organization, `PUB_BREW`: a JSON object
-of package name to repository id, shared with the tap alone (selected
-repositories), such as `{"tool":123456789}`. A moved or renamed repository
-keeps its id and stays admitted, and takes over its package in the tap.
-The action names the command in its error; it reads the registry, adds the
-pair, writes the value back, keeping the taps the variable is shared with,
-and reads it again:
+One Actions variable of the tap's organization, `PUB_BREW`, admits
+publishers and does nothing else: a JSON object of repository id to
+`owner/repo`, shared with the tap alone (selected repositories), such as
+`{"123456789": "owner/tool"}`. A repository is admitted when its id is a
+key: one key admits every Formula and Cask it publishes. The value names
+the repository for the people who read the variable and decides nothing: a
+moved or renamed repository keeps its id and stays admitted, and a value
+that no longer names it brings a warning with the command that brings it up
+to date. Anything else — no variable, not a JSON object, a key that is not
+a repository id, a value that is not an `owner/repo` string — refuses with
+a fixed message; a gate of the earlier form, package name to id, gets
+`PUB_BREW: a key is not a repository id; the gate is {"<repository id>":
+"owner/repo"}`. The action names the command in its error; it reads the
+registry, adds the pair, writes the value back, keeping the taps the
+variable is shared with, and reads it again:
 
 ```bash
-id="$(gh api repos/owner/tool -q .id)" && v="$(gh variable get PUB_BREW --org octolab)" \
-  && v="$(printf '%s' "$v" | jq -ce --arg p tool --argjson id "$id" '. + {($p): $id}')" \
+id="$(gh api repos/owner/tool -q .id)" \
+  && v="$(gh variable get PUB_BREW --org octolab)" \
+  && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r owner/tool 'if type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string") then . + {($id): $r} else error("PUB_BREW is not in the form {\"<repository id>\": \"owner/repo\"}") end')" \
   && gh api -X PATCH orgs/octolab/actions/variables/PUB_BREW -f value="$v" >/dev/null \
-  && gh variable get PUB_BREW --org octolab | jq -e --arg p tool --argjson id "$id" '.[$p] == $id'
+  && gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'
 gh run rerun <run-id> --failed
 ```
+
+Which repository a name belongs to is the tap's own rule, not the gate's:
+`ownership.yml` at the root of the tap holds a line per name, and the gate
+never reads it.
+
+```yaml
+harness: {"1475521890": "lifeosm/harness"}
+maintainer: {"325270885": "octomation/maintainer"}
+```
+
+One line per name, `<name>: {"<repository id>": "owner/repo"}`, sorted
+bytewise by name, nothing else in the file; Formulae and Casks share one
+namespace. The first publication of a name claims it, in the commit of
+its record; a maintainer may reserve a name by hand; only removing the
+line frees a name, and a revocation does not. The id decides, and a
+publication rewrites a stale `owner/repo` in its commit. `publish` refuses
+a name another repository's line holds, even when both repositories are
+admitted, and never claims over records of another repository; the check
+of the tap (`catalog-check`) refuses a name with records and no line,
+and a record of another id than its line's; `check` with the tap named
+says whether the name is yours, free or held
+([ownership.yml](https://brew-action.octolab.org/publish/#ownershipyml)).
 
 The token reads `GET /repos/<tap>/actions/organization-variables`. GitHub
 lists it under the repository permission **Variables: read**: the App
@@ -267,11 +300,19 @@ boundary: anyone who can mint a token for the tap writes past it.
 To revoke a package, the owner asks the agent to run the skill's
 `scripts/revoke.mjs <name>... --catalog <owner/name> --reason <text>
 [--hub <dir>] [--dry-run] [--no-push] [--org <org>]` under the owner's
-`gh` login (`--dry-run` prints the plan and writes nothing): the name
-leaves `PUB_BREW` of the organization that owns the tap (or `--org`), and
-one checked commit removes
+`gh` login (`--dry-run` prints the plan and writes nothing): one checked
+commit removes
 `catalog/<name>/` and `history/<name>/` and keeps the package file with
-`disable! date: "…", because: "revoked: <why>"`.
+`disable! date: "…", because: "revoked: <why>"`. The revocation is the
+tap's rule and holds without the gate: `publish` refuses to write over a
+package file with that sign, so the package does not come back by its
+next release. It never changes `PUB_BREW`: the repository, if admitted,
+stays admitted. It prints the command that takes the repository's key out
+of `PUB_BREW` of the organization that owns the tap (or `--org`), for the
+owner to run if they decide so: a separate decision, which stops every
+package of the repository, not only the revoked one. It never changes
+`ownership.yml` either: a revocation does not free the name, its line
+stays; removing the line, a maintainer's commit, frees it.
 
 ## 🧾 The record
 
@@ -294,7 +335,7 @@ no command: the site of the tap makes them from these facts.
   "published_at": "2026-11-27T18:25:27Z",
   "slogan": "Room to breathe",
   "links": { "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2" },
-  "written_by": "octomation/brew-action@v0.2.4",
+  "written_by": "octomation/brew-action@v0.3.0",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -376,6 +417,9 @@ the workflows above.
 - **A branch `main`** the action commits to, with `Formula/`, `Casks/`,
   `catalog/` and `history/`; a push to it rebuilds whatever the tap
   serves.
+- **`ownership.yml`** at the root, the names the tap holds, a line per
+  name (above). Every name with records has its line; seed it from the
+  records before the first publication with v0.3.0.
 - **The check.** One command from the tap's root, with the action at the
   tag the tap pins (`node` 22 or later; cue v0.18.0 is downloaded and
   checked when it is not on `PATH`):
@@ -389,12 +433,15 @@ the workflows above.
   every package file with its card, and no card behind its package file;
   and the history: each file against `#BrewVersion` and its card
   (`written_by`, `notes` and the common fields), no history without a
-  card, nothing left of a revoked package. A record of the contract
+  card, nothing left of a revoked package. A name belongs to one
+  repository, its line of `ownership.yml`: every name with records has
+  one, every card and file of its history carries its id, and a name is a
+  Formula or a Cask, never both. It reads no organization variable. A record of the contract
   before number 1 (with `publisher` or `link`, or without `type`) is
   refused with the fix; a record of a newer contract is a warning, left to
   that version. It checks no address and no command.
 - **The first filling**, once and locally:
-  `npx --yes github:octomation/brew-action#v0.2.4 describe --hub <tap> --catalog <owner/name> [--links <file>]…`
+  `npx --yes github:octomation/brew-action#v0.3.0 describe --hub <tap> --catalog <owner/name> [--links <file>]…`
   writes a derived record for every package
   without a published one, with the neighbours of the other showcases'
   `link --hub` files, and the history of the versions the tap has held;
@@ -402,6 +449,39 @@ the workflows above.
 - **The gate**, `PUB_BREW`, above, and **a GitHub App** installed on the
   tap with Contents: write and Variables: read, whose key the projects
   have as secrets.
+
+## ↪️ From brew-action v0.2.4
+
+Breaking, so v0.3.0 opens a new minor (AGENTS.md, Versions):
+
+- **`PUB_BREW` is `{"<repository id>": "owner/repo"}`**, no longer package
+  name to id: one key for each publishing repository, its id, with
+  `owner/repo` as the value; a repository that publishes several packages
+  needs one key.
+- **The switch is one step**: no value is valid for both versions. The
+  owner rewrites `PUB_BREW` together with moving every publisher's pin to
+  v0.3.0. After the rewrite, v0.2.4 and older refuse with `PUB_BREW holds
+  a value that is not a repository id`, a rerun of an old tag on an old
+  pin included; before it, v0.3.0 refuses with `PUB_BREW: a key is not a
+  repository id; the gate is {"<repository id>": "owner/repo"}`. The
+  rewrite of a gate of the earlier form, for an organization `acme`, stops
+  at the first failure and keeps the sharing:
+
+  ```bash
+  ( set -e; v="$(gh variable get PUB_BREW --org acme)"; printf '%s' "$v" | jq -e 'type == "object" and all(.[]; type == "number")' >/dev/null; n="{}"; for id in $(printf '%s' "$v" | jq -r '[.[]] | unique | .[]'); do r="$(gh api repositories/$id -q .full_name)"; n="$(printf '%s' "$n" | jq -c --arg id "$id" --arg r "$r" '. + {($id): $r}')"; done; gh api -X PATCH orgs/acme/actions/variables/PUB_BREW -f value="$n" >/dev/null; gh variable get PUB_BREW --org acme | jq -e 'keys | all(test("^[1-9][0-9]*$"))' )
+  ```
+- The refusal that the gate admits a name for a different repository is
+  gone: the gate holds no names. A name another repository holds in the
+  tap is refused by the tap's own rule, its line of `ownership.yml`.
+- **The tap holds `ownership.yml`** before this version publishes into it,
+  a line per name, seeded from its records: the card's `repository_id`
+  and `repository`. `publish` refuses a tap without it, and
+  `catalog-check` refuses a name with records and no line.
+- **`revoke.mjs` no longer edits `PUB_BREW`**: the repository, if
+  admitted, stays admitted, and the script prints the command that removes
+  its key, for the owner to decide. The revoked package does not come back
+  by its next release: `publish` refuses to write over the sign of a
+  revocation.
 
 ## ↪️ From brew-action v0.2.3
 
@@ -445,13 +525,13 @@ Breaking, though v0.2.4 is a patch (AGENTS.md, Versions):
 ## 🧑‍🔧 Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.2.4 check [--name NAME] [--formula FILE | --cask FILE] \
+npx --yes github:octomation/brew-action#v0.3.0 check [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.4 check --release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.3.0 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
-npx --yes github:octomation/brew-action#v0.2.4 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.3.0 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
   [--tag TAG] [--name NAME] [--repository OWNER/NAME] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.2.4 link --hub DIR --catalog OWNER/NAME
+npx --yes github:octomation/brew-action#v0.3.0 link --hub DIR --catalog OWNER/NAME
 ```
 
 The first form is `command: check` on a working copy: the card the tap

@@ -3,8 +3,8 @@ name: brew-action
 description: Connect a project to a Homebrew tap of Hugs through octomation/brew-action, and take a package out of it. Puts the hub blocks into the project's AGENTS.md (the common block on how the hubs present a project and the block of the tap), puts the tap's areas into the shared hub workflow cd.hub.yml, the job hub into the release workflow and the check into CI, migrates the layout of the earlier skill, names what the owner of the tap has to do (PUB_BREW), and runs the check to show what the project lacks for a full card. Revokes a package from the tap on the owner's request. Use when a project should be installable with brew install from the tap, when its brew setup or its AGENTS.md section on releases needs to follow the tap, or when a package must leave the tap.
 metadata:
   tool: brew-action
-  version: "0.2.4"
-  tool-version-range: ">=0.2.4 <0.3.0"
+  version: "0.3.0"
+  tool-version-range: ">=0.3.0 <0.4.0"
   summary: "Connects a project to a Homebrew tap of Hugs: AGENTS.md blocks, cd.hub.yml, the release and CI jobs, a check of the card; revokes a package."
   platforms: "macos linux"
 ---
@@ -13,7 +13,7 @@ metadata:
 
 The tap keeps a card for every package, the facts of contract 1 of Hugs built from the repository itself: its description, website, topics, README, `docs/public/thumb.png`, `docs/public/icon.svg`, the release, the package file, and the links the other showcases give about the project. The site of the tap (Hugs) makes the page and the commands from them. This skill prepares a project for it; the user names the tap (`owner/name`), the skill knows none of its own. It works in the project's checkout and writes nothing to GitHub; only the revocation (section 7) writes, on the owner's request.
 
-`<skill>` below is the directory of this file. The skill keeps only its version, v0.2.4. `workflows.mjs` resolves the tag to its commit (`git ls-remote`, an annotated tag peeled) and pins the action to the commit of that tag, with the version in a comment (`@<sha> # v0.2.4`); without the network or the tag it pins `@v0.2.4 # pin: sha after release` (the mark on the same line), says so, and the next run with the network pins the SHA.
+`<skill>` below is the directory of this file. The skill keeps only its version, v0.3.0. `workflows.mjs` resolves the tag to its commit (`git ls-remote`, an annotated tag peeled) and pins the action to the commit of that tag, with the version in a comment (`@<sha> # v0.3.0`); without the network or the tag it pins `@v0.3.0 # pin: sha after release` (the mark on the same line), says so, and the next run with the network pins the SHA.
 
 ## 1. AGENTS.md
 
@@ -52,14 +52,14 @@ Show the user the notes it prints.
 
 ## 3. What the owner of the tap does
 
-The tap publishes a name only for the repository its organization variable `PUB_BREW` admits: `{"<name>": <repository id>}`. Tell the user that an owner of the tap's organization adds the pair once; the first refused `publish` prints the exact command. `cd.hub.yml` also needs the organization secrets `OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY`; without them `publish` warns and writes nothing.
+The tap publishes only for a repository its organization variable `PUB_BREW` admits: `{"<repository id>": "owner/repo"}`, one key a repository, whatever Formulae and Casks it publishes. Tell the user that an owner of the tap's organization adds the repository once; the first refused `publish` (or `check` with the tap's token) prints the exact command. The value names the repository for people; only the id decides, so a renamed repository stays admitted. Which repository a name belongs to is the tap's own rule, its `ownership.yml`, one line per name: the first publication claims the name, a maintainer may reserve one, and a name another repository's line holds is refused even when both are admitted; `check` with the tap named says whether the name is yours, free or held. A gate of the earlier form, names to ids, refuses every publication with this version; no value is valid for both, so the owner rewrites it together with moving every publisher to this version (the release note of v0.3.0 gives the rewrite). `cd.hub.yml` also needs the organization secrets `OCTOLAB_RELEASER_CLIENT_ID` and `OCTOLAB_RELEASER_KEY`; without them `publish` warns and writes nothing.
 
 The tap takes the records of v0.2.4 only when its `hugs.json` says it is a tap of contract 1 or later (`{"schema": 1, "type": "brew", "site": "https://<host>"}`); `publish` refuses any other tap before it writes. The cards the action wrote before v0.2.4 are of the former contract: the check of the tap names each, and a project publishes again with v0.2.4, or `describe` writes a derived card in its place. The projects bump the pin and run the skill again: the areas change with it.
 
 ## 4. The check
 
 ```sh
-npx -y github:octomation/brew-action#v0.2.4 check --name <name> [--catalog <owner/name>] [--formula dist/homebrew/Formula/<name>.rb]
+npx -y github:octomation/brew-action#v0.3.0 check --name <name> [--catalog <owner/name>] [--formula dist/homebrew/Formula/<name>.rb]
 ```
 
 With `GITHUB_TOKEN` set (`gh auth token`), it reads the repository's metadata and topics and the working copy's `README.md` and `docs/public/`, and prints the card as the tap would get it, the axes it read, what refuses it and the warnings. Show the user what the card lacks, field by field, and which step of the common block fixes it: the description line, the website, the topics `kind--…`, `theme--…`, `family--…` (one value each; a value the tap's dictionaries do not know yet is named, not refused), the README header, `thumb.png`, `icon.svg`. A refusal must be fixed before the next tag; warnings are for the user to decide. The same check runs in the job `hub-check` on every pull request. If the project's releases are tagged without a pull request, tell the user that `check` is then theirs to run before every tag, in the working copy of the release commit. A `thumb.png` must have the exact size: an existing `og.png` of another size cannot just be renamed.
@@ -80,22 +80,24 @@ Say them to the user when they matter:
 
 ## 7. Revoke
 
-Only when the owner asks. Under the owner's `gh` login (writing organization variables needs `admin:org`):
+Only when the owner asks. Under the owner's `gh` login and git credentials for the tap:
 
 ```sh
 node <skill>/scripts/revoke.mjs <name>... --catalog <owner/name> --reason <text> [--hub <dir>] [--dry-run] [--no-push] [--org <org>]
 ```
 
-The names are positional, at least one; `--catalog` (the tap) and `--reason` are required. `PUB_BREW` is the variable of the organization that owns the tap, `--org` another one. `--hub` is a local clone of the tap; without it the script clones the tap into a temporary directory. `--dry-run` prints the plan (the change of `PUB_BREW`, the files removed, the commit message) and writes nothing; without it the script acts. `--no-push` commits locally and does not push.
+The names are positional, at least one; `--catalog` (the tap) and `--reason` are required. `PUB_BREW` is the variable of the organization that owns the tap, `--org` another one. `--hub` is a local clone of the tap; without it the script clones the tap into a temporary directory. `--dry-run` prints the plan (the files removed, the commit message) and writes nothing; without it the script acts. `--no-push` commits locally and does not push.
 
 The tap's own option: `--package <dir>`, a checkout of `octomation/brew-action` at the version the tap pins: its check of the tap runs before the push. Inside that checkout (`skills/brew-action/`) the skill finds it by itself; a skill installed on its own does not, and the script stops before it changes anything.
 
-In this order, each step skipped when it is done already, so a second run finishes an interrupted one (the uncommitted changes it left to these names are taken as they are; any other change in the clone stops it): the names leave `PUB_BREW`; in the clone of the tap one commit removes `catalog/<name>/` and `history/<name>/` and puts `disable! date: "<today>", because: "revoked: <reason>"` into the package file, which stays; the check of the tap runs before the push. The message names what is revoked and why: the commit is the audit. The sign `disable!` or `deprecate!` with a `because:` that starts with `revoked` hides the package from the catalog; neither `describe` nor the check of the tap takes it for a package without a record. Neighbours' records keep their links to it until their next publication.
+In this order, each step skipped when it is done already, so a second run finishes an interrupted one (the uncommitted changes it left to these names are taken as they are; any other change in the clone stops it): in the clone of the tap one commit removes `catalog/<name>/` and `history/<name>/` and puts `disable! date: "<today>", because: "revoked: <reason>"` into the package file, which stays; the check of the tap runs before the push. The message names what is revoked and why: the commit is the audit. The sign `disable!` or `deprecate!` with a `because:` that starts with `revoked` hides the package from the catalog; neither `describe` nor the check of the tap takes it for a package without a record. Neighbours' records keep their links to it until their next publication.
+
+The revocation holds without the gate: `publish` refuses to write over a package file with the sign, so the revoked package does not come back by its next release. The script never changes `PUB_BREW`: the variable admits repositories, not packages, and the repository of a revoked package, if admitted, stays admitted. For the repository of each name (its card or history, in the clone or in the tap's git history) it prints the command that takes the repository's key out of `PUB_BREW`, and does not run it. Tell the user that removing the key is the owner's separate decision, needs `admin:org`, and stops every package of that repository, not only the revoked one. The script does not change the tap's `ownership.yml` either: a revocation does not free the name, its line stays with the repository; only removing the line, a maintainer's commit, frees it.
 
 ## Delivery
 
 The skill ships in the repository of the action, `skills/brew-action/`, self-contained: the scripts, the blocks and the templates of the workflows are next to this file, and nothing else is needed but Node.js 22 or later. The skills hub serves it as a plugin once the action's release publishes it there; until then copy it from a tag:
 
 ```sh
-mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.2.4.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.2.4/skills/brew-action
+mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.3.0.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.3.0/skills/brew-action
 ```

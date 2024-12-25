@@ -11,8 +11,9 @@ import { after, before, beforeEach, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { escape, VERSION } from '../scripts/action.mjs'
+import { annotation, attention } from '../scripts/log.mjs'
 import { parseTrailers } from '../scripts/record.mjs'
-import { ADMITTED, ASSETS, buildFixture, CASK, CATALOG, DIST, FakeGitHub, FORMULA, HAS, ICON, README, REPO, REPOSITORY_ID, scratch, SOURCE, TAG, text } from './fake.mjs'
+import { ADMITTED, ASSETS, buildFixture, CASK, CATALOG, DIST, FakeGitHub, FORMULA, gate, HAS, ICON, README, REPO, REPOSITORY_ID, scratch, SOURCE, TAG, text } from './fake.mjs'
 
 const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/brew-action.mjs', import.meta.url))
@@ -102,8 +103,13 @@ test('the action publishes the Formula with its record, writes the outputs and t
     name: 'hello',
     version: TAG,
   })
-  assert.match(r.stdout, /^::warning::hello: links: none given; the record has no neighbours$/m, 'no links is one warning')
-  assert.equal(r.summary, `### ${CATALOG} · publish\n\n| Package | Release | Decision | Tag |\n|:--|:--|:--|:--|\n| Formula/hello.rb | v1.2.3 | publish | hello--v1.2.3 |\n`)
+  assert.match(r.stdout, /^::warning title=Brew::hello: links: none given; the record has no neighbours$/m, 'no links is one warning')
+  // the warning opens the summary too, before the usual table
+  assert.equal(
+    r.summary,
+    '### Needs attention\n\n- **Brew**: hello: links: none given; the record has no neighbours\n\n' +
+      `### ${CATALOG} · publish\n\n| Package | Release | Decision | Tag |\n|:--|:--|:--|:--|\n| Formula/hello.rb | v1.2.3 | publish | hello--v1.2.3 |\n`,
+  )
   // the Publisher is the action's own version, whatever ref the workflow pins
   const publisher = `octomation/brew-action@v${VERSION}`
   assert.equal(parseTrailers(gh.head().message).publisher, publisher)
@@ -133,8 +139,13 @@ test('warnings reach the log as workflow commands', async () => {
   gh.release(SOURCE, TAG, { files: {} })
   const r = await action({ formula: FORMULA })
   assert.equal(r.status, 0, r.stdout)
-  assert.match(r.stdout, /^::warning::hello: project\.about: warning, the repository has no description; the field is null$/m)
-  assert.match(r.stdout, /^::warning::hello: thumb: warning, no docs\/public\/thumb\.png; the field is null$/m)
+  assert.match(r.stdout, /^::warning title=Brew::hello: project\.about: warning, the repository has no description; the field is null$/m)
+  assert.match(r.stdout, /^::warning title=Brew::hello: thumb: warning, no docs\/public\/thumb\.png; the field is null$/m)
+  // each warning is one bullet of the summary's first block
+  const block = r.summary.slice(0, r.summary.indexOf(`### ${CATALOG}`))
+  assert.ok(block.startsWith('### Needs attention\n\n'), r.summary)
+  assert.equal(block.match(/^- \*\*Brew\*\*: /gm).length, r.stdout.match(/^::warning title=Brew::/gm).length)
+  assert.match(block, /^- \*\*Brew\*\*: hello: thumb: warning, no docs\/public\/thumb\.png; the field is null$/m)
   assert.ok(!('warnings' in r.outputs), 'the warnings are log lines, not an output')
 })
 
@@ -142,7 +153,7 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   gh.variables = []
   let r = await action({ formula: FORMULA })
   assert.equal(r.status, 1)
-  assert.match(r.stdout, /^::error::octolab\/homebrew-tap has no PUB_BREW shared with it, so it admits no package\. .*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap/m)
+  assert.match(r.stdout, /^::error::octolab\/homebrew-tap has no PUB_BREW shared with it, so it admits no repository\. .*gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap/m)
   assert.deepEqual(r.outputs, {})
   gh.variables = [ADMITTED]
   gh.variablesStatus = 403
@@ -165,7 +176,10 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(r.outputs.decision, 'skip')
   assert.equal(r.outputs.changed, 'false')
   assert.equal(r.outputs['catalog-tag'], '')
-  assert.match(r.stdout, /v1\.2\.3-rc\.1 is a prerelease: the tap publishes stable releases only; nothing to do/)
+  assert.match(r.stdout, /^::notice::v1\.2\.3-rc\.1 is a prerelease: the tap publishes stable releases only; nothing to do$/m)
+  // information stays out of the block of the summary
+  assert.match(r.summary, /^### octolab\/homebrew-tap · publish\n/)
+  assert.doesNotMatch(r.summary, /Needs attention|prerelease/)
   for (const [inputs, message] of [
     [{ formula: FORMULA, token: '' }, /publish needs the input token/],
     [{ formula: FORMULA, 'catalog-repository': '' }, /the action needs the input catalog-repository/],
@@ -190,6 +204,29 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
   assert.equal(escape('a%b\nc'), 'a%25b%0Ac')
 })
 
+test('a warning reaches the annotation and the summary, also when the step then fails', async () => {
+  gh.variables = [gate({ [REPOSITORY_ID]: 'octomation/old-hello' })]
+  const r = await action({ formula: FORMULA }, { GITHUB_REF: `refs/tags/${TAG}`, GITHUB_SHA: 'f'.repeat(40) })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /^::warning title=PUB_BREW::octolab\/homebrew-tap admits octomation\/hello by its id, but the value of its key in PUB_BREW does not name octomation\/hello; /m)
+  assert.match(r.stdout, /^::error::octomation\/hello v1\.2\.3 points at /m)
+  // the refusal leaves no usual summary: the block is the whole of it
+  assert.match(r.summary, /^### Needs attention\n\n- \*\*PUB_BREW\*\*: octolab\/homebrew-tap admits octomation\/hello by its id, [^\n]*: `id="[^`]+`\n\n$/)
+})
+
+test('annotations escape the title and the message; the summary sets the command in a code span', () => {
+  assert.equal(annotation('warning', 'a%b\r\nc: d, e', 'T:1,2%\n'), '::warning title=T%3A1%2C2%25%0A::a%25b%0D%0Ac: d, e')
+  assert.equal(annotation('notice', 'x: y'), '::notice::x: y')
+  assert.equal(attention([]), '', 'no warning, no block')
+  assert.equal(
+    attention([
+      { message: 'run it: gh x | jq `y`; then again', title: 'PUB_BREW', command: 'gh x | jq `y`' },
+      { message: '<b>*bold*</b> [a]\nnext' },
+    ]),
+    '### Needs attention\n\n- **PUB_BREW**: run it: `` gh x | jq `y` ``; then again\n- **Brew**: \\<b\\>\\*bold\\*\\</b\\> \\[a\\] next\n\n',
+  )
+})
+
 // project is a working copy: README.md and docs/public/ as given.
 function project(files = { 'README.md': README, 'docs/public/thumb.png': readFileSync(join(HERE, 'fixtures/record/thumb.png')), 'docs/public/icon.svg': ICON }) {
   const dir = scratch('project-')
@@ -210,7 +247,8 @@ test('check prints the preliminary view, the warnings and the refusals', async (
   for (const k of ['profile', 'written_by', 'tag', 'sha', 'published_at', 'slogan', 'links', 'schema', 'type', 'neighbors']) assert.ok(!(k in preview), k)
   const { platforms, binaries, apps, version_command, macos } = record
   assert.deepEqual(preview, { repository_id: record.repository_id, repository: record.repository, project: record.project, thumb: 'thumb.png', icon: 'icon.svg', package: 'formula', service: null, platforms, binaries, apps, version_command, macos })
-  assert.equal(r.stderr, 'note: axes: kind cli, theme dev-workflow, family octolab, status active\npassed: 0 refusal(s), 0 warning(s)\n')
+  // without the tap named, the name is not checked, and a plain line says so
+  assert.equal(r.stderr, 'note: axes: kind cli, theme dev-workflow, family octolab, status active\nnote: ownership.yml is not checked: no catalog-repository\npassed: 0 refusal(s), 0 warning(s)\n')
   // without a file the tap's of the name, when --catalog names the tap; without that, a warning
   r = await spawnNode([BIN, 'check', '--name', 'hello', '--repository', SOURCE, '--dir', project({}), '--catalog', CATALOG], env)
   assert.equal(r.status, 0, r.stderr)
@@ -274,6 +312,42 @@ test('the action runs check: outputs pass, a refusal fails the step with refuse'
   assert.equal(r.status, 1)
   assert.deepEqual(r.outputs, { decision: 'refuse', changed: 'false', name: 'hello' })
   assert.match(r.stdout, /^::error::hello: octolab\/homebrew-tap has no PUB_BREW shared with it/m)
+  // the publisher's own question is the gate's, by the id: would the tap admit me?
+  gh.variables = [gate({ 1: 'octomation/other' })]
+  r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /^::error::hello: octolab\/homebrew-tap does not admit octomation\/hello \(repository 4242\)\. The owner admits it: /m)
+  // admitted by the id; a value that no longer names the repository is the
+  // owner's to fix: a warning under the variable's name, also in the summary
+  gh.variables = [gate({ [REPOSITORY_ID]: 'octomation/old-hello' })]
+  r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.equal(r.outputs.decision, 'pass')
+  assert.match(r.stdout, /^::warning title=PUB_BREW::hello: octolab\/homebrew-tap admits octomation\/hello by its id, but the value of its key in PUB_BREW does not name octomation\/hello; the owner may bring it up to date: id="\$\(gh api /m)
+  assert.match(r.summary, /^### Needs attention\n\n- \*\*PUB_BREW\*\*: hello: octolab\/homebrew-tap admits octomation\/hello by its id, .*; the owner may bring it up to date: `id="\$\(gh api repos\/octomation\/hello -q \.id\)" && .*'\.\[\$id\] != null'`\n\n### /)
+  // the axes are information: they stay in the log, out of the block
+  assert.match(r.stdout, /^hello: axes: kind cli/m)
+  assert.doesNotMatch(r.summary, /axes/)
+  // the name in the tap's ownership.yml: free, yours, held by another
+  // repository (a refusal), a broken file (a refusal), not readable (a warning)
+  gh.variables = [ADMITTED]
+  assert.match(r.stdout, /^hello: free, claimed by the first publication; a maintainer can reserve it now$/m)
+  gh.push({ 'ownership.yml': 'hello: {"4242": "octomation/hello"}\n' }, 'by hand')
+  r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.match(r.stdout, /^hello: yours$/m)
+  gh.push({ 'ownership.yml': 'hello: {"7": "octomation/other"}\n' }, 'by hand')
+  r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /^::error::hello: held by octomation\/other \(repository 7\)$/m)
+  gh.push({ 'ownership.yml': '# names\n' }, 'by hand')
+  r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 1)
+  assert.match(r.stdout, /^::error::hello: octolab\/homebrew-tap: ownership\.yml:1: expected <name>: \{"<repository id>": "owner\/repo"\}$/m)
+  gh.push({ 'ownership.yml': null }, 'by hand')
+  r = await action({ command: 'check', tag: '', formula: FORMULA }, { GITHUB_WORKSPACE: cwd })
+  assert.equal(r.status, 0, r.stdout)
+  assert.match(r.stdout, /^::warning title=Brew::hello: not checked: ownership\.yml of octolab\/homebrew-tap is not readable$/m)
 })
 
 // published is a first publication: the tap holds the Formula of v1.2.3
@@ -341,7 +415,8 @@ test('publish keeps the links input as the neighbors and writes the history file
   assert.equal(r.outputs.decision, 'publish')
   const record = JSON.parse(gh.file('catalog/hello/index.json'))
   assert.deepEqual(record.neighbors, [vanity, changelog], 'the link into the tap itself goes')
-  assert.doesNotMatch(r.stdout, /::warning::/)
+  assert.doesNotMatch(r.stdout, /::warning/)
+  assert.doesNotMatch(r.summary, /Needs attention/, 'no warning, no block')
   const history = JSON.parse(gh.file('history/hello/v1.2.3.json'))
   assert.equal(history.tag, TAG)
   assert.equal(history.repository_id, REPOSITORY_ID)

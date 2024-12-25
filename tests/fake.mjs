@@ -3,9 +3,9 @@
 // source repository, its release, tag commit and files, and the tap's main
 // branch, files, commits, tags and organization variables.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -44,8 +44,9 @@ export const REPO = {
   topics: ['go', 'kind--cli', 'theme--dev-workflow', 'family--octolab'], is_template: false, archived: false, fork: false, parent: null,
   license: { spdx_id: 'MIT' }, default_branch: 'main', private: false,
 }
-// the gate: PUB_BREW admits hello and hello-app from the source repository
-export const gate = (registry = { hello: REPOSITORY_ID, 'hello-app': REPOSITORY_ID }) => ({ name: 'PUB_BREW', value: JSON.stringify(registry) })
+// the gate: PUB_BREW admits the source repository by its id, whatever it
+// publishes (hello and hello-app)
+export const gate = (registry = { [REPOSITORY_ID]: SOURCE }) => ({ name: 'PUB_BREW', value: JSON.stringify(registry) })
 export const ADMITTED = gate()
 
 // SHOWCASE is the hugs.json of the made-up tap of the contract: the fake tap
@@ -118,9 +119,11 @@ const bytes = (v) => (Buffer.isBuffer(v) ? v : Buffer.from(v))
 // FakeGitHub holds releases and files of source repositories and the main
 // branch of the tap. Every commit of the tap is { oid, files: Map<path,
 // Buffer>, message, changed: Set<path>, verified }: GitHub verifies what an
-// App writes, a publication of the action and another push alike.
+// App writes, a publication of the action and another push alike. A tap
+// starts with its hugs.json and an empty ownership.yml, which holds no names.
 export class FakeGitHub {
-  constructor({ tapFiles = {}, showcase = SHOWCASE } = {}) {
+  constructor({ tapFiles = {}, showcase = SHOWCASE, ownership = '' } = {}) {
+    if (ownership !== null) tapFiles = { 'ownership.yml': ownership, ...tapFiles }
     if (showcase !== null) tapFiles = { 'hugs.json': showcase, ...tapFiles }
     this.repos = new Map([[SOURCE.toLowerCase(), { ...REPO }]]) // repo -> what GET /repos/{repo} answers
     this.releases = new Map() // `${repo}@${tag}` -> { draft, prerelease, assets: [{ id, name }], sha }
@@ -353,4 +356,35 @@ export class FakeGitHub {
   close() {
     this.server?.close()
   }
+}
+
+// HAS_JQ tells whether jq is on PATH: the commands the action prints for the
+// owner run through it.
+export const HAS_JQ = spawnSync('jq', ['--version']).status === 0
+
+// ghCommand runs a command the action prints for the owner of a gate, under
+// sh with a stand-in gh: the organization variable is a file (no file, no
+// variable), gh api repos/<owner/repo> -q .id prints id, and every write
+// replaces the file. Returns { status, stderr, value } with the value after
+// the run, or undefined for none.
+export function ghCommand(command, { value, id = 4242 } = {}) {
+  const dir = scratch('gh-')
+  const state = join(dir, 'value')
+  if (value !== undefined) writeFileSync(state, value)
+  const gh = join(dir, 'gh')
+  writeFileSync(gh, `#!${process.execPath}
+const fs = require('node:fs')
+const a = process.argv.slice(2)
+const state = ${JSON.stringify(state)}
+const has = fs.existsSync(state)
+if (a[0] === 'api' && a[1].startsWith('repos/')) { process.stdout.write('${id}\\n'); process.exit(0) }
+if (a[0] === 'variable' && a[1] === 'get') { if (!has) { process.stderr.write('HTTP 404\\n'); process.exit(1) } process.stdout.write(fs.readFileSync(state, 'utf8') + '\\n'); process.exit(0) }
+if (a[0] === 'variable' && a[1] === 'set') { fs.writeFileSync(state, a[a.indexOf('--body') + 1]); process.exit(0) }
+if (a[0] === 'api' && a[1] === '-X' && a[2] === 'PATCH') { fs.writeFileSync(state, a[a.indexOf('-f') + 1].replace(/^value=/, '')); process.exit(0) }
+if (a[0] === 'api' && a[1].startsWith('orgs/')) { if (!has) { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1) } process.stdout.write('{}'); process.exit(0) }
+process.stderr.write('unexpected: ' + a.join(' ') + '\\n'); process.exit(3)
+`)
+  chmodSync(gh, 0o755)
+  const r = spawnSync('sh', ['-c', command], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' })
+  return { status: r.status, stderr: r.stderr, value: existsSync(state) ? readFileSync(state, 'utf8') : undefined }
 }

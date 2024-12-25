@@ -6,17 +6,24 @@
 // the tap would get them, without the fields of the release. It refuses on
 // a form error of a field, the declared kind against the package, an
 // inapplicable service input, a repository_id that is not the workflow's,
-// and a name PUB_BREW does not admit (with a token); everything else is a
-// warning.
+// and a repository PUB_BREW does not admit (with a token, the publisher's
+// own question: would the tap admit my publication?); everything else is a
+// warning. A key whose value no longer names the repository is a warning
+// to the owner, under PUB_BREW. With the tap named, it reads the tap's
+// ownership.yml (the raw file of a public tap without a token, else the
+// contents API with the token the command has) and says whose the name is:
+// yours, free (the first publication claims it), or held by another
+// repository, a refusal; a file it cannot read is a warning, never a pass.
 
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
 import { cardFacts, channelWarnings, NO_PLATFORMS, factsOf, inapplicable, kindAgainstFact, serviceOf, SERVICE_URL } from './channel.mjs'
 import { coreOf, DICTIONARY, forChannel, unknownAxes } from './core.mjs'
-import { admitted } from './gate.mjs'
+import { admitted, VARIABLE } from './gate.mjs'
 import { diagnosticText } from './log.mjs'
-import { checkName, KINDS, packagePath, REPOSITORY, UsageError } from './package.mjs'
+import { earlyCheck, UNCHECKED } from './ownership.mjs'
+import { checkName, isPackageName, KINDS, packagePath, REPOSITORY, UsageError } from './package.mjs'
 import { CHANNEL, FILES } from './source.mjs'
 import { tapFile } from './tap.mjs'
 
@@ -47,8 +54,14 @@ export function occupancy(topics, isTemplate) {
 // check runs one check. opts: cwd (the working copy), repository,
 // repositoryId, catalog, name, formula or cask (paths in the working copy),
 // serviceUrl, serviceOpen, token (the tap's: the gate). deps: sourceClient,
-// catalogClient (reads the tap's package file; with the token, the gate).
-// Returns { preview, diagnostics, warnings, refusals, notes, name }.
+// catalogClient (reads the tap's package file and ownership.yml; with the
+// token, the gate), raw (reads ownership.yml of a public tap without a
+// token; null: the contents API alone).
+// Returns { preview, diagnostics, warnings, refusals, notes, name,
+// gateWarning, ownership }: gateWarning, { message, title, command } or
+// null, is the gate's warning to the owner, when the value of the variable
+// no longer names the repository; ownership, { status, message } or null
+// without a tap, is the early check of the name in its ownership.yml.
 export async function check(opts, deps = {}) {
   const cwd = opts.cwd || process.cwd()
   const repository = opts.repository
@@ -62,6 +75,8 @@ export async function check(opts, deps = {}) {
 
   const refusals = []
   const warnings = []
+  let gateWarning = null
+  let ownership = null
   const repo = await deps.sourceClient.rest('GET', `/repos/${repository}`)
   if (!repo) throw new UsageError(`${repository}: the repository is not readable with the github-token`)
   if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) refusals.push(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`)
@@ -119,9 +134,19 @@ export async function check(opts, deps = {}) {
     warnings.push('service-url and service-open are not checked against a package file: there is none')
   }
   if (opts.token && opts.catalog && deps.catalogClient) {
-    const g = await admitted({ rest: deps.catalogClient.rest, catalog: opts.catalog, name, repository: repo.full_name, repositoryId: repo.id })
+    const g = await admitted({ rest: deps.catalogClient.rest, catalog: opts.catalog, repository: repo.full_name, repositoryId: repo.id })
     if (g.status !== 'admitted') refusals.push(g.reason)
+    else if (g.warning) gateWarning = { message: g.warning, title: VARIABLE, command: g.command }
   }
+  // the name in the tap: ownership.yml, read as it is now; yours and free
+  // are said as they are, held and a file that breaks its form refuse, and
+  // a file not read is a warning; without the tap named, a plain line says
+  // it is not checked
+  if (opts.catalog) {
+    ownership = await earlyCheck({ showcase: opts.catalog, name, repositoryId: repo.id, isName: isPackageName, raw: deps.raw ?? null, rest: deps.catalogClient?.rest ?? deps.sourceClient?.rest ?? null })
+    if (ownership.status === 'held' || ownership.status === 'invalid') refusals.push(ownership.message)
+    else if (ownership.status === 'unreadable' || ownership.status === 'missing') warnings.push(ownership.message)
+  } else ownership = { status: 'unchecked', message: UNCHECKED }
 
   for (const d of diagnostics.filter((x) => x.class === 'warning')) warnings.push(diagnosticText(d))
   if (facts) warnings.push(...channelWarnings(core.project, facts, service))
@@ -130,5 +155,5 @@ export async function check(opts, deps = {}) {
   const p = core.project
   const notes = [`axes: kind ${p.kind ?? '-'}, theme ${p.theme ?? '-'}, family ${p.family ?? '-'}, status ${p.status ?? '-'}`]
   for (const u of unknownAxes(p)) notes.push(`${u.axis}--${u.value}: not among the values in use (${DICTIONARY[u.axis].join(', ')}); the catalog shows it as it is`)
-  return { name, preview, diagnostics, warnings, refusals, notes }
+  return { name, preview, diagnostics, warnings, refusals, notes, gateWarning, ownership }
 }

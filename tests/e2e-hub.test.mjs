@@ -43,12 +43,16 @@ const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
 
 // tapOf makes a local tap: its configuration (hugs.json), the package files
 // of the tap and, optionally, a catalog/ to start from, as this version of
-// the action writes it.
+// the action writes it, with the ownership.yml next to it; without one, an
+// empty ownership.yml, which holds no names.
 function tapOf(catalog = null) {
   const dir = scratch('tap-')
   cpSync(join(FIXTURES.tap, 'hugs.json'), join(dir, 'hugs.json'))
   for (const d of ['Formula', 'Casks']) cpSync(join(FIXTURES.tap, d), join(dir, d), { recursive: true })
   if (catalog) copyStubs(catalog, join(dir, 'catalog'))
+  // the names the stub holds, next to its catalog/
+  if (catalog && existsSync(join(catalog, '..', 'ownership.yml'))) cpSync(join(catalog, '..', 'ownership.yml'), join(dir, 'ownership.yml'))
+  else writeFileSync(join(dir, 'ownership.yml'), '')
   return dir
 }
 
@@ -98,10 +102,12 @@ test('describe over the stubs as-is as they are changes nothing', async () => {
   let err = ''
   const code = await cli(['describe', '--hub', one, '--catalog', CATALOG, '--name', 'sushi', '--dry-run'], { env: { PATH: process.env.PATH, ...OFFLINE }, stdout: { write: (x) => (out += x) }, stderr: { write: (x) => (err += x) } })
   assert.equal(code, 0, err)
-  assert.equal(out, 'catalog/sushi/icon.svg\ncatalog/sushi/index.json\n', 'what it would write')
-  assert.match(err, /^sushi: written, 2 file\(s\)$/m)
+  // the first filling claims the name of what it describes in ownership.yml
+  assert.equal(out, 'catalog/sushi/icon.svg\ncatalog/sushi/index.json\nownership.yml\n', 'what it would write')
+  assert.match(err, /^sushi: written, 2 file\(s\)\nsushi: claimed in ownership\.yml for octopot\/sushi \(repository 1462596894\)$/m)
   assert.doesNotMatch(err, /^maintainer: /m)
-  assert.match(err, /^would write 2 and delete 0 file\(s\)$/m)
+  assert.match(err, /^would write 3 and delete 0 file\(s\)$/m)
+  assert.equal(readFileSync(join(one, 'ownership.yml'), 'utf8'), '', '--dry-run writes nothing')
   assert.ok(!existsSync(join(one, 'catalog')), '--dry-run writes nothing')
 })
 
@@ -115,6 +121,18 @@ test('describe replaces the derived cards of the former contract with cards of c
   const r = await describeOf(tap)
   assert.equal(r.code, 0, r.log)
   assert.match(r.log, /^harness: replaced-by-derived, \d+ file\(s\)$/m)
+  assert.deepEqual(compare(tap, join(STUBS, 'as-is')), [])
+  assert.equal(catalogCheck(tap).status, 0, catalogCheck(tap).stderr)
+})
+
+test('describe over a tap with no ownership.yml writes one, seeded from its records', async () => {
+  const tap = tapOf(join(FIXTURES.tap, 'catalog'))
+  rmSync(join(tap, 'ownership.yml'))
+  assert.match(catalogCheck(tap).stderr, /^ownership\.yml is missing; every showcase holds its names in it$/m)
+  const r = await describeOf(tap)
+  assert.equal(r.code, 0, r.log)
+  assert.ok(r.written.includes('ownership.yml'), r.written.join('\n'))
+  assert.equal(readFileSync(join(tap, 'ownership.yml'), 'utf8'), readFileSync(join(FIXTURES.tap, 'ownership.yml'), 'utf8'))
   assert.deepEqual(compare(tap, join(STUBS, 'as-is')), [])
   assert.equal(catalogCheck(tap).status, 0, catalogCheck(tap).stderr)
 })
@@ -188,7 +206,9 @@ test('publish of octomation/maintainer v0.6.2 gives the published example, with 
   assert.equal(r.code, 0, r.log)
   assert.match(r.log, /decision: publish/)
   // the record, its pictures and the file of the version: the fixture
-  golden(tap, join(RECORDS, 'published'), { paths: ['catalog/maintainer', 'history/maintainer'] })
+  // and the line of the name in ownership.yml, claimed by this first publication
+  golden(tap, join(RECORDS, 'published'), { paths: ['catalog/maintainer', 'history/maintainer', 'ownership.yml'] })
+  assert.match(r.log, /^::notice::maintainer: claimed in ownership\.yml for octomation\/maintainer \(repository 325270885\)$/m)
   assert.equal(readFileSync(join(tap, 'Formula/maintainer.rb'), 'utf8'), readFileSync(here('fixtures/tap/maintainer.rb'), 'utf8'))
   const [commit] = journal(tap)
   assert.deepEqual(parseTrailers(commit.message), { repository: 'octomation/maintainer', sha: '8b73de35768ff20dada7cd4930983e92c0513ba4', publisher: `octomation/brew-action@v${VERSION}` })
@@ -208,7 +228,8 @@ test('publish of octomation/maintainer v0.6.2 gives the published example, with 
     assert.equal(x.code, 1, x.log)
     assert.match(x.log, message)
   }
-  await refused({}, { BREW_ACTION_PUB_BREW: JSON.stringify({ maintainer: 1 }) }, /admits maintainer for another repository/)
+  await refused({}, { BREW_ACTION_PUB_BREW: JSON.stringify({ 1: 'octomation/maintainer' }) }, /does not admit octomation\/maintainer \(repository 325270885\)/)
+  await refused({}, { BREW_ACTION_PUB_BREW: JSON.stringify({ maintainer: 325270885 }) }, /PUB_BREW: a key is not a repository id; the gate is \{"<repository id>": "owner\/repo"\}/)
   await refused({}, { GITHUB_REPOSITORY_ID: '1' }, /octomation\/maintainer has id 325270885, but the workflow runs in repository 1/)
   await refused({ tag: 'v0.6.1' }, {}, /no published release v0\.6\.1/)
   // the tap holds v0.6.2: another file of that version is refused first
@@ -232,13 +253,13 @@ test('publish next to derived cards: reminders and pulse published, harness left
   for (const [name, repository, tag] of [['reminders', 'tact-app/reminders', 'v0.1.0'], ['pulse', 'octomation/pulse', 'v0.2.1']]) {
     const r = await run(
       { command: 'publish', formula: join(FIXTURES.tap, 'Formula', `${name}.rb`), tag, token: 'offline' },
-      { BREW_ACTION_TAP_DIR: tap, BREW_ACTION_OVERLAY: FIXTURES.overlay, BREW_ACTION_PUB_BREW: GATE, GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: String(JSON.parse(GATE)[name]) },
+      { BREW_ACTION_TAP_DIR: tap, BREW_ACTION_OVERLAY: FIXTURES.overlay, BREW_ACTION_PUB_BREW: GATE, GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: Object.keys(JSON.parse(GATE)).find((id) => JSON.parse(GATE)[id] === repository) },
     )
     assert.equal(r.code, 0, r.log)
     assert.match(r.log, /decision: publish/)
   }
   assert.ok(readFileSync(join(tap, 'catalog/harness/index.json')).equals(harness), 'publish leaves the other records')
-  golden(tap, join(RECORDS, 'mixed'), { paths: ['catalog/pulse', 'catalog/reminders', 'history'] })
+  golden(tap, join(RECORDS, 'mixed'), { paths: ['catalog/pulse', 'catalog/reminders', 'history', 'ownership.yml'] })
   assert.equal(catalogCheck(tap).status, 0, catalogCheck(tap).stderr)
 })
 
@@ -250,14 +271,14 @@ test('publish with the links of the other hubs: the record keeps them as neighbo
     { BREW_ACTION_TAP_DIR: tap, BREW_ACTION_OVERLAY: FIXTURES.overlay, BREW_ACTION_PUB_BREW: GATE, GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_WORKSPACE: ROOT },
   )
   assert.equal(r.code, 0, r.log)
-  golden(tap, join(RECORDS, 'neighbors'), { paths: ['catalog/maintainer', 'history/maintainer'] })
+  golden(tap, join(RECORDS, 'neighbors'), { paths: ['catalog/maintainer', 'history/maintainer', 'ownership.yml'] })
 })
 
 test('describe writes the derived records and the files of the versions the tap held', async () => {
   const tap = tapOf()
   assert.equal((await describeOf(tap)).code, 0)
   const names = ['godownloader', 'indexit', 'service', 'sushi']
-  golden(tap, join(RECORDS, 'derived'), { paths: names.flatMap((n) => [`catalog/${n}`, `history/${n}`]) })
+  golden(tap, join(RECORDS, 'derived'), { paths: [...names.flatMap((n) => [`catalog/${n}`, `history/${n}`]), 'ownership.yml'] })
 })
 
 test('check on the working copy of maintainer prints the preliminary view and the warnings', () => {
@@ -276,6 +297,8 @@ test('check on the working copy of maintainer prints the preliminary view and th
   assert.deepEqual(JSON.parse(r.stdout), { ...view, project: { name: 'maintainer', ...view.project }, package: 'formula', service: { url: null, open: null }, ...facts })
   assert.equal(r.stderr, [
     'note: axes: kind -, theme -, family -, status active',
+    // the tap's ownership.yml gives the name to octomation/maintainer
+    'note: maintainer: yours',
     'warning: project.kind: warning, no kind--… topic: add one, e.g. kind--cli, kind--app, kind--service; the field is null',
     'warning: project.theme: warning, no theme--… topic: add one, e.g. theme--agents, theme--dev-workflow; the field is null',
     'warning: project.description: warning, README.md has no paragraph of prose after its heading; the field is null',
@@ -335,11 +358,16 @@ test('the core of the 62 snapshots, offline through the replay, is the hub packa
   for (const f of readdirSync(expected)) assert.equal(readFileSync(join(out, f), 'utf8'), readFileSync(join(expected, f), 'utf8'), f)
 })
 
-test('catalog-check refuses a root that is not there, and passes a root without catalog/', () => {
+test('catalog-check refuses a root that is not there, and passes a root without catalog/ that holds ownership.yml', () => {
   const missing = catalogCheck(join(ROOT, 'no-such-tap'))
   assert.equal(missing.status, 1)
   assert.match(missing.stdout, /^FAIL 0 record\(s\), 1 problem\(s\)$/m)
   const empty = mkdtempSync(join(tmpdir(), 'brew-empty-tap-'))
+  // no ownership.yml is an error even with no records; an empty file holds no names
+  const none = catalogCheck(empty)
+  assert.equal(none.status, 1)
+  assert.match(none.stdout + none.stderr, /ownership\.yml is missing; every showcase holds its names in it/)
+  writeFileSync(join(empty, 'ownership.yml'), '')
   const r = catalogCheck(empty)
   assert.equal(r.status, 0, r.stderr)
   assert.match(r.stdout, /^OK 0 record\(s\)$/m)

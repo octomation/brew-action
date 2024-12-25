@@ -48,7 +48,7 @@ jobs:
       # hub:link:brew v1
       - name: Link brew
         continue-on-error: true
-        uses: octomation/brew-action@v0.2.4 # pin: sha after release
+        uses: octomation/brew-action@v0.3.0 # pin: sha after release
         with:
           command: link
           tag: ${{ needs.tag.outputs.tag }}
@@ -88,7 +88,7 @@ jobs:
           path: dist/homebrew
       # no permission-* inputs: the token gets the App's permissions on the
       # tap, Contents: write for the commit and the tag, Variables: read for
-      # PUB_BREW
+      # PUB_BREW, which admits this repository by its id
       - id: token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -96,7 +96,7 @@ jobs:
           private-key: ${{ secrets.OCTOLAB_RELEASER_KEY }}
           owner: example
           repositories: homebrew-tap
-      - uses: octomation/brew-action@v0.2.4 # pin: sha after release
+      - uses: octomation/brew-action@v0.3.0 # pin: sha after release
         with:
           command: publish
           tag: ${{ needs.tag.outputs.tag }}
