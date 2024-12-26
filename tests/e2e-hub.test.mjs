@@ -72,7 +72,7 @@ const catalogCheck = (dir) => spawnSync(process.execPath, [join(ROOT, 'scripts',
 const OFFLINE = { BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_ASSETS: FIXTURES.assets }
 const describeOf = (tap, env = {}) => describeTap(tap, { ...OFFLINE, ...env })
 
-test('describe over a tap without catalog/ (step 1 of the move) gives the stubs as-is', async () => {
+test('describe over a tap without catalog/ gives the stubs as-is', async () => {
   const tap = tapOf()
   const r = await describeOf(tap)
   assert.equal(r.code, 0, r.log)

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// revoke.mjs takes packages out of the Homebrew tap (CONTRACT.md
-// 13): the owner decides, asks the agent, and the agent runs this under the
+// revoke.mjs takes packages out of the Homebrew tap (section 13 of
+// CONTRACT.md in octomation/brew-action): the owner decides, asks the agent, and the agent runs this under the
 // owner's gh login and git credentials. Not a workflow: a revocation is
 // the owner's act, not a release's.
 //

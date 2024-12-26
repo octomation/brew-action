@@ -4,7 +4,7 @@
 // "collapse" uses the Unicode White_Space set, and every case-insensitive
 // comparison folds ASCII letters only.
 
-// ---------------------------------------------------------------- section 1
+// ---------------------------------------------------------------- definitions
 
 const WS_CLASS = '\\t\\n\\v\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000';
 const WS = new RegExp(`[${WS_CLASS}]`, 'u');
@@ -77,7 +77,7 @@ function firstToken(s) {
   return [s.slice(0, i), s.slice(i)];
 }
 
-// ---------------------------------------------------------------- 2.2
+// ---------------------------------------------------------------- description
 
 /** Repository description -> project.emoji, project.about. */
 export function describe(description) {
@@ -103,7 +103,7 @@ export function describe(description) {
   return { emoji, about, diagnostics };
 }
 
-// ---------------------------------------------------------------- 2.3
+// ---------------------------------------------------------------- homepage, license, flags
 
 /** Homepage -> project.url. */
 export function homepage(value) {
@@ -126,7 +126,7 @@ export function flags(repo) {
   return { archived: repo?.archived === true, fork, upstream };
 }
 
-// ---------------------------------------------------------------- 2.1
+// ---------------------------------------------------------------- release
 
 /** Tag and release name -> slogan; the release exists. */
 export function slogan(tag, name) {
@@ -190,7 +190,7 @@ export function releaseFields(repository, release) {
   };
 }
 
-// ---------------------------------------------------------------- 2.4
+// ---------------------------------------------------------------- axes
 
 export const DICTIONARY = Object.freeze({
   kind: ['cli', 'app', 'action', 'service', 'library', 'research', 'catalog', 'template', 'site'],
@@ -246,7 +246,7 @@ export function unknownAxes(project) {
     .map((a) => ({ axis: a, value: project[a] }));
 }
 
-// ---------------------------------------------------------------- 2.5
+// ---------------------------------------------------------------- README
 
 /** README bytes -> text (WHATWG replacement, BOM off, CRLF and CR -> LF). */
 export function decodeReadme(bytes) {
@@ -268,7 +268,7 @@ const REMOVED_NAMES = ['sup', 'sub', 'picture', 'svg', 'style', 'script'];
 // Longer names first, so that the alternation never settles on a prefix.
 const alt = (names, fold) =>
   [...new Set(names)].sort((a, b) => b.length - a.length).map((n) => (fold(n) ? ci(n) : n)).join('|');
-// In step 10 one-letter names match only in lower case; in step 18 every block name folds ASCII case.
+// In clean, one-letter names match only in lower case; in skipped, every block name folds ASCII case.
 const TAG_NAMES = alt([...BLOCK_NAMES, ...INLINE_NAMES], (n) => n.length > 1);
 
 const RE = {
@@ -309,7 +309,7 @@ function scalar(digits, radix) {
   return String.fromCodePoint(n);
 }
 
-/** README, steps 6–13: the clean function. */
+/** README: the clean function, its steps in order. */
 export function clean(text) {
   let s = text;
   s = s.replace(RE.image, ''); // 6
@@ -392,7 +392,7 @@ function classify(lines) {
   return out;
 }
 
-// Step 14: the first token, if it is an emoji, goes with the spaces after it.
+// The first token, if it is an emoji, goes with the spaces after it.
 function dropEmoji(s) {
   const [token, rest] = firstToken(s);
   return isEmojiToken(token) ? trim(rest) : s;
@@ -484,7 +484,7 @@ export function readme(text) {
   return { title, description, diagnostics };
 }
 
-// ---------------------------------------------------------------- 2.6
+// ---------------------------------------------------------------- thumb and icon
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const THUMB_SIZES = ['2400x1260', '1200x630'];
