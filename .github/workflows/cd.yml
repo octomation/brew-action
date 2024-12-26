@@ -30,7 +30,8 @@ permissions:
 
 jobs:
   # every check of ci on the tagged commit: lint, tests, and a real Formula
-  # checked against its release and installed by brew
+  # checked against its release and installed by brew on Linux (macOS only
+  # by hand, see ci)
   ci:
     name: Checking
     uses: ./.github/workflows/ci.yml

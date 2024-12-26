@@ -22,6 +22,10 @@ on:
         type: string
         default: manual healthcheck
         required: true
+      macos:
+        description: Install the Formula on macOS too; a macOS runner may wait long in the queue.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -71,10 +75,12 @@ jobs:
   # what the action accepts, on packages of real releases: the Formula
   # GoReleaser wrote for octomation/maintainer v0.6.2 and the Cask of
   # octopot/sushi v0.3.1, checked against their releases; then brew
-  # installs the Formula from a throwaway tap
+  # installs the Formula from a throwaway tap. On Linux, with the Homebrew of
+  # the image; on macOS only when dispatched with macos: a hosted macOS
+  # runner may wait long in the queue, and a release does not wait for it
   formula:
     name: Installing a real Formula
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.macos && 'macos-15' || 'ubuntu-24.04' }}
 
     steps:
       - name: Checkout the action
@@ -98,6 +104,7 @@ jobs:
           HOMEBREW_NO_ANALYTICS: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         run: |
+          if [[ ${RUNNER_OS} == Linux ]]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
           brew tap-new --no-git brew-action/ci
           cp action/tests/fixtures/tap/maintainer.rb "$(brew --repository brew-action/ci)/Formula/"
           brew install --formula brew-action/ci/maintainer

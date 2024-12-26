@@ -250,10 +250,13 @@ UPDATE_FIXTURES=1 node --test tests/e2e-hub.test.mjs tests/skill.test.mjs
 ```
 
 `ci` runs actionlint, the tests (they download cue v0.18.0 and check its
-sha256) and, on macOS, the check command against
-two real releases (octomation/maintainer v0.6.2 and octopot/sushi v0.3.1,
-their assets and checksums included) and `brew install` of the maintainer
-Formula from a throwaway tap, on every push and pull request, and monthly.
+sha256) and, on Linux with the Homebrew of the image, the check command
+against two real releases (octomation/maintainer v0.6.2 and octopot/sushi
+v0.3.1, their assets and checksums included) and `brew install` of the
+maintainer Formula from a throwaway tap, on every push and pull request,
+and monthly. The same job runs on macOS only when `ci` is dispatched by
+hand with `macos`: macOS is hygiene, a hosted macOS runner may wait long
+in the queue, and no push, release or publication waits for it.
 `cd` publishes the release of a version tag after running all of `ci` on
 the tag as a reusable workflow, then announces it with changelog-action;
 see Releasing. `cd.docs` builds the site on
