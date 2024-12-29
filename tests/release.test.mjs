@@ -22,11 +22,8 @@ const ACTION = 'octomation/changelog-action'
 test('cd checks with changelog-action before the release and announces with it after, at one pin by SHA', () => {
   const cd = read('.github/workflows/cd.yml')
   const pins = [...cd.matchAll(/uses:\s*octomation\/changelog-action@(\S+)(?: # (v\d+\.\d+\.\d+))?/g)].map((m) => `${m[1]} # ${m[2]}`)
-  assert.equal(pins.length, 3, 'three calls: check, then publish to the changelog of the author and to the changelog of the line')
-  // the check and the changelog of the line run one version; the maker's own
-  // site keeps the layout of the previous contract, so its announcement, the
-  // second call, may run an earlier release, still pinned by SHA
-  assert.equal(new Set([pins[0], pins[2]]).size, 1, 'one version')
+  assert.equal(pins.length, 2, 'two calls: the check, then the announcement, which runs once per changelog of the matrix')
+  assert.equal(new Set(pins).size, 1, 'one version')
   for (const pin of pins) assert.match(pin, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
   // check runs in the job release, before the release is created, and gives
   // its title and body
@@ -56,7 +53,9 @@ test('cd checks with changelog-action before the release and announces with it a
   const RECORD = ['project', 'kind', 'note', 'thumb', 'notes-url', 'source-tag']
   const pick = (w) => Object.fromEntries(RECORD.filter((k) => k in w).map((k) => [k, w[k]]))
   for (const b of announces) assert.deepEqual(pick(a), pick(b))
-  assert.deepEqual(announces.map((b) => b['catalog-repository']), ['octopot/kamil.samigullin.info', 'octolab/changelog'])
+  assert.deepEqual(announces.map((b) => b['catalog-repository']), ['${{ matrix.owner }}/${{ matrix.repo }}'])
+  // the changelogs are the rows of the job's matrix, each announced on its own
+  assert.deepEqual([...cd.matchAll(/^ +- \{ owner: (\S+), repo: (\S+) \}$/gm)].map((m) => `${m[1]}/${m[2]}`), ['octopot/kamil.samigullin.info', 'octolab/changelog'])
   assert.equal(a['notes-url'], 'https://brew-action.octolab.org/changelog/{tag}/')
 })
 
