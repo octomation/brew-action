@@ -1,3 +1,7 @@
-# private notes of agents: reviews, plans, proofs
-/.agents/
+# agents
+.agents
+.claude
+.codex
+.mcp.json
+
 /node_modules/
