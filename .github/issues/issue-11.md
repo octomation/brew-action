@@ -22,8 +22,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-18T07:36:48Z
-updatedAt: 2026-12-18T07:36:49Z
-lastEditedAt: null
+updatedAt: 2026-12-18T10:21:38Z
+lastEditedAt: 2026-12-18T10:21:38Z
 closedAt: null
 ---
 
@@ -67,13 +67,13 @@ $ env -u GITHUB_TOKEN node <brew-action>/bin/brew-action.mjs check --catalog oct
 
 A check of a public tap never reads the API anonymously while the workflow has a token. Without the input `token`, the reads of the tap go with `github-token`, the workflow's own token by default: it reads any public repository and has a quota of its own. Writes keep using `token` only, so a check still cannot write to the tap.
 
-When a read of the tap is refused by a rate limit after all, the check says so in words: which read, that it is a limit and not a defect of the project, and that a rerun is enough.
+When a read of the tap is refused by a rate limit after all, the step does not fail on it. Both reads are optional to a check: without the package file the declared kind is just not compared with it, and a file `ownership.yml` that cannot be read is a warning already. So a read that a limit refused is a warning too: it says which read, that it is a limit and not a defect of the project, what was not compared, and that a rerun compares it. A refusal of the project still fails the step.
 
 ## Acceptance criteria
 
 - [ ] `check` without `token` reads the package file and `ownership.yml` of the tap with `github-token`; no request to the API leaves without an `Authorization` header while `github-token` is set. A test holds it with the local stand-in of the API.
 - [ ] `publish` and `link` are unchanged: the tap is written with `token` only, and a run without `token` writes nothing.
-- [ ] A 403 or 429 of a rate limit on a read of the tap is reported as a limit, with the request and the advice to rerun, apart from a refusal of the project.
+- [ ] A 403 or 429 of a rate limit on a read of the tap is a warning, not a failure of the step: it names the request, says that it is a limit, what was not compared, and that a rerun compares it. A refusal of the project still fails the step. A test holds both with the local stand-in of the API.
 - [ ] The step `Check brew` that the skill writes needs no new input, and a project connected with an earlier version passes after it moves its pin.
 - [ ] `README.md` says which token reads the tap in `check`.
 
