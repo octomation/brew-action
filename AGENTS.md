@@ -258,7 +258,8 @@ and monthly. The same job runs on macOS only when `ci` is dispatched by
 hand with `macos`: macOS is hygiene, a hosted macOS runner may wait long
 in the queue, and no push, release or publication waits for it.
 `cd` publishes the release of a version tag after running all of `ci` on
-the tag as a reusable workflow, then announces it with changelog-action;
+the tag as a reusable workflow; its job `hub` then calls `cd.hub.yml`, which
+publishes the skill and announces the release with changelog-action;
 see Releasing. `cd.docs` builds the site on
 every change to `docs/`, and on `main` deploys it to GitHub Pages at
 `brew-action.octolab.org`: before the build it checks that Pages serves the
@@ -424,7 +425,8 @@ hand.
    `package.json`), runs every job of `ci` on it, checks the note and the
    picture with changelog-action (`command: check`, the pin of the
    announcement), publishes the release with the title and the body that
-   check gives, and then announces it:
+   check gives, and then its job `hub` publishes the skill and announces
+   the release:
 
    ```sh
    git tag -s vX.Y.Z -F "$annotation"
@@ -437,16 +439,18 @@ hand.
    tag and reads its note; a tag already released is not checked again, so
    a dispatch for v0.1.0, which has no picture, only announces it.
 5. `cd` is green: the release job checks that the release is immutable
-   and `gh release verify vX.Y.Z` passes, and the `changelog` job has
-   written the record of the release into octopot/kamil.samigullin.info
-   with octomation/changelog-action. Nobody announces a release by hand.
-   Without the organization secrets `OCTOLAB_RELEASER_*` the `changelog`
-   job of a tag fails, so a release is never left unannounced in silence;
-   a dispatch only warns. If the announcement fails after the release is out, rerun its job alone
-   (`gh run rerun <run-id> --failed`), or dispatch `cd` with the tag
-   (`gh workflow run cd.yml -f tag=vX.Y.Z`): the announcement then runs
-   with the workflow of `main`, and `-f dry-run=true` checks it without
-   writing.
+   and `gh release verify vX.Y.Z` passes, and the job `changelog` of
+   `cd.hub.yml`, `hub / Changelog (<owner>/<repo>)` in the run, has written
+   the record of the release, with the links of its other channels, into
+   each changelog of its list with octomation/changelog-action. Nobody
+   announces a release by hand. Without the organization secrets
+   `OCTOLAB_RELEASER_*` the job fails, so a release is never left
+   unannounced in silence. If the announcement fails after the release is
+   out, rerun its job alone (`gh run rerun <run-id> --failed`), or run the
+   workflow `Hubs` from `main` for the tag
+   (`gh workflow run cd.hub.yml --ref main -f tag=vX.Y.Z`): the announcement
+   then runs with the workflow of `main`, and a tag announced already keeps
+   its announcement.
 6. Move the SHA pin in the projects' workflows (the skill run again, or
    Dependabot), and the SHA pin of the check in the taps. A release that
    changes the card moves the tap first: its projects publish again with

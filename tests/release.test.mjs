@@ -19,15 +19,18 @@ const walk = (dir) =>
 
 const ACTION = 'octomation/changelog-action'
 
-test('cd checks with changelog-action before the release and announces with it after, at one pin by SHA', () => {
+test('cd checks with changelog-action before the release and cd.hub.yml announces with it after, at one pin by SHA', () => {
   const cd = read('.github/workflows/cd.yml')
-  const pins = [...cd.matchAll(/uses:\s*octomation\/changelog-action@(\S+)(?: # (v\d+\.\d+\.\d+))?/g)].map((m) => `${m[1]} # ${m[2]}`)
-  assert.equal(pins.length, 2, 'two calls: the check, then the announcement, which runs once per changelog of the matrix')
+  const hub = read('.github/workflows/cd.hub.yml')
+  const pinsOf = (text) => [...text.matchAll(/uses:\s*octomation\/changelog-action@(\S+)(?: # (v\d+\.\d+\.\d+))?/g)].map((m) => `${m[1]} # ${m[2]}`)
+  assert.equal(pinsOf(cd).length, 1, 'cd.yml: the check; the announcement is a job of cd.hub.yml')
+  assert.equal(pinsOf(hub).length, 2, 'cd.hub.yml: the link, then the announcement, which runs once per changelog of the matrix')
+  const pins = [...pinsOf(cd), ...pinsOf(hub)]
   assert.equal(new Set(pins).size, 1, 'one version')
   for (const pin of pins) assert.match(pin, /^[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
   // check runs in the job release, before the release is created, and gives
   // its title and body
-  const release = cd.slice(cd.indexOf('\n  release:'), cd.indexOf('\n  changelog:'))
+  const release = cd.slice(cd.indexOf('\n  release:'), cd.indexOf('\n  notify:'))
   const check = release.indexOf(`uses: ${ACTION}@`)
   assert.ok(check > 0 && check < release.indexOf('gh release create'))
   assert.match(release.slice(check), /^[^\n]*\n\s+with:\n\s+command: check\n/)
@@ -35,8 +38,8 @@ test('cd checks with changelog-action before the release and announces with it a
   assert.match(release, /BODY: \$\{\{ steps\.note\.outputs\.body-file \}\}/)
   // check builds the record publish will write: the inputs it is built from
   // are the same in every call
-  const withOf = (at) => {
-    const lines = cd.slice(at).split('\n').slice(1)
+  const withOf = (text, at) => {
+    const lines = text.slice(at).split('\n').slice(1)
     const indent = /^(\s*)with:/.exec(lines[0])?.[1]
     assert.ok(indent !== undefined, 'a with: block')
     const fields = {}
@@ -49,13 +52,29 @@ test('cd checks with changelog-action before the release and announces with it a
     }
     return fields
   }
-  const [a, ...announces] = [...cd.matchAll(/uses:\s*octomation\/changelog-action@/g)].map((m) => withOf(m.index))
-  const RECORD = ['project', 'kind', 'note', 'thumb', 'notes-url', 'source-tag']
+  const callsOf = (text) => [...text.matchAll(/uses:\s*octomation\/changelog-action@/g)].map((m) => withOf(text, m.index))
+  const [a] = callsOf(cd)
+  // the announcement publishes: it has no command; the other call is the link
+  const announces = callsOf(hub).filter((w) => !('command' in w))
+  assert.equal(announces.length, 1)
+  assert.deepEqual(callsOf(hub).filter((w) => 'command' in w).map((w) => w.command), ['link'])
+  // each call names the tag: the check the one cd runs for, cd.hub.yml the
+  // one its job tag resolved
+  assert.equal(a['source-tag'], '${{ inputs.tag || github.ref_name }}')
+  for (const w of callsOf(hub)) assert.equal(w.tag, '${{ needs.tag.outputs.tag }}')
+  // the tag is not compared: cd.hub.yml takes it from its job tag
+  const RECORD = ['project', 'kind', 'note', 'thumb', 'notes-url']
   const pick = (w) => Object.fromEntries(RECORD.filter((k) => k in w).map((k) => [k, w[k]]))
   for (const b of announces) assert.deepEqual(pick(a), pick(b))
   assert.deepEqual(announces.map((b) => b['catalog-repository']), ['${{ matrix.owner }}/${{ matrix.repo }}'])
+  assert.deepEqual(announces.map((b) => b.links), ['${{ needs.links.outputs.links }}'], 'the announcement keeps the links of the other channels')
+  // the announcement waits for the links, and runs on a tag push or on a
+  // dispatch from main
+  const job = hub.slice(hub.indexOf('\n  changelog:'), hub.indexOf('# /hub:publish:changelog'))
+  assert.match(job, /\n    needs: \[ tag, links \]\n/)
+  assert.match(job, /\n    if: \$\{\{ !cancelled\(\) && needs\.tag\.result == 'success' && needs\.links\.result == 'success' && \(\(github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)\) \|\| github\.ref == 'refs\/heads\/main'\) \}\}\n/)
   // the changelogs are the rows of the job's matrix, each announced on its own
-  assert.deepEqual([...cd.matchAll(/^ +- \{ owner: (\S+), repo: (\S+) \}$/gm)].map((m) => `${m[1]}/${m[2]}`), ['octopot/kamil.samigullin.info', 'octolab/changelog'])
+  assert.deepEqual([...hub.matchAll(/^ +- \{ owner: (\S+), repo: (\S+) \}$/gm)].map((m) => `${m[1]}/${m[2]}`), ['octolab/changelog', 'octopot/kamil.samigullin.info'])
   assert.equal(a['notes-url'], 'https://brew-action.octolab.org/changelog/{tag}/')
 })
 
