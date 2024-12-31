@@ -1,3 +1,4 @@
+import { workingGuide } from './project.mjs'
 // The mode without network: the same commands on API clients that answer
 // from files. Two clients with the { rest, graphql, asset } shape of
 // github.mjs's client:
@@ -128,6 +129,30 @@ export function replayClient(dir, { assets = null, overlay = null, variant = nul
     if (!r) return null
     const rest = m[3] ?? ''
     if (rest === '') return structuredClone(r.repo)
+    // A fixture of an untagged default branch can predate ref_sha.
+    const commitOf = (v) => v.files.ref_sha ?? v.release?.sha ?? sha1(v.block)
+    if (rest.startsWith('/commits/')) {
+      const v = atRef(r, rest.slice('/commits/'.length))
+      return v ? { sha: commitOf(v) } : null
+    }
+    if (rest.startsWith('/git/trees/')) {
+      const ref = rest.slice('/git/trees/'.length)
+      const v = r.variants.find((v) => commitOf(v) === ref)
+      if (v) {
+        const guide = workingGuide(v.dir)
+        return { truncated: false, tree: guide ? [{ path: '.github', type: 'tree', mode: '040000', sha: sha1(v.dir) }] : [] }
+      }
+      const parent = r.variants.find((v) => sha1(v.dir) === ref)
+      if (!parent) return null
+      const bytes = workingGuide(parent.dir)
+      return { truncated: false, tree: [{ path: 'hugs.json', type: 'blob', mode: '100644', sha: sha1(bytes), size: bytes.length }] }
+    }
+    if (rest.startsWith('/git/blobs/')) {
+      for (const v of r.variants) {
+        const bytes = workingGuide(v.dir)
+        if (bytes && rest === `/git/blobs/${sha1(bytes)}`) return fileAnswer('.github/hugs.json', bytes)
+      }
+    }
     if (rest === '/tags') {
       // the names of tags.json, one page: what a snapshot recorded
       const f = join(dir, r.entry, 'tags.json')

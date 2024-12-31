@@ -6,7 +6,7 @@ This text is the contract of the record brew-action writes into the tap. It foll
 
 - `catalog/<name>/index.json` beside `Formula/<name>.rb` or `Casks/<name>.rb`; the version files are `history/<name>/<tag>.json` (§13).
 - Beside the record, at most two files: `thumb.png` and `icon.svg`, checked copies of the project's files at the tag. There is no fallback `og.png`.
-- The record is the card of contract 1, `schema: 1` and `type: "brew"`, every field there and `null` when it is not known. The forms a tap may have held before are of the contract before number 1:
+- The record is the card of contract 1, `schema: 1` and `type: "brew"`, with `null` for unknown required values where allowed. Omit optional `project.series` and `project.guides` when absent. The forms a tap may have held before are of the contract before number 1:
 
 | Form | Who wrote it | State |
 | --- | --- | --- |
@@ -37,6 +37,8 @@ The sources: 1 is the artifact and the release, 2 the repository metadata, 4 the
 | `project.title`, `project.description` | 4: `README.md` at the tag, by the core rule | the same |
 | `project.emoji`, `project.about` | 2: the repository description, by the core rule | the same |
 | `project.url`, `project.license`, `project.archived`, `project.fork`, `project.upstream` | 2: by the core rule | the same |
+| `project.series` | 2, one optional `series--<slug>` within the family | the same |
+| `project.guides` | 4, `guides` from `.github/hugs.json` | the same |
 | `project.kind`, `project.theme`, `project.family`, `project.status` | 2: topics of the form `<axis>--<value>` and `is_template` (§4, "Axes") | the same |
 | `thumb` | 4: `docs/public/thumb.png` at the tag, by the core rule | the same |
 | `icon` | 4: `docs/public/icon.svg` at the tag, by the core rule | the same |
@@ -94,6 +96,14 @@ The behaviour common to the hub actions follows the core. What is specific to th
 
 An axis topic is `<axis>--<value>`, the value `^[a-z0-9]+(-[a-z0-9]+)*$`, the axes `kind`, `theme`, `family`, `status`; the values are open (`#AxisValue` of the contract); the values in use are a list of this package (`scripts/core.mjs`), for a note only. Without a `kind--` topic a template repository (`is_template`) is `kind: template`, without a `status--` topic the status is `active`; archived is the repository's flag, the field `project.archived`, never a status. The codes `multiple-values` (two values of one axis), `empty-value`, `invalid-value`, `template-without-flag` (`kind--template` without the flag), `kind-against-template-flag`, `archived-is-a-flag` (`status--archived` in the topics) are form errors: `check` refuses, `publish` writes `null` with a warning; `no-declaration` is a warning. Topics of the old form `kind-cli` are no axis.
 
+### Optional project fields
+
+A series needs one `family--<family>` and one `series--<slug>`, each with a valid axis value. The family and series together identify the group. A new publication of the current tag reads the current topics again.
+
+A guide declaration is a regular UTF-8 JSON file at `.github/hugs.json` of at most 4096 bytes. Its only key is `guides`. Supply `human`, `agent` or both as paths relative to the project's HTTPS website. A path consists of simple segments separated by slashes, with an optional trailing slash. Absolute URLs, leading slashes, dot segments, queries and fragments are invalid.
+
+`check` reads the working copy. `publish` and `describe` read the release commit when building a card. An invalid declaration or series stops publication. An incomplete Git tree cannot establish that the file is absent. The optional fields belong to the card only. Neither changes the version file or the installation command.
+
 ### `publish`: at the publisher, in `cd.hub.yml`, after the release or by hand
 
 - **The tag.** The input `tag`; empty (a manual run without a tag), the tag of the latest stable `vX.Y.Z` release of the repository by `GET /repos/<repo>/releases`, neither a draft nor a prerelease; a tag without its release, as after a release workflow that failed, is passed over. A prerelease (`vX.Y.Z-…`), or a tag whose GitHub release is a draft or a prerelease, gives the decision `skip`, a notice and a green step; nothing is written.
@@ -102,7 +112,7 @@ An axis topic is `<axis>--<value>`, the value `^[a-z0-9]+(-[a-z0-9]+)*$`, the ax
 - **The package file.** From the input `formula`/`cask` (the `homebrew` artifact of the release run). When the working copy has no file (a manual run: there is no artifact, the download has `continue-on-error`), the tap's file of the same version is taken; another version in the tap is a refusal.
 - **A tag older than the tap's package** needs a card of contract 1 (else a refusal: the current version is published first); only `history/<name>/<tag>.json` is written or updated, with `ownership.yml` when the name has no line or a stale label; the record, the package file and the tap's tags don't change; the commit is `chore(<name>): record <tag>`; the decision is `history`. The package file of that version isn't needed for it: the version file is a list of publications. When the record lags behind the package and is itself of this tag, the version file repeats the record. The next publication of the current version updates both. A record of this tag with another `sha` is a refusal, with no version file.
 - **Otherwise** one commit: the package file, the record, the version file, `thumb.png` and `icon.svg` when they pass, `ownership.yml` when the publication claims the name or rewrites its label (§7), and the removal of everything else from `catalog/<name>/` (the `og.png` of v0.1.0). The tag `<name>--vX.Y.Z` is set once and never moves. The publication replaces a derived card, a record of the former contract of the same name, and a `derived` version file with a `published` one.
-- A form error gives `null` in the field and a warning; a declared kind against the fact of the channel keeps the declared value, with a warning.
+- Except for the optional project fields above, a form error gives `null` in the field and a warning; a declared kind against the fact of the channel keeps the declared value, with a warning.
 - The decision: `publish` (a commit with the package and its record, or the record changed on a publish again), `unchanged` (a publish again with nothing changed: no commit), `history` (a tag older than the tap's: only its version file) or `skip` (a tag the tap does not publish). `catalog-commit` is the commit this run wrote, empty when it wrote none.
 
 ### Publishing again

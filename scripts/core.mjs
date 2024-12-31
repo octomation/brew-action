@@ -1,3 +1,4 @@
+import { cardFields } from './project.mjs'
 // The rules of the shared record core, the part every OctoLab hub writes
 // the same way (CONTRACT.md 2). Pure functions: no network,
 // no file system. Every length counts code points, every "trim" and
@@ -817,7 +818,7 @@ export function forChannel({ core, diagnostics }, channel) {
  * { tag_name, sha, published_at, name }; readme — bytes, text or null;
  * thumb, icon — bytes or null.
  */
-export function coreOf({ repo, release = null, readme: readmeFile = null, thumb: thumbFile = null, icon: iconFile = null }) {
+export function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeFile = null, thumb: thumbFile = null, icon: iconFile = null }) {
   const rel = releaseFields(repo.full_name, release);
   const d = describe(repo.description ?? null);
   const h = homepage(repo.homepage ?? null);
@@ -859,5 +860,6 @@ export function coreOf({ repo, release = null, readme: readmeFile = null, thumb:
     ...ax.diagnostics, ...d.diagnostics, ...h.diagnostics, ...r.diagnostics,
     ...t.diagnostics, ...ic.diagnostics, ...rel.diagnostics,
   ];
+  Object.assign(core.project, cardFields(core.project, repo.topics, guideFile, previewGuide, diagnostics))
   return { core, diagnostics };
 }

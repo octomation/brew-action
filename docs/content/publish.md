@@ -192,7 +192,7 @@ what it has read:
   and the page of the release, and the slogan of its name,
   `<tag> — <Slogan>.`;
 - **the repository**: the emoji and the text of its description, its
-  homepage, the topics `kind--…`, `theme--…`, `family--…` and
+  homepage, the topics `kind--…`, `theme--…`, `family--…`, `series--…` and
   `status--…`, the flags, the parent of a fork and the license;
 - **the files at the tag**: the heading and the first paragraph of
   `README.md`, and `docs/public/thumb.png` and `docs/public/icon.svg`
@@ -210,8 +210,10 @@ what it has read:
   (`#Neighbors`, checked with cue) are refused. Without `links` the record
   has `neighbors: []`, and a warning says so: no neighbour is no error.
 
-What the project leaves out or gets wrong is a warning, and the record
-says `null` for it. A declared kind the package contradicts (a service
+The [series and guides](/record/#series-and-guides) are optional.
+Publication reads `.github/hugs.json` at the release commit. An invalid
+series or declaration stops publication. A missing or invalid value for
+most other card fields gives a warning and `null`. A declared kind the package contradicts (a service
 block without `kind--service`, or the reverse) is a warning too, and the
 record keeps the declared kind; so is a Formula `license` other than the
 repository's, and a service without an address.

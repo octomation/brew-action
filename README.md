@@ -409,7 +409,16 @@ and `docs/public/icon.svg` (square, at most 64 KiB); a GitHub release
 titled `<tag> — Slogan.`. And for the tap: admission to `PUB_BREW`, and
 the workflows above.
 
+Add a `series--<slug>` topic alongside `family--<family>` to group related
+projects. A project can also link to guides for people and agents by
+putting `{"guides":{"human":"docs/","agent":"docs/agents/"}}` in
+`.github/hugs.json`. Either path can stand alone. Both are relative to the
+project's HTTPS website. Run `check` before tagging.
+
 ### 🏠 What a tap provides
+
+Upgrade Hugs and the tap's catalog check before publishing a series or
+guides. Older readers of contract 1 reject the additional fields.
 
 - **`hugs.json`** at the root, the configuration of a showcase of Hugs,
   which `publish` reads before it writes anything:

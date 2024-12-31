@@ -3,6 +3,7 @@
 // a tag with the sums of its checksums files, and the files the core takes
 // at a ref. coreAt builds the core block of a snapshot with core.mjs.
 
+import { additions, remoteGuide } from './project.mjs'
 import { coreOf, forChannel } from './core.mjs'
 import { encodePath } from './github.mjs'
 import { parseChecksums, RefusedError } from './package.mjs'
@@ -111,10 +112,17 @@ export const FILES = { readme: 'README.md', thumb: 'docs/public/thumb.png', icon
 // diagnostics, files: { thumb, icon } } with the bytes of a valid picture
 // and icon.
 export async function coreAt(rest, repo, { tag = null, sha = null, release = null } = {}) {
+  if (tag !== null && sha === null) {
+    sha = await tagCommit(rest, repo.full_name, tag)
+    if (!sha) throw new EntityError(`cannot resolve ${repo.full_name} ${tag}`)
+  }
   const ref = tag === null ? null : sha
   const [readme, thumb, icon] = await Promise.all(Object.values(FILES).map((p) => bytesAt(rest, repo.full_name, p, ref)))
   const input = tag === null ? null : { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null }
   const built = forChannel(coreOf({ repo, release: input, readme, thumb, icon }), CHANNEL)
+  const commit = ref ?? (await rest('GET', `/repos/${encodePath(repo.full_name)}/commits/${encodeURIComponent(repo.default_branch)}`))?.sha
+  const bytes = await remoteGuide(rest, repo.full_name, commit)
+  Object.assign(built.core.project, additions(built.core.project, repo.topics, bytes))
   return { ...built, files: { thumb: built.core.thumb ? thumb : null, icon: built.core.icon ? icon : null } }
 }
 

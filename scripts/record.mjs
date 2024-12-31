@@ -46,7 +46,7 @@ export const publisherOf = (version) => `${PUBLISHER}@v${version}`
 // the facts of the package file (cardFacts of channel.mjs), neighbors the
 // links of the other channels (neighborsOf of link.mjs).
 export function recordOf({ profile, writtenBy, name, core, pkg, service, facts, neighbors = [] }) {
-  const { title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license } = core.project
+  const { title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions } = core.project
   return {
     schema: SCHEMA_VERSION,
     type: TYPE,
@@ -59,7 +59,7 @@ export function recordOf({ profile, writtenBy, name, core, pkg, service, facts, 
     slogan: core.slogan,
     links: { release: core.links.release },
     written_by: writtenBy,
-    project: { name, title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license },
+    project: { name, title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions },
     neighbors,
     package: pkg,
     service: service ? { url: service.url ?? null, open: service.open ?? null } : null,

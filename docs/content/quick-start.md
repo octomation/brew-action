@@ -84,9 +84,9 @@ repository, not from a file of its own:
   `docs/public/icon.svg`, an SVG of at most 64 KiB;
 - releases titled `<tag> — Slogan.`, such as `v1.2.3 — Room to breathe.`.
 
-Without any of it the Formula is published all the same: the record says
-`null` for what is missing, and a warning names it. [The record](/record/)
-has every field and every rule.
+A project can also declare a [series and guides](/record/#series-and-guides).
+Upgrade both readers in the tap first. Run `check` to see the card and
+fix any invalid declarations before publishing.
 
 ## 3. Admit the project in GitHub
 

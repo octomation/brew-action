@@ -101,6 +101,8 @@ makes the page of the package and every `brew` command from them.
 | `project.emoji`, `project.about` | the description of the repository, `<emoji> <what it is>` |
 | `project.url` | the homepage of the repository, when it is a plain https URL |
 | `project.kind`, `theme`, `family`, `status` | the topics `kind--…`, `theme--…`, `family--…` and `status--…`, and the template flag |
+| `project.series` | the optional `series--<slug>` topic within the family |
+| `project.guides` | relative paths from `.github/hugs.json` at the release commit |
 | `project.archived`, `fork`, `upstream`, `license` | GitHub: the flags, the parent of a fork, the SPDX id of the license |
 | `neighbors` | the input `links` of `publish`, or `--links` of `describe`: the list of the links of the other showcases; `[]` when there are none |
 | `package` | `formula` or `cask`: which file of the tap installs it |
@@ -143,10 +145,9 @@ tap shows what `brew` installs; the versions it has held are in
 ## The card
 
 The card is built from what the repository already says, the same way for
-every hub. Anything that is missing or wrong gives `null` in its field and
-a warning: `publish` never stops for it. `check` refuses on
-the form errors among them, marked below, so that they are fixed before a
-tag.
+every hub. The optional series and guides have their own rules below.
+For the other fields, a missing or invalid value usually gives `null` and
+a warning. Run `check` to catch form errors before tagging.
 
 - **The description** of the repository, `<emoji> <what it is>.`: the
   first token is `project.emoji` when it is an emoji (1 to 8 code points,
@@ -189,6 +190,28 @@ tag.
   `project.description`.
 - **The release**, named `<tag> — <Slogan>.`, such as
   `v1.2.3 — Room to breathe.`: the slogan is at most 48 characters.
+
+## Series and guides
+
+A project with `family--acme` and `series--tools` belongs to the tools
+series of the acme family. Another family can use the same series name
+independently. Refresh the current card to pick up a change of topics.
+
+A project can supply one or both guide paths in `.github/hugs.json`:
+
+```json
+{"guides":{"human":"docs/","agent":"docs/agents/"}}
+```
+
+For a website at `https://example.org/tools/editor`, the second path
+opens `https://example.org/tools/editor/docs/agents/`. A new path takes
+a new release. A change of website only takes a refresh of the card.
+
+`check` reads the working copy. Publication reads the file at the tagged
+commit. Use a regular UTF-8 file of at most 4096 bytes. A series without a
+family, an invalid declaration or an unverifiable file stops publication.
+Absent fields are omitted. Upgrade Hugs and the tap's catalog check before
+using either field. Older readers of contract 1 reject the new keys.
 
 ## The picture and the icon
 
@@ -346,9 +369,8 @@ that fails stops the run, with what cue reports.
   `service-open` describe a local service, when its `caveats` don't.
 
 The block `hub:presentation` that the skill `brew-action` puts into the
-project's `AGENTS.md` says the same once for every hub. Without any of it
-the package is published all the same: the record says `null` for what
-is missing, and a warning names it.
+project's `AGENTS.md` also explains how to supply [series and guides](#series-and-guides).
+Both are optional.
 
 ## What a tap provides
 

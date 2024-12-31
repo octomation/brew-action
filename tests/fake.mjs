@@ -221,6 +221,25 @@ export class FakeGitHub {
     }
 
     // --- the source repository ---
+    // The two trees on the path to the tagged guide declaration.
+    if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/git\/trees\/([a-f0-9]{40})$/))) {
+      for (const [key, { sha }] of this.releases) {
+        if (!key.startsWith(`${m[1].toLowerCase()}@`)) continue
+        const directory = sha1(`${sha}:.github`)
+        const file = this.sources.get(key)?.get('.github/hugs.json')
+        if (m[2] === sha) {
+          const tree = file ? [{ path: '.github', type: 'tree', mode: '040000', sha: directory }] : []
+          return json(200, { tree, truncated: false })
+        }
+        if (file && m[2] === directory) {
+          const blob = sha1(file)
+          this.blobs ??= new Map()
+          this.blobs.set(blob, file)
+          return json(200, { truncated: false, tree: [{ path: 'hugs.json', type: 'blob', mode: '100644', sha: blob, size: file.length }] })
+        }
+      }
+      return notFound
+    }
     if ((m = p.match(/^\/repos\/([^/]+\/[^/]+)\/releases\/tags\/(.+)$/))) {
       const r = this.releases.get(`${m[1].toLowerCase()}@${m[2]}`)
       if (!r || r.draft) return notFound

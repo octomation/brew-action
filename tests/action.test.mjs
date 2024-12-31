@@ -237,6 +237,38 @@ function project(files = { 'README.md': README, 'docs/public/thumb.png': readFil
   return dir
 }
 
+test('check reads local guides and publish reads the release commit, with a series scoped to the family', async () => {
+  const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
+  const path = '.github/hugs.json'
+  const cwd = project({ [path]: JSON.stringify({ guides: { human: 'draft/' } }) })
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO, topics: [...REPO.topics, 'series--examples'] })
+  const check = () => spawnNode([BIN, 'check', '--formula', FORMULA, '--repository', SOURCE, '--dir', cwd], env)
+  const preview = await check()
+  assert.equal(preview.status, 0, preview.stderr)
+  assert.deepEqual(JSON.parse(preview.stdout).project.guides, { human: 'draft/' })
+  assert.equal(JSON.parse(preview.stdout).project.series, 'examples')
+  writeFileSync(join(cwd, path), '{"guides":{"human":"../outside"}}')
+  const bad = await check()
+  assert.equal(bad.status, 1)
+  assert.match(bad.stderr, /project\.guides: form error/)
+
+  const guides = { human: 'docs/', agent: 'docs/agents/' }
+  gh.sources.get(`${SOURCE.toLowerCase()}@${TAG}`).set(path, Buffer.from(JSON.stringify({ guides })))
+  const published = await action({ formula: FORMULA })
+  assert.equal(published.status, 0, published.stdout + published.stderr)
+  const card = () => JSON.parse(gh.file('catalog/hello/index.json')).project
+  assert.deepEqual(card().guides, guides)
+  assert.equal(card().series, 'examples')
+  const history = gh.file(`history/hello/${TAG}.json`)
+  assert.ok(history)
+  gh.repos.set(SOURCE.toLowerCase(), { ...REPO })
+  const refreshed = await action({ formula: FORMULA })
+  assert.equal(refreshed.status, 0, refreshed.stdout + refreshed.stderr)
+  assert.equal(Object.hasOwn(card(), 'series'), false)
+  assert.deepEqual(card().guides, guides)
+  assert.equal(gh.file(`history/hello/${TAG}.json`), history)
+})
+
 test('check prints the preliminary view, the warnings and the refusals', async () => {
   const env = { PATH: process.env.PATH, GITHUB_API_URL: api, GITHUB_GRAPHQL_URL: `${api}/graphql` }
   const cwd = project()

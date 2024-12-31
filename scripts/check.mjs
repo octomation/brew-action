@@ -15,6 +15,7 @@
 // yours, free (the first publication claims it), or held by another
 // repository, a refusal; a file it cannot read is a warning, never a pass.
 
+import { workingGuide } from './project.mjs'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
@@ -83,7 +84,7 @@ export async function check(opts, deps = {}) {
 
   // the core from the working copy, without a release
   const { core, diagnostics } = forChannel(
-    coreOf({ repo, release: null, readme: readLocal(cwd, FILES.readme), thumb: readLocal(cwd, FILES.thumb), icon: readLocal(cwd, FILES.icon) }),
+    coreOf({ repo, previewGuide: () => workingGuide(cwd), release: null, readme: readLocal(cwd, FILES.readme), thumb: readLocal(cwd, FILES.thumb), icon: readLocal(cwd, FILES.icon) }),
     CHANNEL,
   )
 
@@ -123,7 +124,7 @@ export async function check(opts, deps = {}) {
 
   // refusals: form errors, the kind against the package, the inputs, the gate
   const formErrors = diagnostics.filter((d) => d.class === 'form-error')
-  if (formErrors.some((d) => AXES.some((a) => d.field === `project.${a}`))) refusals.push(occupancy(repo.topics ?? [], repo.is_template === true).text)
+  if (formErrors.some((d) => d.field === 'project.series' || AXES.some((a) => d.field === `project.${a}`))) refusals.push(occupancy(repo.topics ?? [], repo.is_template === true).text)
   for (const d of formErrors) refusals.push(diagnosticText(d, { refused: true }))
   if (facts) {
     const mismatch = kindAgainstFact(core.project.kind, facts)
