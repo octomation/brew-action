@@ -9,8 +9,16 @@ import Link from 'next/link'
 
 What each release changes for the workflows that call the action.
 
+<Link href="/changelog/v0.3.1/" className="release-entry">
+  <span className="release-label">v0.3.1 · LATEST</span>
+  <h2>Find related packages and their guides.</h2>
+  <p>A package can join a series within its family and link to guides for people and agents. Preview the card in the working copy before publishing it from the release commit.</p>
+  <p>Update Hugs and the tap’s catalog check before publishing either field.</p>
+  <span className="card-link">Explore the release <span aria-hidden="true">→</span></span>
+</Link>
+
 <Link href="/changelog/v0.3.0/" className="release-entry">
-  <span className="release-label">v0.3.0 · LATEST</span>
+  <span className="release-label">v0.3.0 · STABLE</span>
   <h2>The gate admits repositories by id.</h2>
   <p>PUB_BREW is now an object of repository id to owner/repo and admits a repository to publish, whatever Formulae and Casks it has; which repository a name belongs to is the tap's own rule, written in its ownership.yml and checked by catalog-check, which reads no variable.</p>
   <p>Breaking, so a new minor: the switch is one step, the owner rewrites PUB_BREW in the new form together with moving every publisher to v0.3.0. A revoked package does not come back by its next release, and revoke no longer edits the gate.</p>
