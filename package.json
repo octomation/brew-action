@@ -4,9 +4,9 @@
   "private": true,
   "description": "Publishes the Homebrew Formula of a release",
   "files": [
-    "bin/",
-    "scripts/",
-    "schema/"
+    "dist/",
+    "scripts/catalog-check.mjs",
+    "bin/brew-action.mjs"
   ],
   "license": "MIT",
   "type": "module",
@@ -14,9 +14,15 @@
     "node": ">=22"
   },
   "bin": {
-    "brew-action": "bin/brew-action.mjs"
+    "brew-action": "dist/bin/brew-action.mjs"
   },
   "scripts": {
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "build": "node scripts/bundle.mjs",
+    "check:dist": "node scripts/bundle.mjs --check"
+  },
+  "devDependencies": {
+    "@octolab/hugs": "git+https://github.com/octolab/hugs.git#3773b211dc76664b6414a56633b4854c9b93d4bc",
+    "esbuild": "0.28.2"
   }
 }

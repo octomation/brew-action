@@ -104,7 +104,7 @@ from the runner's `PATH` or downloaded and checked against its pinned
 sha256, before anything is written.
 
 Since v0.2.4 the action no longer owns the schema: it copies contract 1 of
-Hugs into `schema/hugs/` (below). The tap still pins the action and checks
+Hugs into `dist/schema/hugs/` (below). The tap still pins the action and checks
 with it.
 
 ## The card carries its commands
@@ -132,7 +132,7 @@ the Formulae and the Casks keep their bytes.
 v0.2.4 turns the decision above around. The tap, the install script, the
 skills, the vanity import path and the changelog are all showcases of
 Hugs, and one contract, number 1, now holds their records: the package
-`hugs`, which the action copies word for word into `schema/hugs/` instead
+`hugs`, which the action copies word for word into `dist/schema/hugs/` instead
 of owning a schema of its own. A record keeps facts only: the core of the
 repository and the release, the facts of the package file, its type, its
 writer in `written_by`, and the links of the other showcases as a list.
@@ -306,8 +306,9 @@ line and says so, and a later run with the network pins the SHA. No
 patch release is cut for a pin. Dependabot does not update the `npx
 github:octomation/brew-action#…` of the maintainer's command line.
 
-## No dependencies
+## Running from a tag
 
-The runner runs the sources on its own Node.js 24: no npm dependencies, no
-build, no `dist/` to keep in step. The one tool it needs, cue, is a pinned
-release checked by its sha256. The site in `docs/` has its own.
+The action, CLI and tap check run on Node.js 24 without an npm install.
+The build takes the project rules and CUE schema from one Hugs revision.
+CI rebuilds the three entry points and checks every file in `dist/`.
+The action verifies the SHA-256 of the pinned cue release it downloads.

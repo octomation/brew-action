@@ -156,7 +156,7 @@ whatever else is in `catalog/<name>/`.
 ## The record
 
 `catalog/<name>/index.json` is `#BrewRecord` of contract 1 of Hugs, the
-package `hugs` in `schema/hugs/`, and
+package `hugs` in `dist/schema/hugs/`, and
 [`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.1/CONTRACT.md):
 the core every showcase shares, the neighbours, the fields of the tap,
 `package` and `service`, and the facts of the package file. No address

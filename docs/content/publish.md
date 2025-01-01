@@ -223,7 +223,7 @@ neighbours come the facts of the package file, read from its text (the
 platforms, the binaries, the apps of a Cask, the command its test runs to
 print the version, the lowest macOS). It holds no page address and no
 command: the site of the tap makes them. Then the record must pass the
-package `hugs` of the contract in `schema/hugs/`, with
+package `hugs` of the contract in `dist/schema/hugs/`, with
 `cue vet -c -d '#BrewRecord'`, and the file of the version
 `#BrewVersion`: cue v0.18.0, from the runner's `PATH` or downloaded and
 checked against its pinned sha256. A record that fails stops the run

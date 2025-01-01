@@ -34,7 +34,7 @@ brew install --formula octolab/tap/maintainer
 📚 The documentation is at <https://brew-action.octolab.org/>: a quick
 start, the guides, the reference and the changelog. The contract of the
 record is `CONTRACT.md` and the package `hugs` of contract 1 in
-`schema/hugs/`.
+`dist/schema/hugs/`.
 <!-- 🍻 Publish the Formula of a GoReleaser release with its record to a Homebrew tap. -->
 
 ## 🤖 Connect a project with the skill
@@ -317,7 +317,7 @@ stays; removing the line, a maintainer's commit, frees it.
 ## 🧾 The record
 
 `catalog/<name>/index.json` is `#BrewRecord` of contract 1 of Hugs: the
-package `hugs`, copied word for word into `schema/hugs/`, and
+package `hugs`, copied word for word into `dist/schema/hugs/`, and
 `CONTRACT.md`. It holds facts only: the core every showcase shares, the
 neighbours as a list of links, the fields of the tap, `package` and
 `service`, and the facts read from the package file. No page address and
@@ -437,7 +437,7 @@ guides. Older readers of contract 1 reject the additional fields.
   node <brew-action>/scripts/catalog-check.mjs .
   ```
 
-  Each card against `#BrewRecord` of `schema/hugs/`, the files next to it
+  Each card against `#BrewRecord` of `dist/schema/hugs/`, the files next to it
   (exactly the ones it names) and its facts against the package file;
   every package file with its card, and no card behind its package file;
   and the history: each file against `#BrewVersion` and its card

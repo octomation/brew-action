@@ -11,14 +11,18 @@
 
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { CueError, cueVet, ensureCue } from './cue.mjs'
 import { RefusedError } from './package.mjs'
 
 // SCHEMA is the directory of the package; PACKAGE its files, in order.
-export const SCHEMA = fileURLToPath(new URL('../schema/hugs', import.meta.url))
+export const SCHEMA = dirname(fileURLToPath(
+  typeof HUGS_BUNDLED !== 'undefined' && HUGS_BUNDLED
+    ? new URL('../schema/hugs/core.cue', import.meta.url)
+    : import.meta.resolve('@octolab/hugs/schema/core.cue'),
+))
 export const PACKAGE = readdirSync(SCHEMA).filter((f) => f.endsWith('.cue')).sort().map((f) => join(SCHEMA, f))
 // CONTRACT is the number of the package: what the records carry as schema,
 // and the lowest number a showcase must accept (hugs.json).
@@ -39,7 +43,7 @@ export async function requireCue(options) {
 // cue names the files of the package by a path relative to the directory it
 // runs in, through symlinks such as /var → /private/var: schema/hugs/<file>
 // to a reader
-const named = (line) => line.replace(/(?:\.\.\/)+\S*?schema\/hugs\//g, 'schema/hugs/')
+const named = (line) => line.replace(/(?:\.\.\/)+\S*?(?:schema\/hugs|@octolab\/hugs\/schema)\//g, 'schema/hugs/')
 
 // vet checks one JSON value against a definition of the package and returns
 // the problems cue reports, empty when it passes.

@@ -15,7 +15,7 @@ import { annotation, attention } from '../scripts/log.mjs'
 import { parseTrailers } from '../scripts/record.mjs'
 import { ADMITTED, ASSETS, buildFixture, CASK, CATALOG, DIST, FakeGitHub, FORMULA, gate, HAS, ICON, README, REPO, REPOSITORY_ID, scratch, SOURCE, TAG, text } from './fake.mjs'
 
-const ACTION = fileURLToPath(new URL('../scripts/action.mjs', import.meta.url))
+const ACTION = fileURLToPath(new URL('../dist/scripts/action.mjs', import.meta.url))
 const BIN = fileURLToPath(new URL('../bin/brew-action.mjs', import.meta.url))
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 let gh

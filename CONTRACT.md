@@ -1,6 +1,6 @@
 # brew-action · the contract of the tap record
 
-This text is the contract of the record brew-action writes into the tap. It follows contract 1 of Hugs: the CUE package `hugs` of [octolab/hugs](https://github.com/octolab/hugs), copied word for word into `schema/hugs/`; the definitions of the tap are `#BrewRecord` (the card), `#BrewVersion` (the file of a version) and `#BrewRef` (the link). The tap keeps facts only: no address of a page and no command; the site of the tap (Hugs) makes them from the facts. The commands `check`, `publish`, `link` and the local `describe` implement this text. The inputs and outputs are in `action.yml` beside it.
+This text is the contract of the record brew-action writes into the tap. It follows contract 1 of Hugs: the CUE package `hugs` of [octolab/hugs](https://github.com/octolab/hugs), copied word for word into `dist/schema/hugs/`; the definitions of the tap are `#BrewRecord` (the card), `#BrewVersion` (the file of a version) and `#BrewRef` (the link). The tap keeps facts only: no address of a page and no command; the site of the tap (Hugs) makes them from the facts. The commands `check`, `publish`, `link` and the local `describe` implement this text. The inputs and outputs are in `action.yml` beside it.
 
 ## 1. The record and its place
 
@@ -176,7 +176,7 @@ Errors:
 - `ownership.yml` is missing in a root with records (`ownership.yml is missing; every showcase holds its names in it`), or breaks its form;
 - a name with records (a package file, revoked or not, `catalog/<name>/`, `history/<name>/`) has no line: `<name> has records but no line in ownership.yml`; a line without records is a reservation, no finding;
 - a card or a file of a version names another `repository_id` than its name's line: `<record path>: repository <id> does not hold <name>; ownership.yml gives it to <owner/repo> (<id>)`;
-- a card fails `cue vet -c -d '#BrewRecord'` against the package in `schema/hugs/`;
+- a card fails `cue vet -c -d '#BrewRecord'` against the package in `dist/schema/hugs/`;
 - a name held both as `Formula/<name>.rb` and as `Casks/<name>.rb`;
 - a record of the former contract (§1): refused with the fix, `publish <name> again with brew-action v0.2.4 or later, or describe writes a derived card in its place`; a file of a version of the former contract (`publisher`, `install`, no `type`) likewise, its history written anew;
 - `catalog/<name>/` holds anything but exactly `index.json` and the files the record names, or `project.name` differs from the directory's name;
@@ -270,7 +270,7 @@ No link from a neighbour is no error (promise 3): the record keeps what it was g
 
 ## 13. The version history and the sign of a revocation
 
-**A version file** is `history/<name>/<tag>.json` at the tap's root, outside `catalog/`; the schema is `#BrewVersion` of the contract (`schema: 1`, `type: "brew"`), the check is `cue vet -c -d '#BrewVersion' schema/hugs/*.cue history/*/*.json`; the examples are `tests/fixtures/records/{published,mixed,neighbors}/history/`. Every field is there, `null` when it is not known, in this order:
+**A version file** is `history/<name>/<tag>.json` at the tap's root, outside `catalog/`; the schema is `#BrewVersion` of the contract (`schema: 1`, `type: "brew"`), the check is `cue vet -c -d '#BrewVersion' dist/schema/hugs/*.cue history/*/*.json`; the examples are `tests/fixtures/records/{published,mixed,neighbors}/history/`. Every field is there, `null` when it is not known, in this order:
 
 | Field | Value |
 | --- | --- |

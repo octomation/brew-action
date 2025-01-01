@@ -333,14 +333,14 @@ a history is a problem of the check.
 ## The schema
 
 The contract of the record is the package `hugs` of contract 1 of Hugs,
-copied word for word into `schema/hugs/` (`brew.cue`, `core.cue` and the
+copied word for word into `dist/schema/hugs/` (`brew.cue`, `core.cue` and the
 rest);
 [`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.1/CONTRACT.md)
 says where each field comes from and what each command does with it.
 
 ```bash
-cue vet -c -d '#BrewRecord' schema/hugs/*.cue catalog/<name>/index.json
-cue vet -c -d '#BrewVersion' schema/hugs/*.cue history/<name>/<tag>.json
+cue vet -c -d '#BrewRecord' dist/schema/hugs/*.cue catalog/<name>/index.json
+cue vet -c -d '#BrewVersion' dist/schema/hugs/*.cue history/<name>/<tag>.json
 ```
 
 `#BrewRecord` takes the card, `#BrewVersion` the files of the history,
@@ -389,7 +389,7 @@ Both are optional.
   node <brew-action>/scripts/catalog-check.mjs .
   ```
 
-  It checks each card against `#BrewRecord` of `schema/hugs/`, that each
+  It checks each card against `#BrewRecord` of `dist/schema/hugs/`, that each
   `catalog/<name>/` holds `index.json` and exactly the files its card
   names, with the name of its directory, and that its facts are what its
   package file says. It checks the history: every file against

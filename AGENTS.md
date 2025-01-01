@@ -10,7 +10,7 @@ see the card the tap would get (`check`). `describe` fills a tap once,
 locally, from the command line. The records are facts by contract 1 of
 Hugs, the CUE package `hugs` of
 [octolab/hugs](https://github.com/octolab/hugs) copied word for word into
-`schema/hugs/`; a tap pins the action and its site (Hugs) makes the pages
+`dist/schema/hugs/`; a tap pins the action and its site (Hugs) makes the pages
 and the commands from the facts. The action names no tap and no site.
 Read this before changing anything.
 
@@ -21,7 +21,7 @@ action.yml                node24 action: inputs, outputs
 scripts/action.mjs        the action's entry point: the command, inputs, outputs, step summary
 bin/brew-action.mjs       the command line (npx): check, link, describe
 scripts/cli.mjs           the command line: flags and sources
-scripts/project.mjs       optional series and guides from the same Hugs revision as schema/hugs/
+scripts/project.mjs       optional series and guides from the same Hugs revision as dist/schema/hugs/
 scripts/core.mjs          the core every hub shares: description, homepage, topics, README, release, thumb.png, icon.svg
 scripts/source.mjs        the source repository: what the core reads at a tag, through the API
 scripts/channel.mjs       the facts of the package file: package, service, app, license; kind against fact;
@@ -43,10 +43,10 @@ scripts/tap.mjs           the tap through the API: head, files, the commit, retr
 scripts/offline.mjs       the mode without the network: snapshots as the API, a directory as the tap
 scripts/log.mjs           the log and the words of every diagnostic
 scripts/cue.mjs           cue v0.18.0, from PATH or downloaded and checked by sha256; the same file in every hub action
-scripts/schema.mjs        schema/hugs/: the vet of a record, a version and the neighbours, and cue as the commands take it
+scripts/schema.mjs        dist/schema/hugs/: the vet of a record, a version and the neighbours, and cue as the commands take it
 scripts/github.mjs        REST, GraphQL and release assets on fetch
 scripts/dev/              dry-run.mjs and core-out.mjs: the records and cores of the end-to-end check
-schema/hugs/              contract 1 of Hugs, word for word: #BrewRecord, #BrewVersion, #BrewRef, #Neighbors
+dist/schema/hugs/              contract 1 of Hugs, word for word: #BrewRecord, #BrewVersion, #BrewRef, #Neighbors
 CONTRACT.md               the contract in prose: every field, its source, the commands, the gate, the check
 skills/brew-action/       the skill that connects a project: AGENTS.md blocks, the workflows, the check
 skills/brew-action/scripts/agents.mjs     the hub blocks of AGENTS.md, the old picture's name → thumb.png
@@ -72,11 +72,11 @@ docs/public/thumb.png     the picture of the project, rendered from docs/scripts
 .github/settings.json     the Pages domain, with HTTPS enforced; SHA pins required for Actions
 ```
 
-No npm dependencies and no build: the runner runs the sources on its own
-Node.js 24, so there is no `dist/` to keep in step. The site in `docs/` has
-dependencies of its own, in `docs/package.json`; the action never loads
-them. The npm package, which a tap installs from a tag for the schema and
-`npx` for the check command, ships `bin/`, `scripts/` and `schema/`. Node
+The runner and CLI use committed Node.js 24 bundles in `dist/`. The tap
+runs `scripts/catalog-check.mjs`, which loads its own bundle without installing
+dependencies. Run `npm ci` for development and `npm run build` after changing
+sources, version or the Hugs pin. Commit all of `dist/` and verify with
+`npm run check:dist`. The site has its own dependencies in `docs/`. Node
 22 or later locally, with cue v0.18.0 on `PATH` (or `CUE_BIN` naming it); if it is missing, the
 tests download it like the action does.
 
@@ -93,7 +93,7 @@ packages of the live tap.
 
 ## The contract
 
-`schema/hugs/` is the contract with every tap and every project: contract 1
+`dist/schema/hugs/` is the contract with every tap and every project: contract 1
 of Hugs, the same package in every action of the line. The action does not
 own it: it is copied from octolab/hugs word for word and never edited here;
 a new contract is a new copy.

@@ -83,7 +83,7 @@ const HINTS = {
   'project.url invalid-homepage': 'the homepage of the repository is not a plain https URL',
   'project.title no-readme': 'no README.md',
   'project.title no-heading': 'README.md has no level-one heading',
-  'project.title empty-title': 'the heading of README.md is empty after cleaning',
+  'project.title empty-heading': 'the heading of README.md is empty after cleaning',
   'project.title generic-title': 'the heading of README.md is a generic word',
   'project.title not-a-line': 'the heading of README.md is not one line of text',
   'project.description no-readme': 'no README.md',

@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
+import { readme } from '../scripts/core.mjs'
+import { diagnosticText } from '../scripts/log.mjs'
 import { caveatsAddress, factsOf, inapplicable, kindAgainstFact, serviceOf } from '../scripts/channel.mjs'
 import { occupancy } from '../scripts/check.mjs'
 import { releaseSource } from '../scripts/describe.mjs'
@@ -375,15 +377,23 @@ test('vet: what cue reports, line by line, the package named schema/hugs/; a cue
 })
 
 test('schema/hugs/ is the package of the contract: its files, package hugs, no file of the action', () => {
-  assert.deepEqual(PACKAGE.map((f) => f.slice(SCHEMA.length + 1)), ['brew.cue', 'changelog.cue', 'core.cue', 'install.cue', 'schema.cue', 'skills.cue', 'vanity.cue'])
-  for (const f of PACKAGE) assert.match(readFileSync(f, 'utf8'), /^package hugs$/m, f)
+  for (const f of PACKAGE) {
+    const name = f.slice(SCHEMA.length + 1)
+    assert.match(readFileSync(f, 'utf8'), /^package hugs$/m, f)
+    assert.deepEqual(readFileSync(new URL('../dist/schema/hugs/' + name, import.meta.url)), readFileSync(f), name)
+  }
   assert.equal(CONTRACT, 1)
 })
 
 test('the npm package ships the contract, the check command and its scripts, and nothing else', () => {
   const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: fileURLToPath(new URL('..', import.meta.url)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
   const files = pack.files.map((f) => f.path).sort()
-  for (const f of ['schema/hugs/brew.cue', 'schema/hugs/core.cue', 'bin/brew-action.mjs', 'scripts/cli.mjs', 'scripts/cue.mjs', 'scripts/showcase.mjs', 'package.json']) assert.ok(files.includes(f), f)
-  assert.deepEqual(files.filter((f) => !/^(bin|scripts|schema)\//.test(f)).sort(), ['LICENSE', 'README.md', 'package.json'])
+  for (const f of ['dist/schema/hugs/brew.cue', 'dist/schema/hugs/core.cue', 'bin/brew-action.mjs', 'dist/bin/brew-action.mjs', 'scripts/catalog-check.mjs', 'dist/scripts/catalog-check.mjs', 'dist/scripts/action.mjs', 'package.json']) assert.ok(files.includes(f), f)
+  assert.deepEqual(files.filter((f) => !f.startsWith('dist/') && !['bin/brew-action.mjs', 'scripts/catalog-check.mjs'].includes(f)).sort(), ['LICENSE', 'README.md', 'package.json'])
   assert.ok(!files.includes('scripts/address.mjs') && !files.includes('schema/brew.cue'), 'no table of addresses, no schema of its own')
+})
+
+test('a README heading reduced to an empty title explains the Hugs warning', () => {
+  const { diagnostics } = readme('# 🎉\n\nA tool.')
+  assert.equal(diagnosticText(diagnostics[0]), 'project.title: warning, the heading of README.md is empty after cleaning; the field is null')
 })
