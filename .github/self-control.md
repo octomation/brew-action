@@ -7,6 +7,11 @@ is proven or moved into an issue.
 
 ## Watch
 
+### Dependabot updates of Hugs
+
+- [ ] On the first Hugs PR for [HUGS-99](https://github.com/octolab/hugs/issues/99), check that the proposed reader accepts the example tap. A reader-only bump should advance main to the bot commit and close the PR.
+- [ ] On the first package change, verify the signed child, lock, three bundles, CI on its SHA and cleanup of the temporary branch. The validator pinned by octolab/homebrew-tap should accept both replayed catalogs. Inspect failures before retrying and rebase the bot PR if main moved.
+
 ### Dependencies of the site
 
 - [ ] **On the first Nextra release after 4.6.1** (shuding/nextra#4990): move

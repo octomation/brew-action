@@ -73,6 +73,8 @@ jobs:
       - run: npm run check:dist
       - name: Run tests
         run: npm test
+      - name: Check the example tap with the proposed Hugs reader
+        uses: ./.github/actions/hugs
 
   # what the action accepts, on packages of real releases: the Formula
   # GoReleaser wrote for octomation/maintainer v0.6.2 and the Cask of
