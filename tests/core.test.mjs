@@ -53,7 +53,6 @@ cases('license.json', (i) => ({ license: core.licenseId(i.license) }));
 cases('release-name.json', (i) => core.slogan(i.tag, i.name));
 cases('release-state.json', (i) => core.releaseFields(i.repository, i.release));
 cases('topics.json', (i) => core.axes(i.topics, i.is_template));
-cases('channels.json', (i) => core.forChannel({ core: i.core, diagnostics: i.diagnostics }, i.channel));
 
 {
   const dir = join(rules, 'readme');

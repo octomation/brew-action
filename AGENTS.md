@@ -21,7 +21,6 @@ action.yml                node24 action: inputs, outputs
 scripts/action.mjs        the action's entry point: the command, inputs, outputs, step summary
 bin/brew-action.mjs       the command line (npx): check, link, describe
 scripts/cli.mjs           the command line: flags and sources
-scripts/project.mjs       optional series and guides from the same Hugs revision as dist/schema/hugs/
 scripts/core.mjs          the core every hub shares: description, homepage, topics, README, release, thumb.png, icon.svg
 scripts/source.mjs        the source repository: what the core reads at a tag, through the API
 scripts/channel.mjs       the facts of the package file: package, service, app, license; kind against fact;
@@ -42,7 +41,6 @@ scripts/catalog-check.mjs the one command a tap runs on its records
 scripts/tap.mjs           the tap through the API: head, files, the commit, retries
 scripts/offline.mjs       the mode without the network: snapshots as the API, a directory as the tap
 scripts/log.mjs           the log and the words of every diagnostic
-scripts/cue.mjs           cue v0.18.0, from PATH or downloaded and checked by sha256; the same file in every hub action
 scripts/schema.mjs        dist/schema/hugs/: the vet of a record, a version and the neighbours, and cue as the commands take it
 scripts/github.mjs        REST, GraphQL and release assets on fetch
 scripts/dev/              dry-run.mjs and core-out.mjs: the records and cores of the end-to-end check
@@ -461,3 +459,7 @@ hand.
 
 Until `cd` publishes the release, the tag is not locked: if `cd` fails, fix
 the cause and dispatch it again, or delete the tag before anyone pins it.
+
+## Updating Hugs
+
+The [shared update procedure](https://github.com/octolab/hugs/blob/main/hub/README.md#updating-a-publisher) uses the one Hugs pin in `.github/actions/hugs/action.yml`. Check uncommitted bundles with `npm run check:dist -- --working-tree`. CI also compares the committed tree.

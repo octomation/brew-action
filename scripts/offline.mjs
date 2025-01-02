@@ -1,4 +1,4 @@
-import { workingGuide } from './project.mjs'
+import { workingGuide } from '@octolab/hugs/project'
 // The mode without network: the same commands on API clients that answer
 // from files. Two clients with the { rest, graphql, asset } shape of
 // github.mjs's client:

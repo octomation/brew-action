@@ -18,9 +18,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-import { main, VERSION } from '../scripts/action.mjs'
+import { main, VERSION } from '../dist/scripts/action.mjs'
 import { cli } from '../scripts/cli.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { coreOut } from '../scripts/dev/core-out.mjs'
 import { asThisVersion, compare, copyStubs, describeTap, dryRun, FIXTURES } from '../scripts/dev/dry-run.mjs'
 import { tree } from '../scripts/offline.mjs'
@@ -71,6 +71,16 @@ const catalogCheck = (dir) => spawnSync(process.execPath, [join(ROOT, 'scripts',
 
 const OFFLINE = { BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_ASSETS: FIXTURES.assets }
 const describeOf = (tap, env = {}) => describeTap(tap, { ...OFFLINE, ...env })
+
+// Keep the fresh records for the showcase reader to validate in a replay.
+function saveReplay(dir, state, files) {
+  const root = process.env.BREW_REPLAY_DIR
+  if (!root) return
+  const dest = join(root, state)
+  rmSync(dest, { recursive: true, force: true })
+  mkdirSync(dest, { recursive: true })
+  for (const file of files) cpSync(join(dir, file), join(dest, file), { recursive: true })
+}
 
 test('describe over a tap without catalog/ gives the stubs as-is', async () => {
   const tap = tapOf()
@@ -208,6 +218,7 @@ test('publish of octomation/maintainer v0.6.2 gives the published example, with 
   // the record, its pictures and the file of the version: the fixture
   // and the line of the name in ownership.yml, claimed by this first publication
   golden(tap, join(RECORDS, 'published'), { paths: ['catalog/maintainer', 'history/maintainer', 'ownership.yml'] })
+  saveReplay(tap, 'published', ['catalog', 'history', 'hugs.json', 'ownership.yml'])
   assert.match(r.log, /^::notice::maintainer: claimed in ownership\.yml for octomation\/maintainer \(repository 325270885\)$/m)
   assert.equal(readFileSync(join(tap, 'Formula/maintainer.rb'), 'utf8'), readFileSync(here('fixtures/tap/maintainer.rb'), 'utf8'))
   const [commit] = journal(tap)
@@ -272,6 +283,7 @@ test('publish with the links of the other hubs: the record keeps them as neighbo
   )
   assert.equal(r.code, 0, r.log)
   golden(tap, join(RECORDS, 'neighbors'), { paths: ['catalog/maintainer', 'history/maintainer', 'ownership.yml'] })
+  saveReplay(tap, 'neighbors', ['catalog', 'history', 'hugs.json', 'ownership.yml'])
 })
 
 test('describe writes the derived records and the files of the versions the tap held', async () => {
@@ -335,14 +347,18 @@ test('the check of the tap passes on every state of the stubs and on the trial r
     assert.deepEqual(report[state].differences, [], `${state} equals the stub by value`)
     const r = catalogCheck(join(out, state))
     assert.equal(r.status, 0, r.stderr)
+    saveReplay(join(out, state), state, ['catalog', 'ownership.yml'])
   }
   assert.deepEqual(report.target.published, ['harness', 'indexit', 'maintainer', 'pulse', 'reminders', 'sushi'])
+  const vet = (path) => main({ INPUT_COMMAND: 'vet', INPUT_PATH: path, GITHUB_WORKSPACE: out, CUE_BIN: process.env.CUE_BIN, PATH: process.env.PATH }, { log: () => {} })
+  assert.equal(await vet('as-is'), 0)
   // and a broken one fails
   const bad = scratch('bad-')
   cpSync(join(out, 'as-is'), bad, { recursive: true })
   writeFileSync(join(bad, 'catalog/sushi/thumb.png'), 'x')
   const r = catalogCheck(bad)
   assert.equal(r.status, 1)
+  assert.equal(await vet(bad), 1)
   assert.match(r.stderr, /thumb\.png is next to the record, which does not name it/)
 })
 

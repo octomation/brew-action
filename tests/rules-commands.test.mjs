@@ -20,7 +20,7 @@ import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 import { check } from '../scripts/check.mjs'
-import { ensureCue } from '../scripts/cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { describe } from '../scripts/describe.mjs'
 import { replayClient } from '../scripts/offline.mjs'
 import { packageVersion } from '../scripts/package.mjs'

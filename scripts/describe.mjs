@@ -40,7 +40,7 @@ import { dirname, join } from 'node:path'
 
 import { checkCatalog } from './catalog.mjs'
 import { cardFacts, channelWarnings, factsOf, kindAgainstFact, serviceOf } from './channel.mjs'
-import { coreOf, forChannel } from './core.mjs'
+import { coreOf } from './core.mjs'
 import { APIError } from './github.mjs'
 import { HISTORY, historyPath, notesOf, utc, versionOf } from './history.mjs'
 import { isRevoked, neighborsOf } from './link.mjs'
@@ -49,7 +49,7 @@ import { claim, FILE as OWNERSHIP, formatOwnership, heldBy, OwnershipError, read
 import { isPackageName, KINDS, NAME, packagePath, packageVersion, readPackage, RefusedError, releaseURL, REPOSITORY, UsageError } from './package.mjs'
 import { canonical, isCard, isFormer, isNewer, MEDIA, parseRecord, recordDir, recordOf, recordPath, ROOT, SCHEMA_VERSION, sameRecord } from './record.mjs'
 import { requireCue, vet } from './schema.mjs'
-import { CHANNEL, coreAt, EntityError, releaseOf, tagCommit } from './source.mjs'
+import { coreAt, EntityError, releaseOf, tagCommit } from './source.mjs'
 
 const entity = (message, code) => {
   throw new EntityError(message, code)
@@ -249,7 +249,7 @@ async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, 
     let facts = {}
     if (sha) {
       const release = await releaseOf(src.rest, repo.full_name, tag)
-      const { core } = forChannel(coreOf({ repo, release: { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null } }), CHANNEL)
+      const { core } = coreOf({ repo, release: { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null } })
       facts = { sha, publishedAt: core.published_at, slogan: core.slogan, release: core.links.release }
     }
     // a file of the former contract keeps what it said: what the tag no

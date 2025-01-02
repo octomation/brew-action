@@ -5,3 +5,4 @@
 .mcp.json
 
 /node_modules/
+/.brew-replay/

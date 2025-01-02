@@ -1,9 +1,633 @@
 #!/usr/bin/env node
 
 // scripts/action.mjs
-import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync4, realpathSync, writeFileSync as writeFileSync4 } from "node:fs";
-import { basename as basename2, dirname as dirname4, isAbsolute, resolve as resolve3 } from "node:path";
+import { appendFileSync as appendFileSync2, mkdirSync as mkdirSync3, readFileSync as readFileSync4, realpathSync, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { basename as basename2, dirname as dirname3, isAbsolute, resolve as resolve3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// scripts/catalog.mjs
+import fs from "node:fs";
+import path2 from "node:path";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+
+// scripts/package.mjs
+var UsageError = class extends Error {
+};
+var RefusedError = class extends Error {
+};
+var KINDS = {
+  formula: { dir: "Formula", label: "Formula" },
+  cask: { dir: "Casks", label: "Cask" }
+};
+var REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+var MAX_SIZE = 1024 * 1024;
+var packagePath = (kind, name) => `${KINDS[kind].dir}/${name}.rb`;
+var otherKind = (kind) => kind === "formula" ? "cask" : "formula";
+var NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+var isPackageName = (name) => typeof name === "string" && name.length <= 100 && NAME.test(name);
+function checkName(name) {
+  if (!isPackageName(name)) {
+    throw new UsageError(`name ${JSON.stringify(name)}: kebab-case, at most 100 characters, e.g. maintainer`);
+  }
+  return name;
+}
+function className(name) {
+  return (name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()).replace(/[-_.\s]([a-zA-Z0-9])/g, (_, c) => c.toUpperCase()).replaceAll("+", "x").replace(/(.)@(\d)/, "$1AT$2");
+}
+function parseVersion(tag) {
+  const m = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag || "");
+  return m ? m.slice(1).map(BigInt) : null;
+}
+var isPrerelease = (tag) => /^v\d+\.\d+\.\d+-/.test(tag || "");
+function compareVersions(a, b) {
+  const x = parseVersion(a);
+  const y = parseVersion(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+  return 0;
+}
+function code(text) {
+  const out = [];
+  let end = null;
+  for (const line of text.split("\n")) {
+    if (end !== null) {
+      if (end.test(line)) end = null;
+      continue;
+    }
+    if (/^\s*#/.test(line)) continue;
+    const m = /^(\s*)livecheck\s+do\s*$/.exec(line);
+    if (m) {
+      end = new RegExp(`^${m[1]}end\\s*$`);
+      continue;
+    }
+    out.push(line);
+  }
+  return out;
+}
+var item = (m) => m[1] ? { value: m[2], literal: true } : { value: m[3], literal: false };
+var VALUE = String.raw`\s+(?:(["'])([^"']*)\1|(\S+))`;
+var indent = (line) => /^\s*/.exec(line)[0].length;
+function siblings(lines, at) {
+  const depth = indent(lines[at]);
+  const inside = (l) => !l.trim() || indent(l) >= depth;
+  let from = at;
+  while (from > 0 && inside(lines[from - 1])) from--;
+  let to = at;
+  while (to < lines.length - 1 && inside(lines[to + 1])) to++;
+  return lines.slice(from, to + 1).filter((l) => l.trim() && indent(l) === depth);
+}
+function readPackage(text) {
+  const lines = code(text);
+  const src = lines.join("\n");
+  const classes = [...src.matchAll(/^class\s+([A-Za-z0-9_]+)\s*<\s*Formula\s*$/gm)].map((m) => m[1]);
+  const tokens = [...src.matchAll(/^cask\s+(["'])([^"']+)\1\s+do\s*$/gm)].map((m) => m[2]);
+  const kind = classes.length && !tokens.length ? "formula" : tokens.length && !classes.length ? "cask" : null;
+  const versions = [...src.matchAll(new RegExp(`^\\s*version${VALUE}`, "gm"))].map(item);
+  const urls = [];
+  lines.forEach((line, at) => {
+    const m = new RegExp(`^\\s*(?:url|mirror)${VALUE}`).exec(line);
+    if (!m) return;
+    const sums = siblings(lines, at).map((l) => new RegExp(`^\\s*sha256${VALUE}`).exec(l)).filter(Boolean).map(item);
+    urls.push({ ...item(m), sums });
+  });
+  return { kind, classes, tokens, versions, urls, noCheck: /^\s*sha256\s+:no_check\b/m.test(src) };
+}
+var packageVersion = (text) => readPackage(text).versions.find((v) => v.literal)?.value ?? null;
+function releaseURL(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const parts = u.pathname.split("/").slice(1);
+  if (u.protocol !== "https:" || u.hostname !== "github.com" || u.search || u.hash) return null;
+  if (parts.length !== 6 || parts[2] !== "releases" || parts[3] !== "download" || parts.some((p) => !p)) return null;
+  return { repository: `${parts[0]}/${parts[1]}`, tag: decodeURIComponent(parts[4]), file: decodeURIComponent(parts[5]) };
+}
+var expand = (url, version) => url.replaceAll("#{version}", version);
+function sourcesOf(text) {
+  const { urls, versions } = readPackage(text);
+  const version = versions.find((v) => v.literal)?.value ?? "";
+  return new Set(urls.map((u) => (u.literal ? releaseURL(expand(u.value, version))?.repository.toLowerCase() : null) ?? "elsewhere"));
+}
+function parseChecksums(text) {
+  return new Map([...String(text).matchAll(/^([0-9a-fA-F]{64}) [ *](\S.*?)\s*$/gm)].map((m) => [m[2], m[1].toLowerCase()]));
+}
+function checkPackage(text, { kind, name, tag, repository, assets = null, checksums = null }) {
+  const label = KINDS[kind].label;
+  if (typeof text !== "string" || !text.trim()) return [`the ${label} is empty`];
+  if (Buffer.byteLength(text) > MAX_SIZE) return [`the ${label} is larger than ${MAX_SIZE / 1024} KiB`];
+  if (text.includes("\0")) return [`the ${label} is not text`];
+  const p = readPackage(text);
+  const errors = [];
+  if (p.kind !== kind) {
+    if (p.kind) return [`it is a ${KINDS[p.kind].label}, not a ${label}; pass it as ${p.kind}`];
+    return [kind === "formula" ? 'no "class <Name> < Formula" line: not a Formula' : 'no "cask "<token>" do" line: not a Cask'];
+  }
+  if (kind === "formula") {
+    const want = className(name);
+    if (p.classes.length !== 1) errors.push(`${p.classes.length} Formula classes; a Formula defines one`);
+    else if (p.classes[0] !== want) errors.push(`class ${p.classes[0]} does not match the name ${name}: ${packagePath(kind, name)} defines class ${want}`);
+  } else if (p.tokens.length !== 1) errors.push(`${p.tokens.length} cask blocks; a Cask has one`);
+  else if (p.tokens[0] !== name) errors.push(`cask "${p.tokens[0]}" does not match the name ${name}: ${packagePath(kind, name)} is cask "${name}"`);
+  const version = tag.replace(/^v/, "");
+  if (!p.versions.length) errors.push(`no version line; it must say version "${version}"`);
+  for (const v of p.versions) {
+    if (!v.literal) errors.push(`version ${v.value} is not a fixed version; it must say version "${version}"`);
+    else if (v.value !== version) errors.push(`version "${v.value}" is not the release ${tag}; it must say version "${version}"`);
+  }
+  if (!p.urls.length) errors.push("no url: it downloads nothing");
+  for (const u of p.urls) {
+    if (!u.literal) {
+      errors.push(`url ${u.value} is not a string the action can check`);
+      continue;
+    }
+    const url = expand(u.value, version);
+    if (url.includes("#{")) {
+      errors.push(`url ${u.value} interpolates more than #{version}; spell the rest out`);
+      continue;
+    }
+    const r = releaseURL(url);
+    if (!r || r.repository.toLowerCase() !== repository.toLowerCase()) {
+      errors.push(`url ${url} does not download from the releases of ${repository}`);
+      continue;
+    }
+    if (r.tag !== tag) {
+      errors.push(`url ${url} downloads from the release ${r.tag}, not ${tag}`);
+      continue;
+    }
+    if (assets && !assets.has(r.file)) errors.push(`url ${url}: the release ${tag} has no asset ${r.file}`);
+    if (!u.sums.length) {
+      errors.push(`url ${url} has no sha256 in its block`);
+      continue;
+    }
+    if (u.sums.length > 1) {
+      errors.push(`url ${url} has ${u.sums.length} sha256 lines in its block; give each download a block of its own`);
+      continue;
+    }
+    const [sum] = u.sums;
+    if (!sum.literal) {
+      if (!p.noCheck) errors.push(`the sha256 of url ${url} is ${sum.value}, not a checksum`);
+      continue;
+    }
+    if (!/^[0-9a-fA-F]{64}$/.test(sum.value)) {
+      errors.push(`the sha256 of url ${url} is "${sum.value}", not 64 hex digits`);
+      continue;
+    }
+    if (checksums) {
+      const want = checksums.get(r.file);
+      if (!want) errors.push(`url ${url}: ${r.file} is not in the checksums of the release ${tag}`);
+      else if (want !== sum.value.toLowerCase()) {
+        errors.push(`url ${url}: sha256 ${sum.value.toLowerCase()} is not the checksum of ${r.file} in the release ${tag} (${want}); the ${label} was written for other archives`);
+      }
+    }
+  }
+  if (p.noCheck) errors.push("sha256 :no_check: every download needs its checksum");
+  return errors;
+}
+
+// scripts/channel.mjs
+var SERVICE_URL = /^http:\/\/[a-z0-9]+(-[a-z0-9]+)*\.localhost:[1-9][0-9]{0,4}\/$/;
+var code2 = (text) => String(text).split("\n").filter((l) => !/^\s*#/.test(l));
+function caveatsOf(text) {
+  const lines = code2(text);
+  const at = lines.findIndex((l) => /^\s*def\s+caveats\b/.test(l));
+  if (at >= 0) {
+    const indent2 = /^\s*/.exec(lines[at])[0];
+    const end = lines.findIndex((l, i) => i > at && new RegExp(`^${indent2}end\\s*$`).test(l));
+    return lines.slice(at + 1, end < 0 ? void 0 : end).join("\n");
+  }
+  const here = lines.findIndex((l) => /^\s*caveats\s+<<[~-]?(['"]?)([A-Z_]+)\1\s*$/.test(l));
+  if (here >= 0) {
+    const word = /<<[~-]?(['"]?)([A-Z_]+)\1/.exec(lines[here])[2];
+    const end = lines.findIndex((l, i) => i > here && l.trim() === word);
+    return lines.slice(here + 1, end < 0 ? void 0 : end).join("\n");
+  }
+  const one = lines.map((l) => /^\s*caveats\s+(["'])(.*)\1\s*$/.exec(l)).find(Boolean);
+  return one ? one[2] : "";
+}
+var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function caveatsAddress(text, name) {
+  const m = new RegExp(`http://${escapeRe(name)}\\.localhost:[1-9][0-9]{0,4}/`).exec(caveatsOf(text));
+  return m && SERVICE_URL.test(m[0]) ? m[0] : null;
+}
+function factsOf(text, kind, name) {
+  const src = code2(text).join("\n");
+  const license = kind === "formula" ? /^\s*license\s+(["'])([^"']+)\1\s*$/m.exec(src)?.[2] ?? null : null;
+  return {
+    package: kind,
+    service: kind === "formula" && /^\s*service\s+do\b/m.test(src),
+    app: kind === "cask" && /^\s*app\s+["']/m.test(src),
+    license,
+    address: kind === "formula" ? caveatsAddress(text, name) : null
+  };
+}
+var ARCH = { arm: "arm64", intel: "amd64" };
+var VERSION_COMMAND = /^[A-Za-z0-9._+-]+( [A-Za-z0-9._+=:/@-]+)*$/;
+var VERSION_FLAGS = /* @__PURE__ */ new Set(["version", "--version", "-version", "-v", "-V"]);
+var BINARY = /^[A-Za-z0-9._+-]+$/;
+var PLATFORM = /^[a-z0-9]+\/[a-z0-9]+$/;
+var MACOS = /^[a-z]+(_[a-z]+)*$/;
+var isApp = (a) => /^\S/.test(a) && /\S$/.test(a) && !/[\p{Cc}\u2028\u2029]/u.test(a) && !/\s{2}/.test(a) && !/[\t\u0085\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/.test(a) && !a.includes("/") && [...a].length <= 256;
+var OTHER = { darwin: { os: "linux" }, linux: { os: "darwin" }, arm64: { arch: "amd64" }, amd64: { arch: "arm64" } };
+function opens(line) {
+  const l = line.trim();
+  let m = /^on_(macos|linux|arm|intel)\s+do\b/.exec(l);
+  if (m) return m[1] === "macos" ? { os: "darwin" } : m[1] === "linux" ? { os: "linux" } : { arch: ARCH[m[1]] };
+  m = /^if\s+(.*)$/.exec(l);
+  if (m) {
+    const c = m[1];
+    if (/\|\||\bor\b|\bnot\b|!(?!=)/.test(c)) return { unreadable: true };
+    const out = {};
+    const arm = /Hardware::CPU\.arm\?/.test(c);
+    const intel = /Hardware::CPU\.intel\?/.test(c);
+    if (arm !== intel) out.arch = arm ? "arm64" : "amd64";
+    const mac = /\bOS\.mac\?/.test(c);
+    const linux = /\bOS\.linux\?/.test(c);
+    if (mac !== linux) out.os = mac ? "darwin" : "linux";
+    return out;
+  }
+  if (/^unless\b/.test(l) && !/\bend\s*$/.test(l)) return { unreadable: true };
+  if (/^(?:case|begin|def|class|module|while|until)\b/.test(l) && !/\bend\s*$/.test(l)) return {};
+  if (/(?:\bdo|\{)\s*(\|[^|]*\|)?\s*$/.test(l) && !/^#/.test(l)) return {};
+  return null;
+}
+function platformsOf(text, kind) {
+  const lines = code2(text);
+  const src = lines.join("\n");
+  const onlyOs = /^\s*depends_on\s+:macos\b/m.test(src) ? "darwin" : /^\s*depends_on\s+:linux\b/m.test(src) ? "linux" : null;
+  const archDep = /^\s*depends_on\s+arch:\s+:(\w+)/m.exec(src)?.[1];
+  const onlyArch = archDep ? { arm64: "arm64", arm: "arm64", intel: "amd64", x86_64: "amd64" }[archDep] ?? null : null;
+  const out = /* @__PURE__ */ new Set();
+  const stack = [];
+  let skipped2 = 0;
+  let heredoc = null;
+  for (const line of lines) {
+    const t = line.trim();
+    if (heredoc) {
+      if (t === heredoc) heredoc = null;
+      continue;
+    }
+    const here = /<<[~-]?(['"]?)([A-Z_]+)\1\s*$/.exec(t);
+    if (skipped2) {
+      if (/^end\b/.test(t)) skipped2--;
+      else if (opens(line)) skipped2++;
+      if (here) heredoc = here[2];
+      continue;
+    }
+    if (/^(?:livecheck|resource|patch)\b.*\bdo\s*(\|[^|]*\|)?\s*$/.test(t)) {
+      skipped2 = 1;
+      continue;
+    }
+    if (/^end\b/.test(t)) {
+      stack.pop();
+      continue;
+    }
+    if (/^(?:elsif|else)\b/.test(t)) {
+      const was = stack.pop() ?? {};
+      const other = was.unreadable ? { unreadable: true } : was.os && was.arch ? {} : OTHER[was.os ?? was.arch] ?? {};
+      stack.push(/^elsif\b/.test(t) ? opens(t.replace(/^elsif/, "if")) : other);
+      continue;
+    }
+    if (/^url\s+["']/.test(t) && !stack.some((b2) => b2.unreadable)) {
+      const os = [...stack].reverse().find((b2) => b2.os)?.os ?? onlyOs;
+      const arch = [...stack].reverse().find((b2) => b2.arch)?.arch ?? onlyArch;
+      for (const o of os ? [os] : kind === "cask" ? ["darwin"] : ["darwin", "linux"]) for (const a of arch ? [arch] : ["amd64", "arm64"]) if (PLATFORM.test(`${o}/${a}`)) out.add(`${o}/${a}`);
+    }
+    const b = opens(line);
+    if (b) stack.push(b);
+    if (here) heredoc = here[2];
+  }
+  return [...out].sort();
+}
+var targets = (args) => {
+  const out = [];
+  const re = /(["'])([^"']*)\1(?:\s*=>\s*(["'])([^"']*)\3)?/g;
+  for (const m of args.matchAll(re)) out.push(m[4] ?? m[2]);
+  return out;
+};
+var base = (p) => p.split("/").at(-1);
+var sortedUnique = (xs) => [...new Set(xs)].sort();
+function binariesOf(text, kind) {
+  const src = code2(text).join("\n");
+  const out = [];
+  if (kind === "formula") for (const m of src.matchAll(/^\s*bin\.install\s+(.+)$/gm)) out.push(...targets(m[1]).map(base));
+  else {
+    for (const m of src.matchAll(/^\s*binary\s+(["'])([^"']+)\1(?:\s*,\s*target:\s*(["'])([^"']+)\3)?/gm)) out.push(base(m[4] ?? m[2]));
+  }
+  return sortedUnique(out.filter((b) => BINARY.test(b) && b !== "." && b !== ".."));
+}
+function appsOf(text, kind) {
+  if (kind !== "cask") return [];
+  const src = code2(text).join("\n");
+  return sortedUnique([...src.matchAll(/^\s*app\s+(["'])([^"']+)\1(?:\s*,\s*target:\s*(["'])([^"']+)\3)?/gm)].map((m) => base(m[4] ?? m[2])).filter(isApp));
+}
+function versionCommandOf(text, kind, binaries = binariesOf(text, kind)) {
+  if (kind !== "formula") return null;
+  const lines = code2(text);
+  const at = lines.findIndex((l) => /^\s*test\s+do\b/.test(l));
+  if (at < 0) return null;
+  const indent2 = /^\s*/.exec(lines[at])[0];
+  const end = lines.findIndex((l, i) => i > at && new RegExp(`^${indent2}end\\s*$`).test(l));
+  const call = lines.slice(at + 1, end < 0 ? void 0 : end).map((l) => /^\s*system\s+(.+)$/.exec(l)).find(Boolean);
+  if (!call) return null;
+  call[1] = call[1].replace(/^bin\s*\/\s*"([^"\\#{}]+)"/, '"#{bin}/$1"');
+  const args = [...call[1].matchAll(/"([^"\\]*)"/g)].map((m) => m[1]);
+  const first = /^#\{bin\}\/(.+)$/.exec(args[0] ?? "");
+  if (!first || !/^"[^"]*"(\s*,\s*"[^"]*")*\s*$/.test(call[1])) return null;
+  const command = [first[1], ...args.slice(1)].join(" ");
+  if (!VERSION_COMMAND.test(command) || [...command].length > 128) return null;
+  const [, ...rest] = command.split(" ");
+  if (rest.length !== 1 || !VERSION_FLAGS.has(rest[0])) return null;
+  return binaries.includes(command.split(" ")[0]) ? command : null;
+}
+function macosOf(text) {
+  const m = /^\s*depends_on\s+macos:\s+(?:(["'])>=\s*:([a-z_]+)\1|:([a-z_]+))\s*$/m.exec(code2(text).join("\n"));
+  const name = m ? m[2] ?? m[3] : null;
+  return name && MACOS.test(name) ? name : null;
+}
+var NO_PLATFORMS = "its platforms are not said clearly: no url the blocks of the file place (on_macos, on_linux, on_arm, on_intel, if OS.mac? or Hardware::CPU.arm?), and a card names one platform at least";
+function cardFacts(text, kind) {
+  const binaries = binariesOf(text, kind);
+  return {
+    platforms: platformsOf(text, kind),
+    binaries,
+    apps: appsOf(text, kind),
+    version_command: versionCommandOf(text, kind, binaries),
+    macos: macosOf(text)
+  };
+}
+function serviceOf(facts, { serviceUrl = "", serviceOpen = "" } = {}) {
+  if (!facts?.service) return null;
+  return { url: serviceUrl || facts.address || null, open: serviceOpen || null };
+}
+function inapplicable(facts, { serviceUrl = "", serviceOpen = "" } = {}) {
+  const given = [serviceUrl && "service-url", serviceOpen && "service-open"].filter(Boolean);
+  if (!given.length || facts.service) return null;
+  const what = facts.package === "cask" ? "a Cask runs no service" : "the Formula has no service block";
+  return `${given.join(" and ")}: ${what}; the input does not apply`;
+}
+function kindAgainstFact(kind, facts) {
+  if (!facts || kind === null || kind === void 0 || kind === "template") return null;
+  const label = KINDS[facts.package].label;
+  if (facts.service && kind !== "service") return `the ${label} runs a service (service do), but the topics declare kind--${kind}`;
+  if (!facts.service && kind === "service") return `the topics declare kind--service, but the ${label} has no service block`;
+  if (facts.app && kind !== "app") return `the Cask installs an app, but the topics declare kind--${kind}`;
+  if (!facts.app && kind === "app") return `the topics declare kind--app, but the ${label} installs no app`;
+  return null;
+}
+function channelWarnings(project, facts, service) {
+  const out = [];
+  if (!facts) return out;
+  if (facts.license !== null && facts.license !== project.license) {
+    out.push(`the Formula's license ${facts.license} is not the repository's ${project.license ?? "(none)"}`);
+  }
+  if (service && service.url === null) out.push("the service has no address: neither the service-url input nor the caveats name http://<name>.localhost:<port>/");
+  return out;
+}
+
+// node_modules/@octolab/hugs/record-core/cue.mjs
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+var CUE_VERSION = "v0.18.0";
+var CUE_SHA256 = {
+  "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
+  "darwin-arm64": "9f8959a8a8bee82db08facd890b138f285c0b850b8b18125086761c0fded58a5",
+  "linux-amd64": "6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81",
+  "linux-arm64": "20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451"
+};
+var CueError = class extends Error {
+};
+function cuePlatform(platform = process.platform, arch = process.arch) {
+  const os = { darwin: "darwin", linux: "linux" }[platform];
+  const cpu = { x64: "amd64", arm64: "arm64" }[arch];
+  return os && cpu ? `${os}-${cpu}` : null;
+}
+function onPath(env) {
+  try {
+    const out = execFileSync("cue", ["version"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.split("\n")[0].trim() === `cue version ${CUE_VERSION}` ? "cue" : null;
+  } catch {
+    return null;
+  }
+}
+function trusted(path3, kind) {
+  let st;
+  try {
+    st = lstatSync(path3);
+  } catch {
+    return false;
+  }
+  if (kind === "dir" ? !st.isDirectory() : !st.isFile()) return false;
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return false;
+  return (st.mode & 18) === 0;
+}
+async function step(what, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof CueError) throw err;
+    throw new CueError(`${what}: ${String(err.stderr || err.message).trim()}`);
+  }
+}
+async function ensureCue({ env = process.env, fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
+  if (env.CUE_BIN) return env.CUE_BIN;
+  const local = onPath(env);
+  if (local) return local;
+  const p = cuePlatform(platform, arch);
+  if (!p) throw new CueError(`cue ${CUE_VERSION} has no pinned build for ${platform}/${arch}; run the job on Linux or macOS`);
+  const base2 = env.RUNNER_TEMP || tmpdir();
+  const cache = join(base2, `octolab-cue-${CUE_VERSION}-${p}`);
+  const bin = join(cache, "cue");
+  try {
+    mkdirSync(cache, { recursive: true, mode: 448 });
+  } catch {
+  }
+  const ours = trusted(cache, "dir");
+  if (ours && trusted(bin, "file")) return bin;
+  const [os, cpu] = p.split("-");
+  const name = `cue_${CUE_VERSION}_${os}_${cpu}.tar.gz`;
+  const res = await step(`downloading ${name}`, () => fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(12e4) }));
+  if (!res.ok) throw new CueError(`downloading ${name}: ${res.status}`);
+  const bytes = await step(`downloading ${name}`, async () => Buffer.from(await res.arrayBuffer()));
+  const sum = createHash("sha256").update(bytes).digest("hex");
+  if (sum !== CUE_SHA256[p]) throw new CueError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`);
+  const own = await step(`unpacking ${name}`, () => mkdtempSync(join(ours ? cache : base2, "octolab-cue-")));
+  let keep = false;
+  try {
+    await step(`unpacking ${name}`, () => {
+      const archive = join(own, name);
+      writeFileSync(archive, bytes);
+      execFileSync("tar", ["-xzf", archive, "-C", own, "cue"], { stdio: ["ignore", "ignore", "pipe"] });
+      rmSync(archive, { force: true });
+    });
+    if (!ours) {
+      keep = true;
+      return join(own, "cue");
+    }
+    await step(`caching ${name}`, () => renameSync(join(own, "cue"), bin));
+  } finally {
+    if (!keep) rmSync(own, { recursive: true, force: true });
+  }
+  return bin;
+}
+function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
+  try {
+    execFileSync(cue, ["vet", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer });
+    return [];
+  } catch (err) {
+    if (err.status === void 0 || err.status === null) throw new CueError(`running ${cue} vet: ${err.message}`);
+    const text = `${err.stderr || ""}${err.stdout || ""}`.trim();
+    return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
+  }
+}
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory2) {
+  return readdirSync(directory2).filter((name) => name.endsWith(".cue")).sort().map((name) => join(directory2, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file2) => file2.startsWith("-") ? `./${file2}` : file2);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
+
+// scripts/record.mjs
+import { isDeepStrictEqual } from "node:util";
+
+// scripts/schema.mjs
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { join as join2 } from "node:path";
+
+// node_modules/@octolab/hugs/record-core/contract.mjs
+var CONTRACT = 1;
+
+// scripts/schema.mjs
+var SCHEMA = schemaDirectory(import.meta.url);
+var PACKAGE = schemaFiles(SCHEMA);
+async function requireCue(options) {
+  try {
+    return await ensureCue(options);
+  } catch (err) {
+    if (err instanceof CueError) throw new RefusedError(err.message);
+    throw err;
+  }
+}
+var named = (line) => line.replace(/(?:\.\.\/)+\S*?(?:schema\/hugs|@octolab\/hugs\/schema)\//g, "schema/hugs/");
+function vet(cue, value, definition = "#BrewRecord") {
+  const dir = mkdtempSync2(join2(tmpdir2(), "brew-record-"));
+  try {
+    writeFileSync2(join2(dir, "value.json"), value);
+    return vetFiles(cue, definition, PACKAGE, ["value.json"], { cwd: dir }).map(named);
+  } finally {
+    rmSync2(dir, { recursive: true, force: true });
+  }
+}
+function vetFiles2(cue, files, definition = "#BrewRecord") {
+  return vetFiles(cue, definition, PACKAGE, files).map(named);
+}
+
+// scripts/record.mjs
+var ROOT = "catalog";
+var RECORD_FILE = "index.json";
+var MEDIA = ["thumb.png", "icon.svg"];
+var TYPE = "brew";
+var SCHEMA_VERSION = CONTRACT;
+var isFormer = (record) => record !== null && typeof record === "object" && !Array.isArray(record) && (Object.hasOwn(record, "publisher") || Object.hasOwn(record, "link") || !Object.hasOwn(record, "type"));
+var isNewer = (record) => !isFormer(record) && Number.isInteger(record?.schema) && record.schema > SCHEMA_VERSION;
+var isCard = (record) => !isFormer(record) && record?.schema === SCHEMA_VERSION && record?.type === TYPE && record?.project !== null && typeof record?.project === "object";
+var recordDir = (name) => `${ROOT}/${name}`;
+var recordPath = (name) => `${recordDir(name)}/${RECORD_FILE}`;
+var releaseTag = (name, tag) => `${name}--v${String(tag).replace(/^v/, "")}`;
+var PUBLISHER = "octomation/brew-action";
+var publisherOf = (version) => `${PUBLISHER}@v${version}`;
+function recordOf({ profile, writtenBy, name, core, pkg, service, facts, neighbors = [] }) {
+  const { title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions } = core.project;
+  return {
+    schema: SCHEMA_VERSION,
+    type: TYPE,
+    profile,
+    repository_id: core.repository_id,
+    repository: core.repository,
+    tag: core.tag,
+    sha: core.sha,
+    published_at: core.published_at,
+    slogan: core.slogan,
+    links: { release: core.links.release },
+    written_by: writtenBy,
+    project: { name, title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions },
+    neighbors,
+    package: pkg,
+    service: service ? { url: service.url ?? null, open: service.open ?? null } : null,
+    platforms: facts.platforms,
+    binaries: facts.binaries,
+    apps: facts.apps,
+    version_command: facts.version_command,
+    macos: facts.macos,
+    icon: core.icon,
+    thumb: core.thumb
+  };
+}
+var asciiJSON = (value) => JSON.stringify(value, null, 2).replace(/[\u0080-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) + "\n";
+var canonical = asciiJSON;
+function parseRecord(bytes) {
+  if (!bytes) return null;
+  try {
+    return JSON.parse(Buffer.from(bytes).toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+var sameRecord = (a, b) => a !== null && b !== null && isDeepStrictEqual(a, b);
+var trailers = ({ repository, sha, publisher }) => [`Source: ${repository}@${sha}`, `Publisher: ${publisher}`];
+function parseTrailers(message) {
+  const text = message ?? "";
+  const source = /^Source: ([^@\s]+)@([0-9a-f]{7,40})\s*$/m.exec(text);
+  const publisher = /^Publisher: (\S+)\s*$/m.exec(text);
+  return { repository: source?.[1] ?? null, sha: source?.[2] ?? null, publisher: publisher?.[1] ?? null };
+}
+
+// scripts/history.mjs
+var HISTORY = "history";
+var historyDir = (name) => `${HISTORY}/${name}`;
+var historyPath = (name, tag) => `${historyDir(name)}/${tag}.json`;
+var utc = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
+function versionOf({ repositoryId, tag, sha = null, publishedAt = null, slogan: slogan2 = null, release = null, listedAt = null, notes = null, profile, writtenBy, pkg }) {
+  return {
+    schema: SCHEMA_VERSION,
+    type: TYPE,
+    profile,
+    repository_id: repositoryId,
+    tag,
+    sha: sha ?? null,
+    published_at: publishedAt ?? null,
+    listed_at: listedAt ?? null,
+    slogan: slogan2 ?? null,
+    links: { release: release ?? null },
+    notes: notes ?? null,
+    written_by: writtenBy,
+    package: pkg
+  };
+}
+function notesOf(neighbors) {
+  const n = (Array.isArray(neighbors) ? neighbors : []).find((x) => x?.type === "changelog" && typeof x.notes === "string");
+  return n ? { url: n.notes, slogan: n.slogan ?? null } : null;
+}
+
+// scripts/link.mjs
+import { existsSync, readdirSync as readdirSync2, readFileSync } from "node:fs";
+import { join as join4 } from "node:path";
+
+// node_modules/@octolab/hugs/record-core/project.mjs
+import { constants, closeSync, fstatSync, lstatSync as lstatSync2, openSync, readSync } from "node:fs";
+import { join as join3 } from "node:path";
 
 // node_modules/@octolab/hugs/record-core/fields.mjs
 var WS = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
@@ -15,12 +639,12 @@ var RE_ANY_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 var RE_CC = new RegExp("\\p{Cc}", "u");
 var RE_NOT_EMOJI = /[\u0000-\u007f\p{L}\p{N}\p{Z}\p{Cc}]/u;
 var RE_URL = /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]+)?(?:[/?#][A-Za-z0-9._~:/?#@!$&()*+,;=%-]*)?$/;
-var KINDS = ["cli", "app", "action", "service", "library", "research", "catalog", "template", "site"];
+var KINDS2 = ["cli", "app", "action", "service", "library", "research", "catalog", "template", "site"];
 var THEMES = ["agents", "dev-workflow", "knowledge", "productivity", "go-toolkit", "platform"];
 var FAMILIES = ["octolab", "tact", "sparkle", "hugs", "lifeos"];
 var STATUSES = ["active", "experimental", "legacy"];
 var AXIS_VALUE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-var DICTIONARIES = { kind: KINDS, theme: THEMES, family: FAMILIES, status: STATUSES };
+var DICTIONARIES = { kind: KINDS2, theme: THEMES, family: FAMILIES, status: STATUSES };
 var GENERIC_TITLES = ["tool", "service", "module", "library", "template", "project"];
 var DESCRIPTION_MAX = 400;
 var trim = (text) => text.replace(RE_EDGES, "");
@@ -391,8 +1015,15 @@ function readme(text) {
 // node_modules/@octolab/hugs/record-core/guides.mjs
 var file = ".github/hugs.json";
 var limit = 4096;
+var DeclarationError = class extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "DeclarationError";
+    this.field = field;
+  }
+};
 var refuse = (reason) => {
-  throw new Error(`${file}: ${reason}`);
+  throw new DeclarationError("project.guides", `${file}: ${reason}`);
 };
 var path = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*\/?$/;
 var plain = (value) => value && typeof value === "object" && !Array.isArray(value);
@@ -416,11 +1047,15 @@ function additions(project, topics = [], bytes) {
   const series = (topics ?? []).filter((t) => t.startsWith("series--")).map((t) => t.slice(8));
   if (series.length) {
     if (series.length !== 1 || !AXIS_VALUE.test(series[0]) || !project.family || !AXIS_VALUE.test(project.family))
-      throw new Error("project.series needs one series--<slug> and one family--<slug> topic");
+      throw new DeclarationError("project.series", "project.series needs one series--<slug> and one family--<slug> topic");
     fields.series = series[0];
   }
   if (bytes !== void 0) {
-    if (bytes.length > limit) refuse("over 4096 bytes");
+    const shared = typeof SharedArrayBuffer !== "undefined" && bytes instanceof SharedArrayBuffer;
+    if (!ArrayBuffer.isView(bytes) && !(bytes instanceof ArrayBuffer) && !shared) {
+      throw new TypeError("guideFile must contain bytes");
+    }
+    if (bytes.byteLength > limit) refuse("over 4096 bytes");
     let config;
     try {
       config = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -434,41 +1069,20 @@ function additions(project, topics = [], bytes) {
   return fields;
 }
 
-// scripts/project.mjs
-import { constants, closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
-import { join } from "node:path";
-var file2 = ".github/hugs.json";
-var limit2 = 4096;
-var refuse2 = (reason) => {
-  throw new Error(`${file2}: ${reason}`);
-};
-function cardFields(project, topics, bytes, preview, diagnostics) {
-  if (!preview) return additions(project, topics, bytes);
-  try {
-    return additions(project, topics, preview());
-  } catch (error) {
-    diagnostics.push({
-      field: error.message.startsWith("project.series") ? "project.series" : "project.guides",
-      class: "form-error",
-      code: "invalid-declaration",
-      detail: error.message
-    });
-    return {};
-  }
-}
+// node_modules/@octolab/hugs/record-core/project.mjs
 function workingGuide(root) {
-  const parent = join(root, ".github");
-  const stat = lstatSync(parent, { throwIfNoEntry: false });
+  const parent = join3(root, ".github");
+  const stat = lstatSync2(parent, { throwIfNoEntry: false });
   if (!stat) return;
-  if (!stat.isDirectory()) refuse2("expected a regular .github directory");
-  const entry = lstatSync(join(root, file2), { throwIfNoEntry: false });
+  if (!stat.isDirectory()) refuse("expected a regular .github directory");
+  const entry = lstatSync2(join3(root, file), { throwIfNoEntry: false });
   if (!entry) return;
-  if (!entry.isFile() || entry.size > limit2) refuse2("expected a regular file up to 4096 bytes");
-  const fd = openSync(join(root, file2), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  if (!entry.isFile() || entry.size > limit) refuse("expected a regular file up to 4096 bytes");
+  const fd = openSync(join3(root, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const actual = fstatSync(fd);
-    if (!actual.isFile() || actual.ino !== entry.ino || actual.dev !== entry.dev) refuse2("file changed");
-    const buf = Buffer.alloc(limit2 + 1);
+    if (!actual.isFile() || actual.ino !== entry.ino || actual.dev !== entry.dev) refuse("file changed");
+    const buf = Buffer.alloc(limit + 1);
     let n = 0;
     while (n < buf.length) {
       const read = readSync(fd, buf, n, buf.length - n);
@@ -482,408 +1096,56 @@ function workingGuide(root) {
 }
 var oid = /^[a-f0-9]{40}$/;
 async function remoteGuide(rest, repository, commit) {
-  if (!oid.test(commit)) refuse2("expected a commit SHA");
+  if (!oid.test(commit)) refuse("expected a commit SHA");
   const get = (suffix) => rest("GET", `/repos/${repository}/git/${suffix}`);
   let ref = commit;
-  for (const name of file2.split("/")) {
+  for (const name of file.split("/")) {
     const tree = await get(`trees/${ref}`);
-    if (tree?.truncated !== false || !Array.isArray(tree.tree)) refuse2("cannot verify tree");
+    if (tree?.truncated !== false || !Array.isArray(tree.tree)) refuse("cannot verify tree");
     const entry = tree.tree.find((e) => e.path === name);
     if (!entry) return;
-    if (!oid.test(entry.sha)) refuse2("missing object ID");
+    if (!oid.test(entry.sha)) refuse("missing object ID");
     ref = entry.sha;
     if (name === ".github") {
-      if (entry.mode !== "040000" || entry.type !== "tree") refuse2("expected a .github tree");
-    } else if (!/^100(644|755)$/.test(entry.mode) || entry.type !== "blob" || !Number.isInteger(entry.size) || entry.size < 0 || entry.size > limit2) {
-      refuse2("expected a regular file up to 4096 bytes");
+      if (entry.mode !== "040000" || entry.type !== "tree") refuse("expected a .github tree");
+    } else if (!/^100(644|755)$/.test(entry.mode) || entry.type !== "blob" || !Number.isInteger(entry.size) || entry.size < 0 || entry.size > limit) {
+      refuse("expected a regular file up to 4096 bytes");
     } else {
       const blob = await get(`blobs/${ref}`);
-      if (blob?.sha !== ref || blob.encoding !== "base64" || typeof blob.content !== "string") refuse2("cannot verify blob");
+      if (blob?.sha !== ref || blob.encoding !== "base64" || typeof blob.content !== "string") refuse("cannot verify blob");
       const bytes = Buffer.from(blob.content, "base64");
-      if (bytes.length !== entry.size) refuse2("wrong blob size");
+      if (bytes.length !== entry.size) refuse("wrong blob size");
       return bytes;
     }
   }
 }
 
-// scripts/check.mjs
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, resolve } from "node:path";
-
-// scripts/package.mjs
-var UsageError = class extends Error {
-};
-var RefusedError = class extends Error {
-};
-var KINDS2 = {
-  formula: { dir: "Formula", label: "Formula" },
-  cask: { dir: "Casks", label: "Cask" }
-};
-var REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-var MAX_SIZE = 1024 * 1024;
-var packagePath = (kind, name) => `${KINDS2[kind].dir}/${name}.rb`;
-var otherKind = (kind) => kind === "formula" ? "cask" : "formula";
-var NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-var isPackageName = (name) => typeof name === "string" && name.length <= 100 && NAME.test(name);
-function checkName(name) {
-  if (!isPackageName(name)) {
-    throw new UsageError(`name ${JSON.stringify(name)}: kebab-case, at most 100 characters, e.g. maintainer`);
+// node_modules/@octolab/hugs/record-core/index.mjs
+function projectCard(repo, { readme: input2, guideFile, previewGuide } = {}) {
+  if (guideFile !== void 0 && previewGuide !== void 0) {
+    throw new TypeError("pass either guideFile or previewGuide");
   }
-  return name;
-}
-function className(name) {
-  return (name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()).replace(/[-_.\s]([a-zA-Z0-9])/g, (_, c) => c.toUpperCase()).replaceAll("+", "x").replace(/(.)@(\d)/, "$1AT$2");
-}
-function parseVersion(tag) {
-  const m = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag || "");
-  return m ? m.slice(1).map(BigInt) : null;
-}
-var isPrerelease = (tag) => /^v\d+\.\d+\.\d+-/.test(tag || "");
-function compareVersions(a, b) {
-  const x = parseVersion(a);
-  const y = parseVersion(b);
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
-  return 0;
-}
-function code(text) {
-  const out = [];
-  let end = null;
-  for (const line of text.split("\n")) {
-    if (end !== null) {
-      if (end.test(line)) end = null;
-      continue;
-    }
-    if (/^\s*#/.test(line)) continue;
-    const m = /^(\s*)livecheck\s+do\s*$/.exec(line);
-    if (m) {
-      end = new RegExp(`^${m[1]}end\\s*$`);
-      continue;
-    }
-    out.push(line);
+  if (previewGuide !== void 0 && typeof previewGuide !== "function") {
+    throw new TypeError("previewGuide must be a function");
   }
-  return out;
-}
-var item = (m) => m[1] ? { value: m[2], literal: true } : { value: m[3], literal: false };
-var VALUE = String.raw`\s+(?:(["'])([^"']*)\1|(\S+))`;
-var indent = (line) => /^\s*/.exec(line)[0].length;
-function siblings(lines, at) {
-  const depth = indent(lines[at]);
-  const inside = (l) => !l.trim() || indent(l) >= depth;
-  let from = at;
-  while (from > 0 && inside(lines[from - 1])) from--;
-  let to = at;
-  while (to < lines.length - 1 && inside(lines[to + 1])) to++;
-  return lines.slice(from, to + 1).filter((l) => l.trim() && indent(l) === depth);
-}
-function readPackage(text) {
-  const lines = code(text);
-  const src = lines.join("\n");
-  const classes = [...src.matchAll(/^class\s+([A-Za-z0-9_]+)\s*<\s*Formula\s*$/gm)].map((m) => m[1]);
-  const tokens = [...src.matchAll(/^cask\s+(["'])([^"']+)\1\s+do\s*$/gm)].map((m) => m[2]);
-  const kind = classes.length && !tokens.length ? "formula" : tokens.length && !classes.length ? "cask" : null;
-  const versions = [...src.matchAll(new RegExp(`^\\s*version${VALUE}`, "gm"))].map(item);
-  const urls = [];
-  lines.forEach((line, at) => {
-    const m = new RegExp(`^\\s*(?:url|mirror)${VALUE}`).exec(line);
-    if (!m) return;
-    const sums = siblings(lines, at).map((l) => new RegExp(`^\\s*sha256${VALUE}`).exec(l)).filter(Boolean).map(item);
-    urls.push({ ...item(m), sums });
-  });
-  return { kind, classes, tokens, versions, urls, noCheck: /^\s*sha256\s+:no_check\b/m.test(src) };
-}
-var packageVersion = (text) => readPackage(text).versions.find((v) => v.literal)?.value ?? null;
-function releaseURL(url) {
-  let u;
-  try {
-    u = new URL(url);
-  } catch {
-    return null;
+  const { diagnostics: topicNotes, ...topics } = axes(repo.topics, Boolean(repo.is_template));
+  const { diagnostics: descriptionNotes, ...description } = describe(repo.description);
+  const { diagnostics: siteNotes, url } = homepage(repo.homepage);
+  const text = input2 == null || typeof input2 === "string" ? input2 : decodeReadme(input2);
+  const { diagnostics: readmeNotes, ...document } = readme(text);
+  const project = { ...topics, ...description, ...document, url, license: licenseId(repo.license) };
+  const diagnostics = [...topicNotes, ...descriptionNotes, ...siteNotes, ...readmeNotes];
+  if (previewGuide) {
+    try {
+      Object.assign(project, additions(project, repo.topics, previewGuide()));
+    } catch (error) {
+      if (!(error instanceof DeclarationError)) throw error;
+      diagnostics.push(formError(error.field, "invalid-declaration", error.message));
+    }
+  } else {
+    Object.assign(project, additions(project, repo.topics, guideFile));
   }
-  const parts = u.pathname.split("/").slice(1);
-  if (u.protocol !== "https:" || u.hostname !== "github.com" || u.search || u.hash) return null;
-  if (parts.length !== 6 || parts[2] !== "releases" || parts[3] !== "download" || parts.some((p) => !p)) return null;
-  return { repository: `${parts[0]}/${parts[1]}`, tag: decodeURIComponent(parts[4]), file: decodeURIComponent(parts[5]) };
-}
-var expand = (url, version) => url.replaceAll("#{version}", version);
-function sourcesOf(text) {
-  const { urls, versions } = readPackage(text);
-  const version = versions.find((v) => v.literal)?.value ?? "";
-  return new Set(urls.map((u) => (u.literal ? releaseURL(expand(u.value, version))?.repository.toLowerCase() : null) ?? "elsewhere"));
-}
-function parseChecksums(text) {
-  return new Map([...String(text).matchAll(/^([0-9a-fA-F]{64}) [ *](\S.*?)\s*$/gm)].map((m) => [m[2], m[1].toLowerCase()]));
-}
-function checkPackage(text, { kind, name, tag, repository, assets = null, checksums = null }) {
-  const label = KINDS2[kind].label;
-  if (typeof text !== "string" || !text.trim()) return [`the ${label} is empty`];
-  if (Buffer.byteLength(text) > MAX_SIZE) return [`the ${label} is larger than ${MAX_SIZE / 1024} KiB`];
-  if (text.includes("\0")) return [`the ${label} is not text`];
-  const p = readPackage(text);
-  const errors = [];
-  if (p.kind !== kind) {
-    if (p.kind) return [`it is a ${KINDS2[p.kind].label}, not a ${label}; pass it as ${p.kind}`];
-    return [kind === "formula" ? 'no "class <Name> < Formula" line: not a Formula' : 'no "cask "<token>" do" line: not a Cask'];
-  }
-  if (kind === "formula") {
-    const want = className(name);
-    if (p.classes.length !== 1) errors.push(`${p.classes.length} Formula classes; a Formula defines one`);
-    else if (p.classes[0] !== want) errors.push(`class ${p.classes[0]} does not match the name ${name}: ${packagePath(kind, name)} defines class ${want}`);
-  } else if (p.tokens.length !== 1) errors.push(`${p.tokens.length} cask blocks; a Cask has one`);
-  else if (p.tokens[0] !== name) errors.push(`cask "${p.tokens[0]}" does not match the name ${name}: ${packagePath(kind, name)} is cask "${name}"`);
-  const version = tag.replace(/^v/, "");
-  if (!p.versions.length) errors.push(`no version line; it must say version "${version}"`);
-  for (const v of p.versions) {
-    if (!v.literal) errors.push(`version ${v.value} is not a fixed version; it must say version "${version}"`);
-    else if (v.value !== version) errors.push(`version "${v.value}" is not the release ${tag}; it must say version "${version}"`);
-  }
-  if (!p.urls.length) errors.push("no url: it downloads nothing");
-  for (const u of p.urls) {
-    if (!u.literal) {
-      errors.push(`url ${u.value} is not a string the action can check`);
-      continue;
-    }
-    const url = expand(u.value, version);
-    if (url.includes("#{")) {
-      errors.push(`url ${u.value} interpolates more than #{version}; spell the rest out`);
-      continue;
-    }
-    const r = releaseURL(url);
-    if (!r || r.repository.toLowerCase() !== repository.toLowerCase()) {
-      errors.push(`url ${url} does not download from the releases of ${repository}`);
-      continue;
-    }
-    if (r.tag !== tag) {
-      errors.push(`url ${url} downloads from the release ${r.tag}, not ${tag}`);
-      continue;
-    }
-    if (assets && !assets.has(r.file)) errors.push(`url ${url}: the release ${tag} has no asset ${r.file}`);
-    if (!u.sums.length) {
-      errors.push(`url ${url} has no sha256 in its block`);
-      continue;
-    }
-    if (u.sums.length > 1) {
-      errors.push(`url ${url} has ${u.sums.length} sha256 lines in its block; give each download a block of its own`);
-      continue;
-    }
-    const [sum] = u.sums;
-    if (!sum.literal) {
-      if (!p.noCheck) errors.push(`the sha256 of url ${url} is ${sum.value}, not a checksum`);
-      continue;
-    }
-    if (!/^[0-9a-fA-F]{64}$/.test(sum.value)) {
-      errors.push(`the sha256 of url ${url} is "${sum.value}", not 64 hex digits`);
-      continue;
-    }
-    if (checksums) {
-      const want = checksums.get(r.file);
-      if (!want) errors.push(`url ${url}: ${r.file} is not in the checksums of the release ${tag}`);
-      else if (want !== sum.value.toLowerCase()) {
-        errors.push(`url ${url}: sha256 ${sum.value.toLowerCase()} is not the checksum of ${r.file} in the release ${tag} (${want}); the ${label} was written for other archives`);
-      }
-    }
-  }
-  if (p.noCheck) errors.push("sha256 :no_check: every download needs its checksum");
-  return errors;
-}
-
-// scripts/channel.mjs
-var SERVICE_URL = /^http:\/\/[a-z0-9]+(-[a-z0-9]+)*\.localhost:[1-9][0-9]{0,4}\/$/;
-var code2 = (text) => String(text).split("\n").filter((l) => !/^\s*#/.test(l));
-function caveatsOf(text) {
-  const lines = code2(text);
-  const at = lines.findIndex((l) => /^\s*def\s+caveats\b/.test(l));
-  if (at >= 0) {
-    const indent2 = /^\s*/.exec(lines[at])[0];
-    const end = lines.findIndex((l, i) => i > at && new RegExp(`^${indent2}end\\s*$`).test(l));
-    return lines.slice(at + 1, end < 0 ? void 0 : end).join("\n");
-  }
-  const here = lines.findIndex((l) => /^\s*caveats\s+<<[~-]?(['"]?)([A-Z_]+)\1\s*$/.test(l));
-  if (here >= 0) {
-    const word = /<<[~-]?(['"]?)([A-Z_]+)\1/.exec(lines[here])[2];
-    const end = lines.findIndex((l, i) => i > here && l.trim() === word);
-    return lines.slice(here + 1, end < 0 ? void 0 : end).join("\n");
-  }
-  const one = lines.map((l) => /^\s*caveats\s+(["'])(.*)\1\s*$/.exec(l)).find(Boolean);
-  return one ? one[2] : "";
-}
-var escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function caveatsAddress(text, name) {
-  const m = new RegExp(`http://${escapeRe(name)}\\.localhost:[1-9][0-9]{0,4}/`).exec(caveatsOf(text));
-  return m && SERVICE_URL.test(m[0]) ? m[0] : null;
-}
-function factsOf(text, kind, name) {
-  const src = code2(text).join("\n");
-  const license = kind === "formula" ? /^\s*license\s+(["'])([^"']+)\1\s*$/m.exec(src)?.[2] ?? null : null;
-  return {
-    package: kind,
-    service: kind === "formula" && /^\s*service\s+do\b/m.test(src),
-    app: kind === "cask" && /^\s*app\s+["']/m.test(src),
-    license,
-    address: kind === "formula" ? caveatsAddress(text, name) : null
-  };
-}
-var ARCH = { arm: "arm64", intel: "amd64" };
-var VERSION_COMMAND = /^[A-Za-z0-9._+-]+( [A-Za-z0-9._+=:/@-]+)*$/;
-var VERSION_FLAGS = /* @__PURE__ */ new Set(["version", "--version", "-version", "-v", "-V"]);
-var BINARY = /^[A-Za-z0-9._+-]+$/;
-var PLATFORM = /^[a-z0-9]+\/[a-z0-9]+$/;
-var MACOS = /^[a-z]+(_[a-z]+)*$/;
-var isApp = (a) => /^\S/.test(a) && /\S$/.test(a) && !/[\p{Cc}\u2028\u2029]/u.test(a) && !/\s{2}/.test(a) && !/[\t\u0085\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/.test(a) && !a.includes("/") && [...a].length <= 256;
-var OTHER = { darwin: { os: "linux" }, linux: { os: "darwin" }, arm64: { arch: "amd64" }, amd64: { arch: "arm64" } };
-function opens(line) {
-  const l = line.trim();
-  let m = /^on_(macos|linux|arm|intel)\s+do\b/.exec(l);
-  if (m) return m[1] === "macos" ? { os: "darwin" } : m[1] === "linux" ? { os: "linux" } : { arch: ARCH[m[1]] };
-  m = /^if\s+(.*)$/.exec(l);
-  if (m) {
-    const c = m[1];
-    if (/\|\||\bor\b|\bnot\b|!(?!=)/.test(c)) return { unreadable: true };
-    const out = {};
-    const arm = /Hardware::CPU\.arm\?/.test(c);
-    const intel = /Hardware::CPU\.intel\?/.test(c);
-    if (arm !== intel) out.arch = arm ? "arm64" : "amd64";
-    const mac = /\bOS\.mac\?/.test(c);
-    const linux = /\bOS\.linux\?/.test(c);
-    if (mac !== linux) out.os = mac ? "darwin" : "linux";
-    return out;
-  }
-  if (/^unless\b/.test(l) && !/\bend\s*$/.test(l)) return { unreadable: true };
-  if (/^(?:case|begin|def|class|module|while|until)\b/.test(l) && !/\bend\s*$/.test(l)) return {};
-  if (/(?:\bdo|\{)\s*(\|[^|]*\|)?\s*$/.test(l) && !/^#/.test(l)) return {};
-  return null;
-}
-function platformsOf(text, kind) {
-  const lines = code2(text);
-  const src = lines.join("\n");
-  const onlyOs = /^\s*depends_on\s+:macos\b/m.test(src) ? "darwin" : /^\s*depends_on\s+:linux\b/m.test(src) ? "linux" : null;
-  const archDep = /^\s*depends_on\s+arch:\s+:(\w+)/m.exec(src)?.[1];
-  const onlyArch = archDep ? { arm64: "arm64", arm: "arm64", intel: "amd64", x86_64: "amd64" }[archDep] ?? null : null;
-  const out = /* @__PURE__ */ new Set();
-  const stack = [];
-  let skipped2 = 0;
-  let heredoc = null;
-  for (const line of lines) {
-    const t = line.trim();
-    if (heredoc) {
-      if (t === heredoc) heredoc = null;
-      continue;
-    }
-    const here = /<<[~-]?(['"]?)([A-Z_]+)\1\s*$/.exec(t);
-    if (skipped2) {
-      if (/^end\b/.test(t)) skipped2--;
-      else if (opens(line)) skipped2++;
-      if (here) heredoc = here[2];
-      continue;
-    }
-    if (/^(?:livecheck|resource|patch)\b.*\bdo\s*(\|[^|]*\|)?\s*$/.test(t)) {
-      skipped2 = 1;
-      continue;
-    }
-    if (/^end\b/.test(t)) {
-      stack.pop();
-      continue;
-    }
-    if (/^(?:elsif|else)\b/.test(t)) {
-      const was = stack.pop() ?? {};
-      const other = was.unreadable ? { unreadable: true } : was.os && was.arch ? {} : OTHER[was.os ?? was.arch] ?? {};
-      stack.push(/^elsif\b/.test(t) ? opens(t.replace(/^elsif/, "if")) : other);
-      continue;
-    }
-    if (/^url\s+["']/.test(t) && !stack.some((b2) => b2.unreadable)) {
-      const os = [...stack].reverse().find((b2) => b2.os)?.os ?? onlyOs;
-      const arch = [...stack].reverse().find((b2) => b2.arch)?.arch ?? onlyArch;
-      for (const o of os ? [os] : kind === "cask" ? ["darwin"] : ["darwin", "linux"]) for (const a of arch ? [arch] : ["amd64", "arm64"]) if (PLATFORM.test(`${o}/${a}`)) out.add(`${o}/${a}`);
-    }
-    const b = opens(line);
-    if (b) stack.push(b);
-    if (here) heredoc = here[2];
-  }
-  return [...out].sort();
-}
-var targets = (args) => {
-  const out = [];
-  const re = /(["'])([^"']*)\1(?:\s*=>\s*(["'])([^"']*)\3)?/g;
-  for (const m of args.matchAll(re)) out.push(m[4] ?? m[2]);
-  return out;
-};
-var base = (p) => p.split("/").at(-1);
-var sortedUnique = (xs) => [...new Set(xs)].sort();
-function binariesOf(text, kind) {
-  const src = code2(text).join("\n");
-  const out = [];
-  if (kind === "formula") for (const m of src.matchAll(/^\s*bin\.install\s+(.+)$/gm)) out.push(...targets(m[1]).map(base));
-  else {
-    for (const m of src.matchAll(/^\s*binary\s+(["'])([^"']+)\1(?:\s*,\s*target:\s*(["'])([^"']+)\3)?/gm)) out.push(base(m[4] ?? m[2]));
-  }
-  return sortedUnique(out.filter((b) => BINARY.test(b) && b !== "." && b !== ".."));
-}
-function appsOf(text, kind) {
-  if (kind !== "cask") return [];
-  const src = code2(text).join("\n");
-  return sortedUnique([...src.matchAll(/^\s*app\s+(["'])([^"']+)\1(?:\s*,\s*target:\s*(["'])([^"']+)\3)?/gm)].map((m) => base(m[4] ?? m[2])).filter(isApp));
-}
-function versionCommandOf(text, kind, binaries = binariesOf(text, kind)) {
-  if (kind !== "formula") return null;
-  const lines = code2(text);
-  const at = lines.findIndex((l) => /^\s*test\s+do\b/.test(l));
-  if (at < 0) return null;
-  const indent2 = /^\s*/.exec(lines[at])[0];
-  const end = lines.findIndex((l, i) => i > at && new RegExp(`^${indent2}end\\s*$`).test(l));
-  const call = lines.slice(at + 1, end < 0 ? void 0 : end).map((l) => /^\s*system\s+(.+)$/.exec(l)).find(Boolean);
-  if (!call) return null;
-  call[1] = call[1].replace(/^bin\s*\/\s*"([^"\\#{}]+)"/, '"#{bin}/$1"');
-  const args = [...call[1].matchAll(/"([^"\\]*)"/g)].map((m) => m[1]);
-  const first = /^#\{bin\}\/(.+)$/.exec(args[0] ?? "");
-  if (!first || !/^"[^"]*"(\s*,\s*"[^"]*")*\s*$/.test(call[1])) return null;
-  const command = [first[1], ...args.slice(1)].join(" ");
-  if (!VERSION_COMMAND.test(command) || [...command].length > 128) return null;
-  const [, ...rest] = command.split(" ");
-  if (rest.length !== 1 || !VERSION_FLAGS.has(rest[0])) return null;
-  return binaries.includes(command.split(" ")[0]) ? command : null;
-}
-function macosOf(text) {
-  const m = /^\s*depends_on\s+macos:\s+(?:(["'])>=\s*:([a-z_]+)\1|:([a-z_]+))\s*$/m.exec(code2(text).join("\n"));
-  const name = m ? m[2] ?? m[3] : null;
-  return name && MACOS.test(name) ? name : null;
-}
-var NO_PLATFORMS = "its platforms are not said clearly: no url the blocks of the file place (on_macos, on_linux, on_arm, on_intel, if OS.mac? or Hardware::CPU.arm?), and a card names one platform at least";
-function cardFacts(text, kind) {
-  const binaries = binariesOf(text, kind);
-  return {
-    platforms: platformsOf(text, kind),
-    binaries,
-    apps: appsOf(text, kind),
-    version_command: versionCommandOf(text, kind, binaries),
-    macos: macosOf(text)
-  };
-}
-function serviceOf(facts, { serviceUrl = "", serviceOpen = "" } = {}) {
-  if (!facts?.service) return null;
-  return { url: serviceUrl || facts.address || null, open: serviceOpen || null };
-}
-function inapplicable(facts, { serviceUrl = "", serviceOpen = "" } = {}) {
-  const given = [serviceUrl && "service-url", serviceOpen && "service-open"].filter(Boolean);
-  if (!given.length || facts.service) return null;
-  const what = facts.package === "cask" ? "a Cask runs no service" : "the Formula has no service block";
-  return `${given.join(" and ")}: ${what}; the input does not apply`;
-}
-function kindAgainstFact(kind, facts) {
-  if (!facts || kind === null || kind === void 0 || kind === "template") return null;
-  const label = KINDS2[facts.package].label;
-  if (facts.service && kind !== "service") return `the ${label} runs a service (service do), but the topics declare kind--${kind}`;
-  if (!facts.service && kind === "service") return `the topics declare kind--service, but the ${label} has no service block`;
-  if (facts.app && kind !== "app") return `the Cask installs an app, but the topics declare kind--${kind}`;
-  if (!facts.app && kind === "app") return `the topics declare kind--app, but the ${label} installs no app`;
-  return null;
-}
-function channelWarnings(project, facts, service) {
-  const out = [];
-  if (!facts) return out;
-  if (facts.license !== null && facts.license !== project.license) {
-    out.push(`the Formula's license ${facts.license} is not the repository's ${project.license ?? "(none)"}`);
-  }
-  if (service && service.url === null) out.push("the service has no address: neither the service-url input nor the caveats name http://<name>.localhost:<port>/");
-  return out;
+  return { project, diagnostics };
 }
 
 // scripts/core.mjs
@@ -976,7 +1238,7 @@ var Refused = class extends Error {
     this.detail = detail;
   }
 };
-var refuse3 = (code4, detail) => {
+var refuse2 = (code4, detail) => {
   throw new Refused(code4, detail);
 };
 var NAME_START = "A-Z_a-z:\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}";
@@ -990,7 +1252,7 @@ function isXmlChar(cp) {
 }
 function parseXml(src, visit) {
   let i = 0;
-  const notXml = (why) => refuse3("not-xml", why);
+  const notXml = (why) => refuse2("not-xml", why);
   const startsWith = (s) => src.startsWith(s, i);
   const skipS = () => {
     XML_S.lastIndex = i;
@@ -1036,7 +1298,7 @@ function parseXml(src, visit) {
     const end = src.indexOf("?>", i);
     if (end < 0) notXml("an unterminated processing instruction");
     i = end + 2;
-    refuse3("processing-instruction", target);
+    refuse2("processing-instruction", target);
   };
   const misc = () => {
     for (; ; ) {
@@ -1053,13 +1315,13 @@ function parseXml(src, visit) {
     const m = /^[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(?:"([^"]*)"|'([^']*)')(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(?:"([A-Za-z][A-Za-z0-9._-]*)"|'([A-Za-z][A-Za-z0-9._-]*)'))?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(?:"(?:yes|no)"|'(?:yes|no)'))?[ \t\r\n]*$/.exec(decl);
     if (!m) notXml("a malformed XML declaration");
     const version = m[1] ?? m[2];
-    if (version !== "1.0") refuse3("xml-version", version);
+    if (version !== "1.0") refuse2("xml-version", version);
     const encoding = m[3] ?? m[4];
-    if (encoding !== void 0 && asciiLower(encoding) !== "utf-8") refuse3("not-utf-8", `encoding ${encoding}`);
+    if (encoding !== void 0 && asciiLower(encoding) !== "utf-8") refuse2("not-utf-8", `encoding ${encoding}`);
     i = end + 2;
   }
   misc();
-  if (startsWith("<!DOCTYPE")) refuse3("doctype");
+  if (startsWith("<!DOCTYPE")) refuse2("doctype");
   if (!startsWith("<") || startsWith("<!") || startsWith("</")) notXml("no root element");
   const stack = [];
   const resolve4 = (qname, scopes, isAttr) => {
@@ -1069,7 +1331,7 @@ function parseXml(src, visit) {
     const [prefix, local] = parts;
     if (prefix === "xml" || isAttr && prefix === "xmlns") return { prefix, local };
     if (prefix === "xmlns") notXml(`the element prefix xmlns: ${qname}`);
-    if (!scopes.some((s) => s.has(prefix))) refuse3("undeclared-prefix", prefix);
+    if (!scopes.some((s) => s.has(prefix))) refuse2("undeclared-prefix", prefix);
     return { prefix, local };
   };
   let text = "";
@@ -1177,21 +1439,21 @@ function parseXml(src, visit) {
 function checkCss(value, where) {
   const lower = asciiLower(value);
   for (let at = lower.indexOf("url("); at >= 0; at = lower.indexOf("url(", at + 1)) {
-    if (!/^ *['"]? *#/.test(lower.slice(at + 4))) refuse3("external-reference", where);
+    if (!/^ *['"]? *#/.test(lower.slice(at + 4))) refuse2("external-reference", where);
   }
-  if (lower.includes("@import")) refuse3("css-import", where);
-  if (lower.includes("image-set(")) refuse3("image-set", where);
+  if (lower.includes("@import")) refuse2("css-import", where);
+  if (lower.includes("image-set(")) refuse2("image-set", where);
 }
 function checkIcon(bytes) {
-  if (bytes.length > ICON_MAX) refuse3("too-large", `${bytes.length} bytes`);
+  if (bytes.length > ICON_MAX) refuse2("too-large", `${bytes.length} bytes`);
   let src;
   try {
     src = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    refuse3("not-utf-8", "bytes");
+    refuse2("not-utf-8", "bytes");
   }
   if (src.startsWith("\uFEFF")) src = src.slice(1);
-  if (BAD_CHAR.test(src)) refuse3("not-xml", "a character outside XML 1.0");
+  if (BAD_CHAR.test(src)) refuse2("not-xml", "a character outside XML 1.0");
   let root = null;
   const styles = [];
   parseXml(src, {
@@ -1199,19 +1461,19 @@ function checkIcon(bytes) {
       const local = asciiLower(el.local);
       if (root === null) {
         root = local;
-        if (local !== "svg") refuse3("root-not-svg", local);
+        if (local !== "svg") refuse2("root-not-svg", local);
       }
       for (const a of attrs) {
         const name = asciiLower(a.local);
-        if (name.startsWith("on")) refuse3("event-attribute", name);
+        if (name.startsWith("on")) refuse2("event-attribute", name);
       }
-      if (local === "script" || local === "foreignobject") refuse3("forbidden-element", local);
+      if (local === "script" || local === "foreignobject") refuse2("forbidden-element", local);
       for (const a of attrs) {
         const name = asciiLower(a.local);
-        if ((name === "href" || name === "src") && !a.value.startsWith("#")) refuse3("external-reference", a.qname);
-        if (name === "attributename" && (a.value === "href" || a.value.endsWith(":href"))) refuse3("animated-href", a.value);
+        if ((name === "href" || name === "src") && !a.value.startsWith("#")) refuse2("external-reference", a.qname);
+        if (name === "attributename" && (a.value === "href" || a.value.endsWith(":href"))) refuse2("animated-href", a.value);
         checkCss(a.value, `attribute ${a.local}`);
-        if (a.prefix === null && a.value.includes("\\")) refuse3("backslash", `attribute ${a.local}`);
+        if (a.prefix === null && a.value.includes("\\")) refuse2("backslash", `attribute ${a.local}`);
       }
       styles.push(local === "style" ? { text: "" } : null);
     },
@@ -1219,7 +1481,7 @@ function checkIcon(bytes) {
       const style = styles.pop();
       if (style) {
         checkCss(style.text, "style element");
-        if (style.text.includes("\\")) refuse3("backslash", "style element");
+        if (style.text.includes("\\")) refuse2("backslash", "style element");
       }
     },
     text(t) {
@@ -1237,28 +1499,10 @@ function icon(bytes) {
   }
   return { icon: "icon.svg", diagnostics: [] };
 }
-var CARRIES = Object.freeze({
-  vanity: ["thumb"],
-  skills: ["thumb"],
-  "homebrew-tap": ["thumb", "icon"],
-  install: ["icon"]
-});
-function forChannel({ core, diagnostics }, channel) {
-  const carried = CARRIES[channel];
-  if (!carried) throw new Error(`unknown channel: ${channel}`);
-  const dropped = ["thumb", "icon"].filter((f) => !carried.includes(f));
-  const out = {};
-  for (const [k, v] of Object.entries(core)) if (!dropped.includes(k)) out[k] = v;
-  return { core: out, diagnostics: diagnostics.filter((d) => !dropped.includes(d.field)) };
-}
 function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeFile = null, thumb: thumbFile = null, icon: iconFile = null }) {
   const rel = releaseFields(repo.full_name, release);
-  const d = describe(repo.description ?? null);
-  const h = homepage(repo.homepage ?? null);
-  const ax = axes(repo.topics ?? [], repo.is_template === true);
-  const text = readmeFile === null || readmeFile === void 0 ? null : typeof readmeFile === "string" ? readmeFile : decodeReadme(readmeFile);
-  const r = readme(text);
-  const f = flags(repo);
+  const { project, diagnostics: notes } = projectCard({ ...repo, is_template: repo.is_template === true }, { readme: readmeFile, guideFile, previewGuide });
+  const { title, about, description, emoji, url, kind, theme, family, status, license, series, guides } = project;
   const t = thumb(thumbFile);
   const ic = icon(iconFile);
   const core = {
@@ -1270,42 +1514,676 @@ function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeF
     slogan: rel.slogan,
     links: { release: rel.links.release },
     project: {
-      title: r.title,
-      about: d.about,
-      description: r.description,
-      emoji: d.emoji,
-      url: h.url,
-      kind: ax.kind,
-      theme: ax.theme,
-      family: ax.family,
-      status: ax.status,
-      archived: f.archived,
-      fork: f.fork,
-      upstream: f.upstream,
-      license: licenseId(repo.license ?? null)
+      title,
+      about,
+      description,
+      emoji,
+      url,
+      kind,
+      theme,
+      family,
+      status,
+      ...flags(repo),
+      license,
+      ...series !== void 0 && { series },
+      ...guides !== void 0 && { guides }
     },
     thumb: t.thumb,
     icon: ic.icon
   };
   const diagnostics = [
-    ...ax.diagnostics,
-    ...d.diagnostics,
-    ...h.diagnostics,
-    ...r.diagnostics,
+    ...notes.filter((d) => d.code !== "invalid-declaration"),
     ...t.diagnostics,
     ...ic.diagnostics,
-    ...rel.diagnostics
+    ...rel.diagnostics,
+    ...notes.filter((d) => d.code === "invalid-declaration")
   ];
-  Object.assign(core.project, cardFields(core.project, repo.topics, guideFile, previewGuide, diagnostics));
   return { core, diagnostics };
 }
+
+// scripts/github.mjs
+var APIError = class extends Error {
+  constructor(message, status, body) {
+    super(message);
+    this.status = status;
+    this.body = body;
+  }
+};
+var TRANSIENT = /* @__PURE__ */ new Set([500, 502, 503, 504]);
+var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+function client(token, { env = process.env, wait = sleep } = {}) {
+  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
+  const graphqlURL = env.GITHUB_GRAPHQL_URL || `${api}/graphql`;
+  const headers = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "octomation-brew-action",
+    ...token ? { Authorization: `Bearer ${token}` } : {}
+  };
+  const send = async (url, init) => {
+    const retry = init.method === "GET";
+    for (let attempt = 1; ; attempt++) {
+      let res;
+      try {
+        res = await fetch(url, { ...init, signal: AbortSignal.timeout(6e4) });
+      } catch (err) {
+        if (!retry || attempt >= 3) throw new APIError(`${init.method} ${url}: ${err.message}`, 0);
+        await wait(1e3 * attempt);
+        continue;
+      }
+      if (retry && TRANSIENT.has(res.status) && attempt < 3) {
+        await wait(1e3 * attempt);
+        continue;
+      }
+      return res;
+    }
+  };
+  const rest = async (method, path3, body) => {
+    const res = await send(`${api}${path3}`, {
+      method,
+      headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
+      body: body ? JSON.stringify(body) : void 0
+    });
+    if (res.status === 404 && method === "GET") return null;
+    const text = await res.text();
+    if (!res.ok) throw new APIError(`${method} ${path3}: ${res.status} ${text.slice(0, 500)}`, res.status, text);
+    return text ? JSON.parse(text) : null;
+  };
+  const graphql = async (query, variables) => {
+    const res = await send(graphqlURL, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ query, variables })
+    });
+    const text = await res.text();
+    let json2;
+    try {
+      json2 = JSON.parse(text);
+    } catch {
+      throw new APIError(`graphql: ${res.status} ${text.slice(0, 500)}`, res.status, text);
+    }
+    if (!res.ok || json2.errors) {
+      const err = new APIError(`graphql: ${res.status} ${JSON.stringify(json2.errors || json2).slice(0, 1e3)}`, res.status, text);
+      err.graphql = json2.errors || [];
+      throw err;
+    }
+    return json2.data;
+  };
+  const asset = async (path3) => {
+    const res = await send(`${api}${path3}`, { method: "GET", headers: { ...headers, Accept: "application/octet-stream" }, redirect: "manual" });
+    if (res.status === 404) return null;
+    let body = res;
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get("location");
+      if (!location) throw new APIError(`GET ${path3}: ${res.status} without a location`, res.status);
+      const { Authorization: _, ...anonymous } = headers;
+      body = await send(new URL(location, `${api}/`).href, { method: "GET", headers: { ...anonymous, Accept: "application/octet-stream" } });
+    }
+    if (!body.ok) throw new APIError(`GET ${path3}: ${body.status} ${(await body.text()).slice(0, 500)}`, body.status);
+    return Buffer.from(await body.arrayBuffer());
+  };
+  return { rest, graphql, asset };
+}
+
+// scripts/source.mjs
+var EntityError = class extends Error {
+  constructor(message, code4) {
+    super(message);
+    this.code = code4;
+  }
+};
+var refuse3 = (message) => {
+  throw new RefusedError(message);
+};
+async function fileAt(rest, repository, path3, ref) {
+  const q = ref ? `?ref=${encodeURIComponent(ref)}` : "";
+  const res = await rest("GET", `/repos/${repository}/contents/${encodePath(path3)}${q}`);
+  if (!res) return null;
+  if (Array.isArray(res)) return { type: "dir", entries: res };
+  if (res.type !== "file") return { type: res.type };
+  let { content, encoding } = res;
+  if (encoding !== "base64") {
+    const blob = await rest("GET", `/repos/${repository}/git/blobs/${res.sha}`);
+    if (!blob) refuse3(`${repository}: blob ${res.sha} of ${path3} not found`);
+    content = blob.content;
+    encoding = blob.encoding;
+  }
+  return { type: "file", bytes: Buffer.from(content, encoding === "utf-8" ? "utf8" : "base64") };
+}
+var bytesAt = async (rest, repository, path3, ref) => {
+  const f = await fileAt(rest, repository, path3, ref);
+  return f?.type === "file" ? f.bytes : null;
+};
+async function tagCommit(rest, repository, tag) {
+  const ref = await rest("GET", `/repos/${repository}/git/ref/tags/${encodePath(tag)}`);
+  if (!ref) return null;
+  let object = ref.object;
+  for (let depth = 0; object?.type === "tag" && depth < 5; depth++) object = (await rest("GET", `/repos/${repository}/git/tags/${object.sha}`))?.object;
+  if (object?.type !== "commit" || !object.sha) return null;
+  return object.sha;
+}
+async function releaseOf(rest, repository, tag) {
+  const release = await rest("GET", `/repos/${repository}/releases/tags/${encodePath(tag)}`);
+  if (!release || release.draft) return null;
+  return release;
+}
+async function releaseMark(rest, repository, tag) {
+  const release = await rest("GET", `/repos/${repository}/releases/tags/${encodePath(tag)}`);
+  if (release) return release.draft ? "draft" : release.prerelease ? "prerelease" : null;
+  for (let page = 1; page <= 20; page++) {
+    const list = await rest("GET", `/repos/${repository}/releases?per_page=100&page=${page}`);
+    const found = Array.isArray(list) ? list.find((r) => r.tag_name === tag) : null;
+    if (found) return found.draft ? "draft" : found.prerelease ? "prerelease" : null;
+    if (!Array.isArray(list) || list.length < 100) return null;
+  }
+  return null;
+}
+var CHECKSUMS = /checksums\.txt$/i;
+async function checksumsOf(src, repository, release) {
+  let checksums = null;
+  for (const a of (release.assets || []).filter((x) => CHECKSUMS.test(x.name))) {
+    const bytes = await src.asset(`/repos/${repository}/releases/assets/${a.id}`);
+    if (!bytes) refuse3(`${repository} ${release.tag_name}: ${a.name} could not be downloaded`);
+    checksums ??= /* @__PURE__ */ new Map();
+    for (const [file2, sum] of parseChecksums(bytes.toString("utf8"))) {
+      if (checksums.has(file2) && checksums.get(file2) !== sum) refuse3(`${repository} ${release.tag_name}: the checksums files of the release disagree on ${file2}`);
+      checksums.set(file2, sum);
+    }
+  }
+  return checksums;
+}
+var FILES = { readme: "README.md", thumb: "docs/public/thumb.png", icon: "docs/public/icon.svg" };
+async function coreAt(rest, repo, { tag = null, sha = null, release = null } = {}) {
+  if (tag !== null && sha === null) {
+    sha = await tagCommit(rest, repo.full_name, tag);
+    if (!sha) throw new EntityError(`cannot resolve ${repo.full_name} ${tag}`);
+  }
+  const ref = tag === null ? null : sha;
+  const [readme2, thumb2, icon2] = await Promise.all(Object.values(FILES).map((p) => bytesAt(rest, repo.full_name, p, ref)));
+  const input2 = tag === null ? null : { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null };
+  const commit = ref ?? (await rest("GET", `/repos/${encodePath(repo.full_name)}/commits/${encodeURIComponent(repo.default_branch)}`))?.sha;
+  const guideFile = await remoteGuide(rest, repo.full_name, commit);
+  const built = coreOf({ repo, release: input2, readme: readme2, thumb: thumb2, icon: icon2, guideFile });
+  return { ...built, files: { thumb: built.core.thumb ? thumb2 : null, icon: built.core.icon ? icon2 : null } };
+}
+var REREAD = ["emoji", "about", "url", "license", "archived", "fork", "upstream", "kind", "theme", "family", "status"];
+var REREAD_DIAGNOSTICS = /* @__PURE__ */ new Set([...REREAD.map((f) => `project.${f}`), "slogan", "published_at"]);
+var STABLE = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+async function latestStable(rest, repository) {
+  const names2 = [];
+  for (let page = 1; page <= 20; page++) {
+    const got = await rest("GET", `/repos/${repository}/releases?per_page=100&page=${page}`);
+    if (!Array.isArray(got) || !got.length) break;
+    names2.push(...got.filter((r) => !r.draft && !r.prerelease).map((r) => r.tag_name));
+    if (got.length < 100) break;
+  }
+  const key = (t) => STABLE.exec(t).slice(1).map(Number);
+  return names2.filter((t) => STABLE.test(t)).sort((a, b) => {
+    const [x, y] = [key(a), key(b)];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+  }).at(-1) ?? null;
+}
+
+// scripts/link.mjs
+var CHANNEL = TYPE;
+var TYPES = ["install", "brew", "vanity", "skills", "changelog"];
+var indentOf = (l) => /^ */.exec(l)[0].length;
+var blank = (l) => /^\s*(#.*)?$/.test(l);
+function scalar(rest) {
+  const s = rest.trim();
+  if (s.startsWith("'")) {
+    const m = /^'((?:[^']|'')*)'\s*(#.*)?$/.exec(s);
+    return m ? m[1].replace(/''/g, "'") : null;
+  }
+  if (s.startsWith('"')) {
+    const m = /^"((?:[^"\\]|\\.)*)"\s*(#.*)?$/.exec(s);
+    if (!m) return null;
+    try {
+      return JSON.parse(`"${m[1]}"`);
+    } catch {
+      return null;
+    }
+  }
+  if (/^[[{&*!|>]/.test(s)) return null;
+  return s.replace(/\s+#.*$/, "");
+}
+function mapping(lines, at) {
+  const out = {};
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (blank(l) || indentOf(l) !== at) continue;
+    const m = /^ *([A-Za-z_][\w-]*):(?:\s+(.*))?$/.exec(l);
+    if (!m) continue;
+    const rest = (m[2] ?? "").replace(/^#.*$/, "").trim();
+    const body = [];
+    let j = i + 1;
+    while (j < lines.length && (blank(lines[j]) || indentOf(lines[j]) > at)) body.push(lines[j++]);
+    if (/^[|>][-+]?$/.test(rest)) {
+      const deep = body.filter((x) => x.trim()).map(indentOf);
+      const cut = deep.length ? Math.min(...deep) : 0;
+      const text = body.map((x) => x.slice(cut)).join("\n").replace(/\s+$/, "");
+      out[m[1]] = rest.startsWith(">") ? text.replace(/([^\n])\n(?=[^\n ])/g, "$1 ") : text;
+    } else if (rest === "") out[m[1]] = body.some((x) => !blank(x)) ? true : null;
+    else out[m[1]] = scalar(rest);
+    i = j - 1;
+  }
+  return out;
+}
+function goreleaserEntries(text, section) {
+  const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
+  const top = mapping(lines, 0);
+  const project = typeof top.project_name === "string" ? top.project_name : null;
+  const start = lines.findIndex((l) => new RegExp(`^${section}:\\s*(#.*)?$`).test(l));
+  if (start < 0) return { project, entries: [] };
+  const block = [];
+  for (let i = start + 1; i < lines.length && (blank(lines[i]) || indentOf(lines[i]) > 0 || /^- /.test(lines[i])); i++) block.push(lines[i]);
+  const first = block.find((l) => /^ *- /.test(l));
+  if (!first) return { project, entries: [] };
+  const dash = indentOf(first);
+  const items = [];
+  for (const l of block) {
+    if (!blank(l) && indentOf(l) === dash && /^ *- /.test(l)) items.push([l.replace(/^( *)- /, "$1  ")]);
+    else if (items.length) items.at(-1).push(l);
+  }
+  return { project, entries: items.map((it) => mapping(it, dash + 2)) };
+}
+var template = (s, project) => {
+  if (typeof s !== "string") return null;
+  const out = s.replace(/\{\{-?\s*\.ProjectName\s*-?\}\}/g, project ?? "{{");
+  return out.includes("{{") ? null : out;
+};
+function goreleaserFacts(text, { kind, name, repository }) {
+  const section = kind === "formula" ? "brews" : "homebrew_casks";
+  const { project: declared, entries } = goreleaserEntries(text, section);
+  const project = declared ?? repository?.split("/")[1] ?? null;
+  const entry = entries.find((e) => (e.name === void 0 ? project : template(e.name, project)) === name);
+  if (!entry) return { found: false };
+  const service = kind === "formula" && entry.service !== void 0 && entry.service !== null && entry.service !== "";
+  return { found: true, service, caveats: typeof entry.caveats === "string" ? template(entry.caveats, project) : null };
+}
+function refOf({ catalog, name, tag, kind, service }) {
+  if (!REPOSITORY.test(catalog || "")) throw new UsageError(`catalog-repository ${catalog || "(none)"} is not owner/name`);
+  if (!KINDS[kind]) throw new UsageError(`kind ${JSON.stringify(kind ?? null)}: formula or cask`);
+  return { type: CHANNEL, showcase: catalog, name: checkName(name), tag: tag ?? null, package: kind, service: kind === "formula" && service === true };
+}
+async function link(opts, deps = {}) {
+  const { catalog, repository, kind } = opts;
+  let tag = opts.tag;
+  if (!REPOSITORY.test(catalog || "")) throw new UsageError(`catalog-repository ${catalog || "(none)"} is not owner/name: name the tap the channel publishes into`);
+  if (!REPOSITORY.test(repository || "")) throw new UsageError(`the repository ${repository || "(none)"} is not owner/name`);
+  if (!KINDS[kind]) throw new UsageError("one of the inputs formula or cask is required, as for publish");
+  const name = checkName(opts.name);
+  const rest = deps.sourceClient.rest;
+  if (!tag) {
+    tag = await latestStable(rest, repository);
+    if (!tag) return { link: null, reason: `${repository} has no stable vX.Y.Z release` };
+  }
+  if (isPrerelease(tag)) return { link: null, reason: `${tag} is a prerelease: the tap publishes stable releases only` };
+  if (!parseVersion(tag)) throw new UsageError(`tag ${tag}: release tags look like vX.Y.Z`);
+  const mark = await releaseMark(rest, repository, tag);
+  if (mark) return { link: null, reason: `the release ${tag} is marked a ${mark}: the tap publishes stable releases only` };
+  const repo = await rest("GET", `/repos/${repository}`);
+  if (!repo) return { link: null, reason: `${repository} is not readable with the github-token` };
+  if (repo.private || repo.visibility && repo.visibility !== "public") return { link: null, reason: `${repository} is not public: its links stay out of the neighbours' records` };
+  const at = join4(opts.cwd || process.cwd(), ".goreleaser.yml");
+  const alt = join4(opts.cwd || process.cwd(), ".goreleaser.yaml");
+  const file2 = existsSync(at) ? at : existsSync(alt) ? alt : null;
+  let facts = { found: false };
+  if (file2) facts = goreleaserFacts(readFileSync(file2, "utf8"), { kind, name, repository: repo.full_name || repository });
+  const service = kind === "formula" && facts.found && facts.service === true;
+  let note2 = null;
+  if (kind === "formula" && !facts.found) note2 = file2 ? `${file2.split("/").pop()} has no brews entry ${name}: service is false` : "no .goreleaser.yml at the tag: service is false";
+  return { link: refOf({ catalog, name, tag, kind, service }), reason: null, note: note2 };
+}
+var REVOKED = /^[ \t]*(disable|deprecate)!(?:\s*\([^)]*?\bbecause:\s*(["'])revoked\b|(?:[ \t(][^\n]*?,[ \t]*\n)*[^\n]*?\bbecause:\s*(["'])revoked\b)/m;
+var isRevoked = (text) => REVOKED.test(String(text).split("\n").filter((l) => !/^\s*#/.test(l)).join("\n"));
+var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var order = (n) => [TYPES.indexOf(n.type), String(n.showcase)];
+function neighborsOf(input2, { catalog } = {}) {
+  const warnings = [];
+  const errors = [];
+  const text = typeof input2 === "string" ? input2.trim() : "";
+  if (!text) return { neighbors: [], warnings: ["links: none given; the record has no neighbours"], errors };
+  let all;
+  try {
+    all = JSON.parse(text);
+  } catch {
+    return { neighbors: [], warnings, errors: ["links: the input is not JSON; it is the list of the links of the release, jq -s . .hub-links/*.json"] };
+  }
+  if (!Array.isArray(all)) return { neighbors: [], warnings, errors: ["links: the input is not a JSON list; it is the list of the links of the release, jq -s . .hub-links/*.json"] };
+  const own = String(catalog ?? "").toLowerCase();
+  const seen = /* @__PURE__ */ new Map();
+  const kept = [];
+  all.forEach((l, i) => {
+    if (!isObject(l)) {
+      errors.push(`links[${i}]: not an object, a link of the contract`);
+      return;
+    }
+    if (typeof l.showcase === "string" && l.showcase.toLowerCase() === own) return;
+    const pair = `${l.type} ${typeof l.showcase === "string" ? l.showcase.toLowerCase() : l.showcase}`;
+    if (seen.has(pair)) {
+      errors.push(`links[${i}]: a second link of ${l.type} into ${l.showcase} (the first is links[${seen.get(pair)}]); a record keeps one link of a type into a showcase`);
+      return;
+    }
+    seen.set(pair, i);
+    kept.push(l);
+  });
+  kept.sort((a, b) => {
+    const [ta, sa] = order(a);
+    const [tb, sb] = order(b);
+    return ta - tb || (sa < sb ? -1 : sa > sb ? 1 : 0);
+  });
+  return { neighbors: kept, warnings, errors };
+}
+
+// scripts/ownership.mjs
+var FILE = "ownership.yml";
+var LABEL = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+var ID = /^[1-9][0-9]*$/;
+var LINE = /^([^:\s"'{}]+): \{"([^"]*)": "([^"]*)"\}$/;
+var EXPECTED = `expected <name>: {"<repository id>": "owner/repo"}`;
+var MISSING = `${FILE} is missing; every showcase holds its names in it`;
+var isId = (s) => ID.test(s) && Number.isSafeInteger(Number(s));
+var before = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) < 0;
+var OwnershipError = class extends Error {
+};
+var byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+function parseOwnership(text, { isName = () => true } = {}) {
+  const entries = /* @__PURE__ */ new Map();
+  if (text === "") return { entries, problems: [] };
+  const lines = text.split("\n");
+  const tail = lines.pop();
+  if (tail !== "") lines.push(null);
+  let last = null;
+  for (let i = 0; i < lines.length; i++) {
+    const n = i + 1;
+    const m = lines[i] === null ? null : LINE.exec(lines[i]);
+    if (!m || !isName(m[1]) || !isId(m[2]) || !LABEL.test(m[3])) return { entries, problems: [`${FILE}:${n}: ${EXPECTED}`] };
+    const [, name, id, label] = m;
+    if (entries.has(name)) return { entries, problems: [`${FILE}:${n}: ${name} appears twice`] };
+    if (last !== null && !before(last, name)) return { entries, problems: [`${FILE}:${n}: ${name} is out of order; lines are sorted by name`] };
+    entries.set(name, { id, label, line: n });
+    last = name;
+  }
+  return { entries, problems: [] };
+}
+function readOwnership(bytes, opts) {
+  if (bytes === null || bytes === void 0) throw new OwnershipError(MISSING);
+  const { entries, problems } = parseOwnership(Buffer.isBuffer(bytes) ? bytes.toString("utf8") : bytes, opts);
+  if (problems.length) throw new OwnershipError(problems[0]);
+  return entries;
+}
+var lineOf = (name, id, label) => `${name}: {${JSON.stringify(String(id))}: ${JSON.stringify(label)}}`;
+function formatOwnership(entries) {
+  const names2 = [...entries.keys()].sort(byBytes);
+  return names2.map((n) => `${lineOf(n, entries.get(n).id, entries.get(n).label)}
+`).join("");
+}
+var heldBy = (name, e) => `${name} is held by ${e.label} (repository ${e.id}) in ${FILE}; choose another name, or a maintainer moves the line`;
+var noLine = (name) => `${name} has records but no line in ${FILE}`;
+var notHolder = (path3, id, name, e) => `${path3}: repository ${id} does not hold ${name}; ${FILE} gives it to ${e.label} (${e.id})`;
+function claim(entries, name, id, label) {
+  const e = entries.get(name);
+  if (e && e.id !== String(id)) return { status: "held", entries, entry: e };
+  if (!e) {
+    const next = new Map(entries).set(name, { id: String(id), label });
+    return { status: "claimed", entries: next, notice: `${name}: claimed in ${FILE} for ${label} (repository ${id})` };
+  }
+  if (e.label !== label) {
+    const next = new Map(entries).set(name, { ...e, label });
+    return { status: "relabelled", entries: next, notice: `${name}: the line of ${FILE} named ${e.label}, now ${label} (repository ${id}); rewritten` };
+  }
+  return { status: "yours", entries };
+}
+function checkRecords(entries, names2) {
+  const problems = [];
+  for (const name of [...names2.keys()].sort(byBytes)) {
+    const e = entries.get(name);
+    if (!e) {
+      problems.push(noLine(name));
+      continue;
+    }
+    for (const r of names2.get(name)) {
+      if (r.id !== void 0 && String(r.id) !== e.id) problems.push(notHolder(r.path, r.id, name, e));
+    }
+  }
+  return problems;
+}
+var UNCHECKED = `${FILE} is not checked: no catalog-repository`;
+var UNREADABLE = (showcase) => `not checked: ${FILE} of ${showcase} is not readable`;
+var yours = (name) => `${name}: yours`;
+var free = (name) => `${name}: free, claimed by the first publication; a maintainer can reserve it now`;
+var held = (name, e) => `${name}: held by ${e.label} (repository ${e.id})`;
+async function rawOwnership(showcase) {
+  try {
+    const res = await fetch(`https://raw.githubusercontent.com/${showcase}/HEAD/${FILE}`, { signal: AbortSignal.timeout(3e4) });
+    return res.ok ? await res.text() : null;
+  } catch {
+    return null;
+  }
+}
+async function fetchOwnership(showcase, { raw = rawOwnership, rest = null } = {}) {
+  const text = raw ? await raw(showcase).catch(() => null) : null;
+  if (typeof text === "string") return { text };
+  if (rest) {
+    try {
+      const f = await rest("GET", `/repos/${showcase}/contents/${FILE}`);
+      if (f && f.type === "file" && typeof f.content === "string") return { text: Buffer.from(f.content, "base64").toString("utf8") };
+      if (f === null && await rest("GET", `/repos/${showcase}`)) return { missing: `${showcase}: ${MISSING}` };
+    } catch {
+    }
+  }
+  return { unreadable: UNREADABLE(showcase) };
+}
+async function earlyCheck({ showcase, name, repositoryId, isName, raw, rest }) {
+  const read = await fetchOwnership(showcase, { raw, rest });
+  if (read.missing) return { status: "missing", message: read.missing };
+  if (read.unreadable) return { status: "unreadable", message: read.unreadable };
+  const { entries, problems } = parseOwnership(read.text, { isName });
+  if (problems.length) return { status: "invalid", message: `${showcase}: ${problems[0]}` };
+  const e = entries.get(name);
+  if (!e) return { status: "free", message: free(name) };
+  if (e.id === String(repositoryId)) return { status: "yours", message: yours(name) };
+  return { status: "held", message: held(name, e) };
+}
+
+// scripts/catalog.mjs
+var FACTS = ["platforms", "binaries", "apps", "version_command", "macos"];
+var isDir = (p) => {
+  try {
+    return fs.lstatSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+};
+var idOf = (r) => r !== null && typeof r === "object" && Number.isSafeInteger(r.repository_id) ? r.repository_id : void 0;
+var formerSign = (r) => Object.hasOwn(r, "publisher") ? "it names its writer in publisher" : Object.hasOwn(r, "link") ? "it carries a link" : "it has no type";
+async function checkCatalog(root, { cue, lenient = false }) {
+  const dir = path2.join(root, "catalog");
+  const problems = [];
+  const warnings = [];
+  const outOfStep = lenient ? [] : problems;
+  const forCue = [];
+  const records = /* @__PURE__ */ new Map();
+  const skipHistory = /* @__PURE__ */ new Set();
+  const owned = /* @__PURE__ */ new Map();
+  const own = (name, rel, id) => owned.set(name, [...owned.get(name) ?? [], { path: rel, id }]);
+  const entries = (base2, label) => {
+    if (!fs.existsSync(base2)) return [];
+    const all = fs.readdirSync(base2).filter((n) => !n.startsWith(".")).sort();
+    for (const n of all) if (!isDir(path2.join(base2, n))) problems.push(`${label}/${n}: not a directory; a card and its history are directories of the tap`);
+    return all.filter((n) => isDir(path2.join(base2, n)));
+  };
+  const names2 = entries(dir, "catalog");
+  let count = 0;
+  for (const name of names2) {
+    const file2 = path2.join(dir, name, "index.json");
+    const rel = path2.relative(root, file2);
+    if (!fs.existsSync(file2)) {
+      own(name, `catalog/${name}/`, void 0);
+      problems.push(`${path2.relative(root, path2.join(dir, name))}: no index.json`);
+      continue;
+    }
+    count++;
+    let record;
+    try {
+      record = JSON.parse(fs.readFileSync(file2, "utf8"));
+    } catch (err) {
+      own(name, rel, void 0);
+      problems.push(`${rel}: not JSON: ${err.message}`);
+      continue;
+    }
+    own(name, rel, idOf(record));
+    if (isNewer(record)) {
+      skipHistory.add(name);
+      warnings.push(`${rel}: contract ${record.schema}, newer than 1, which this check knows; left to the check of that version`);
+      continue;
+    }
+    if (isFormer(record)) {
+      skipHistory.add(name);
+      outOfStep.push(`${rel}: a record of the contract before number 1 (${formerSign(record)}): publish ${name} again with brew-action v0.2.4 or later, or describe writes a derived card in its place`);
+      continue;
+    }
+    forCue.push(file2);
+    if (!isCard(record)) continue;
+    records.set(name, record);
+    if (record.project.name !== name) problems.push(`${rel}: the name is ${JSON.stringify(record.project.name)}, the directory ${name}`);
+    const want = new Set([record.thumb, record.icon].filter(Boolean));
+    const have = new Set(fs.readdirSync(path2.join(dir, name)).filter((f) => f !== "index.json"));
+    for (const f of have) if (!want.has(f)) problems.push(`${rel}: ${f} is next to the record, which does not name it`);
+    for (const f of want) if (!have.has(f)) problems.push(`${rel}: names ${f}, which is not there`);
+    if (!isPackageName(name)) problems.push(`${rel}: the directory ${JSON.stringify(name)} is not a package name, kebab-case of at most 100 characters`);
+  }
+  const tap = Object.values(KINDS).some((k) => isDir(path2.join(root, k.dir)));
+  const held2 = /* @__PURE__ */ new Map();
+  for (const kind of Object.keys(KINDS)) {
+    const kdir = path2.join(root, KINDS[kind].dir);
+    for (const f of fs.existsSync(kdir) ? fs.readdirSync(kdir).filter((x) => x.endsWith(".rb")).sort() : []) {
+      const text = fs.readFileSync(path2.join(kdir, f), "utf8");
+      const was = held2.get(f.slice(0, -3));
+      if (was) problems.push(`${KINDS[kind].dir}/${f}: ${KINDS[was.kind].dir}/${was.f} holds the name too; a name is either a Formula or a Cask`);
+      held2.set(f.slice(0, -3), { kind, f, text, version: packageVersion(text) });
+      own(f.slice(0, -3), `${KINDS[kind].dir}/${f}`, void 0);
+    }
+  }
+  const hroot = path2.join(root, HISTORY);
+  const forVersion = [];
+  for (const name of entries(hroot, HISTORY)) {
+    if (skipHistory.has(name)) continue;
+    const record = records.get(name);
+    if (!record) problems.push(`${HISTORY}/${name}/: no card catalog/${name}/index.json of contract 1; a revocation removes both`);
+    const files = fs.readdirSync(path2.join(hroot, name)).sort();
+    if (!files.length) own(name, `${HISTORY}/${name}/`, void 0);
+    for (const f of files) {
+      const rel = `${HISTORY}/${name}/${f}`;
+      if (!f.endsWith(".json")) {
+        own(name, rel, void 0);
+        problems.push(`${rel}: not a file of a version, <tag>.json`);
+        continue;
+      }
+      let v;
+      try {
+        v = JSON.parse(fs.readFileSync(path2.join(hroot, name, f), "utf8"));
+      } catch (err) {
+        own(name, rel, void 0);
+        problems.push(`${rel}: not JSON: ${err.message}`);
+        continue;
+      }
+      own(name, rel, idOf(v));
+      if (isFormer(v)) {
+        outOfStep.push(`${rel}: a file of the contract before number 1 (${formerSign(v)}): publish ${name} again with brew-action v0.2.4 or later, or describe writes the history anew`);
+        continue;
+      }
+      forVersion.push(path2.join(hroot, name, f));
+      if (v?.tag !== f.slice(0, -5)) problems.push(`${rel}: its tag is ${JSON.stringify(v?.tag)}, the file name ${f}`);
+      if (record && v?.tag === record.tag) {
+        const pairs = [["tag"], ["sha"], ["published_at"], ["slogan"], ["links", "release"], ["profile"], ["written_by"], ["package"]];
+        for (const k of pairs) {
+          const a = k.reduce((o, x) => o?.[x], v);
+          const b = k.reduce((o, x) => o?.[x], record);
+          if (JSON.stringify(a) !== JSON.stringify(b)) problems.push(`${rel}: ${k.join(".")} ${JSON.stringify(a)}, the record's ${JSON.stringify(b)}`);
+        }
+        const want = notesOf(record.neighbors);
+        if (JSON.stringify(v?.notes ?? null) !== JSON.stringify(want)) problems.push(`${rel}: notes ${JSON.stringify(v?.notes ?? null)}, the record's changelog neighbour gives ${JSON.stringify(want)}`);
+      }
+    }
+  }
+  for (const [name, record] of records) {
+    if (tap && !held2.has(name)) problems.push(`catalog/${name}/index.json: no Formula/${name}.rb or Casks/${name}.rb; a card goes with its package file, and a revocation keeps the file with the sign`);
+    if (record.profile === "published" && typeof record.tag === "string" && !fs.existsSync(path2.join(hroot, name, `${record.tag}.json`))) {
+      warnings.push(`catalog/${name}/index.json: version ${record.tag} has no file ${HISTORY}/${name}/${record.tag}.json; the next publication writes it`);
+    }
+  }
+  for (const [name, { kind, f, text, version }] of held2) {
+    const at = `${KINDS[kind].dir}/${f}`;
+    const record = records.get(name);
+    if (isRevoked(text)) {
+      if (fs.existsSync(path2.join(dir, name)) || fs.existsSync(path2.join(hroot, name))) problems.push(`${at}: revoked, but catalog/${name}/ or ${HISTORY}/${name}/ is still there`);
+      continue;
+    }
+    if (!fs.existsSync(path2.join(dir, name))) {
+      outOfStep.push(`${at}: no card catalog/${name}/index.json; the project publishes it with brew-action, or describe writes a derived one`);
+      continue;
+    }
+    if (!record) continue;
+    if (record.package !== kind) {
+      problems.push(`catalog/${name}/index.json: package ${record.package}, the file is ${at}`);
+      continue;
+    }
+    if (version && record.tag !== `v${version}`) {
+      outOfStep.push(`catalog/${name}/index.json: the card is of ${record.tag}, ${at} is at ${version}; publish ${name} v${version} again (its Hubs workflow by hand), or describe writes a derived card of it`);
+      continue;
+    }
+    const facts = cardFacts(text, kind);
+    if (!facts.platforms.length) problems.push(`${at}: ${NO_PLATFORMS}`);
+    for (const k of FACTS) {
+      if (!isDeepStrictEqual2(record[k], facts[k])) problems.push(`catalog/${name}/index.json: ${k} ${JSON.stringify(record[k] ?? null)}, ${at} says ${JSON.stringify(facts[k])}`);
+    }
+    const { service } = factsOf(text, kind, name);
+    if (record.service !== null !== service) problems.push(`catalog/${name}/index.json: service ${JSON.stringify(record.service)}, ${at} ${service ? "has" : "has no"} service block`);
+  }
+  const ownership = path2.join(root, FILE);
+  if (!fs.existsSync(ownership)) problems.push(MISSING);
+  else if (!fs.lstatSync(ownership).isFile()) problems.push(`${FILE}: not a file; ${MISSING}`);
+  else {
+    const { entries: entries2, problems: grammar } = parseOwnership(fs.readFileSync(ownership, "utf8"), { isName: isPackageName });
+    problems.push(...grammar);
+    if (!grammar.length) {
+      const unlined = new Set([...owned.keys()].filter((n) => !entries2.has(n)).map(noLine));
+      for (const p of checkRecords(entries2, owned)) (unlined.has(p) ? outOfStep : problems).push(p);
+    }
+  }
+  for (const [files, definition] of [[forVersion, "#BrewVersion"], [forCue, "#BrewRecord"]]) {
+    if (!files.length) continue;
+    let bin = null;
+    try {
+      bin = await cue();
+    } catch (err) {
+      problems.push(`cue: ${err.message}`);
+    }
+    if (!bin) continue;
+    try {
+      const lines = vetFiles2(bin, files, definition);
+      if (lines.length) problems.push(lines.join("\n"));
+    } catch (err) {
+      if (!(err instanceof CueError)) throw err;
+      problems.push(`cue: ${err.message}`);
+    }
+  }
+  return { count, problems, warnings, outOfStep: lenient ? outOfStep : [] };
+}
+
+// scripts/check.mjs
+import { existsSync as existsSync2, readFileSync as readFileSync2, statSync } from "node:fs";
+import { basename, resolve } from "node:path";
 
 // scripts/gate.mjs
 var VARIABLE = "PUB_BREW";
 var FORM = '{"<repository id>": "owner/repo"}';
-var ID = /^[1-9][0-9]*$/;
+var ID2 = /^[1-9][0-9]*$/;
 var OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-var isId = (key) => ID.test(key) && Number.isSafeInteger(Number(key));
+var isId2 = (key) => ID2.test(key) && Number.isSafeInteger(Number(key));
 function registryOf(value) {
   let registry;
   try {
@@ -1314,7 +2192,7 @@ function registryOf(value) {
     return { error: `${VARIABLE} is not valid JSON` };
   }
   if (!registry || typeof registry !== "object" || Array.isArray(registry)) return { error: `${VARIABLE} is not a JSON object; the gate is ${FORM}` };
-  if (!Object.keys(registry).every(isId)) return { error: `${VARIABLE}: a key is not a repository id; the gate is ${FORM}` };
+  if (!Object.keys(registry).every(isId2)) return { error: `${VARIABLE}: a key is not a repository id; the gate is ${FORM}` };
   if (!Object.values(registry).every((v) => typeof v === "string" && OWNER_REPO.test(v))) {
     return { error: `${VARIABLE}: a value is not an owner/repo string; the gate is ${FORM}` };
   }
@@ -1464,483 +2342,9 @@ function diagnosticText(d, { refused = false } = {}) {
   return `${d.field}: ${cls}, ${hint}${detail}${refused ? "" : "; the field is null"}`;
 }
 
-// scripts/ownership.mjs
-var FILE = "ownership.yml";
-var LABEL = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-var ID2 = /^[1-9][0-9]*$/;
-var LINE = /^([^:\s"'{}]+): \{"([^"]*)": "([^"]*)"\}$/;
-var EXPECTED = `expected <name>: {"<repository id>": "owner/repo"}`;
-var MISSING = `${FILE} is missing; every showcase holds its names in it`;
-var isId2 = (s) => ID2.test(s) && Number.isSafeInteger(Number(s));
-var before = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) < 0;
-var OwnershipError = class extends Error {
-};
-var byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-function parseOwnership(text, { isName = () => true } = {}) {
-  const entries = /* @__PURE__ */ new Map();
-  if (text === "") return { entries, problems: [] };
-  const lines = text.split("\n");
-  const tail = lines.pop();
-  if (tail !== "") lines.push(null);
-  let last = null;
-  for (let i = 0; i < lines.length; i++) {
-    const n = i + 1;
-    const m = lines[i] === null ? null : LINE.exec(lines[i]);
-    if (!m || !isName(m[1]) || !isId2(m[2]) || !LABEL.test(m[3])) return { entries, problems: [`${FILE}:${n}: ${EXPECTED}`] };
-    const [, name, id, label] = m;
-    if (entries.has(name)) return { entries, problems: [`${FILE}:${n}: ${name} appears twice`] };
-    if (last !== null && !before(last, name)) return { entries, problems: [`${FILE}:${n}: ${name} is out of order; lines are sorted by name`] };
-    entries.set(name, { id, label, line: n });
-    last = name;
-  }
-  return { entries, problems: [] };
-}
-function readOwnership(bytes, opts) {
-  if (bytes === null || bytes === void 0) throw new OwnershipError(MISSING);
-  const { entries, problems } = parseOwnership(Buffer.isBuffer(bytes) ? bytes.toString("utf8") : bytes, opts);
-  if (problems.length) throw new OwnershipError(problems[0]);
-  return entries;
-}
-var lineOf = (name, id, label) => `${name}: {${JSON.stringify(String(id))}: ${JSON.stringify(label)}}`;
-function formatOwnership(entries) {
-  const names2 = [...entries.keys()].sort(byBytes);
-  return names2.map((n) => `${lineOf(n, entries.get(n).id, entries.get(n).label)}
-`).join("");
-}
-var heldBy = (name, e) => `${name} is held by ${e.label} (repository ${e.id}) in ${FILE}; choose another name, or a maintainer moves the line`;
-var notHolder = (path2, id, name, e) => `${path2}: repository ${id} does not hold ${name}; ${FILE} gives it to ${e.label} (${e.id})`;
-function claim(entries, name, id, label) {
-  const e = entries.get(name);
-  if (e && e.id !== String(id)) return { status: "held", entries, entry: e };
-  if (!e) {
-    const next = new Map(entries).set(name, { id: String(id), label });
-    return { status: "claimed", entries: next, notice: `${name}: claimed in ${FILE} for ${label} (repository ${id})` };
-  }
-  if (e.label !== label) {
-    const next = new Map(entries).set(name, { ...e, label });
-    return { status: "relabelled", entries: next, notice: `${name}: the line of ${FILE} named ${e.label}, now ${label} (repository ${id}); rewritten` };
-  }
-  return { status: "yours", entries };
-}
-var UNCHECKED = `${FILE} is not checked: no catalog-repository`;
-var UNREADABLE = (showcase) => `not checked: ${FILE} of ${showcase} is not readable`;
-var yours = (name) => `${name}: yours`;
-var free = (name) => `${name}: free, claimed by the first publication; a maintainer can reserve it now`;
-var held = (name, e) => `${name}: held by ${e.label} (repository ${e.id})`;
-async function rawOwnership(showcase) {
-  try {
-    const res = await fetch(`https://raw.githubusercontent.com/${showcase}/HEAD/${FILE}`, { signal: AbortSignal.timeout(3e4) });
-    return res.ok ? await res.text() : null;
-  } catch {
-    return null;
-  }
-}
-async function fetchOwnership(showcase, { raw = rawOwnership, rest = null } = {}) {
-  const text = raw ? await raw(showcase).catch(() => null) : null;
-  if (typeof text === "string") return { text };
-  if (rest) {
-    try {
-      const f = await rest("GET", `/repos/${showcase}/contents/${FILE}`);
-      if (f && f.type === "file" && typeof f.content === "string") return { text: Buffer.from(f.content, "base64").toString("utf8") };
-      if (f === null && await rest("GET", `/repos/${showcase}`)) return { missing: `${showcase}: ${MISSING}` };
-    } catch {
-    }
-  }
-  return { unreadable: UNREADABLE(showcase) };
-}
-async function earlyCheck({ showcase, name, repositoryId, isName, raw, rest }) {
-  const read = await fetchOwnership(showcase, { raw, rest });
-  if (read.missing) return { status: "missing", message: read.missing };
-  if (read.unreadable) return { status: "unreadable", message: read.unreadable };
-  const { entries, problems } = parseOwnership(read.text, { isName });
-  if (problems.length) return { status: "invalid", message: `${showcase}: ${problems[0]}` };
-  const e = entries.get(name);
-  if (!e) return { status: "free", message: free(name) };
-  if (e.id === String(repositoryId)) return { status: "yours", message: yours(name) };
-  return { status: "held", message: held(name, e) };
-}
-
-// scripts/github.mjs
-var APIError = class extends Error {
-  constructor(message, status, body) {
-    super(message);
-    this.status = status;
-    this.body = body;
-  }
-};
-var TRANSIENT = /* @__PURE__ */ new Set([500, 502, 503, 504]);
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
-var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
-function client(token, { env = process.env, wait = sleep } = {}) {
-  const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
-  const graphqlURL = env.GITHUB_GRAPHQL_URL || `${api}/graphql`;
-  const headers = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "octomation-brew-action",
-    ...token ? { Authorization: `Bearer ${token}` } : {}
-  };
-  const send = async (url, init) => {
-    const retry = init.method === "GET";
-    for (let attempt = 1; ; attempt++) {
-      let res;
-      try {
-        res = await fetch(url, { ...init, signal: AbortSignal.timeout(6e4) });
-      } catch (err) {
-        if (!retry || attempt >= 3) throw new APIError(`${init.method} ${url}: ${err.message}`, 0);
-        await wait(1e3 * attempt);
-        continue;
-      }
-      if (retry && TRANSIENT.has(res.status) && attempt < 3) {
-        await wait(1e3 * attempt);
-        continue;
-      }
-      return res;
-    }
-  };
-  const rest = async (method, path2, body) => {
-    const res = await send(`${api}${path2}`, {
-      method,
-      headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
-      body: body ? JSON.stringify(body) : void 0
-    });
-    if (res.status === 404 && method === "GET") return null;
-    const text = await res.text();
-    if (!res.ok) throw new APIError(`${method} ${path2}: ${res.status} ${text.slice(0, 500)}`, res.status, text);
-    return text ? JSON.parse(text) : null;
-  };
-  const graphql = async (query, variables) => {
-    const res = await send(graphqlURL, {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ query, variables })
-    });
-    const text = await res.text();
-    let json2;
-    try {
-      json2 = JSON.parse(text);
-    } catch {
-      throw new APIError(`graphql: ${res.status} ${text.slice(0, 500)}`, res.status, text);
-    }
-    if (!res.ok || json2.errors) {
-      const err = new APIError(`graphql: ${res.status} ${JSON.stringify(json2.errors || json2).slice(0, 1e3)}`, res.status, text);
-      err.graphql = json2.errors || [];
-      throw err;
-    }
-    return json2.data;
-  };
-  const asset = async (path2) => {
-    const res = await send(`${api}${path2}`, { method: "GET", headers: { ...headers, Accept: "application/octet-stream" }, redirect: "manual" });
-    if (res.status === 404) return null;
-    let body = res;
-    if (res.status >= 300 && res.status < 400) {
-      const location = res.headers.get("location");
-      if (!location) throw new APIError(`GET ${path2}: ${res.status} without a location`, res.status);
-      const { Authorization: _, ...anonymous } = headers;
-      body = await send(new URL(location, `${api}/`).href, { method: "GET", headers: { ...anonymous, Accept: "application/octet-stream" } });
-    }
-    if (!body.ok) throw new APIError(`GET ${path2}: ${body.status} ${(await body.text()).slice(0, 500)}`, body.status);
-    return Buffer.from(await body.arrayBuffer());
-  };
-  return { rest, graphql, asset };
-}
-
-// scripts/source.mjs
-var CHANNEL = "homebrew-tap";
-var EntityError = class extends Error {
-  constructor(message, code4) {
-    super(message);
-    this.code = code4;
-  }
-};
-var refuse4 = (message) => {
-  throw new RefusedError(message);
-};
-async function fileAt(rest, repository, path2, ref) {
-  const q = ref ? `?ref=${encodeURIComponent(ref)}` : "";
-  const res = await rest("GET", `/repos/${repository}/contents/${encodePath(path2)}${q}`);
-  if (!res) return null;
-  if (Array.isArray(res)) return { type: "dir", entries: res };
-  if (res.type !== "file") return { type: res.type };
-  let { content, encoding } = res;
-  if (encoding !== "base64") {
-    const blob = await rest("GET", `/repos/${repository}/git/blobs/${res.sha}`);
-    if (!blob) refuse4(`${repository}: blob ${res.sha} of ${path2} not found`);
-    content = blob.content;
-    encoding = blob.encoding;
-  }
-  return { type: "file", bytes: Buffer.from(content, encoding === "utf-8" ? "utf8" : "base64") };
-}
-var bytesAt = async (rest, repository, path2, ref) => {
-  const f = await fileAt(rest, repository, path2, ref);
-  return f?.type === "file" ? f.bytes : null;
-};
-async function tagCommit(rest, repository, tag) {
-  const ref = await rest("GET", `/repos/${repository}/git/ref/tags/${encodePath(tag)}`);
-  if (!ref) return null;
-  let object = ref.object;
-  for (let depth = 0; object?.type === "tag" && depth < 5; depth++) object = (await rest("GET", `/repos/${repository}/git/tags/${object.sha}`))?.object;
-  if (object?.type !== "commit" || !object.sha) return null;
-  return object.sha;
-}
-async function releaseOf(rest, repository, tag) {
-  const release = await rest("GET", `/repos/${repository}/releases/tags/${encodePath(tag)}`);
-  if (!release || release.draft) return null;
-  return release;
-}
-async function releaseMark(rest, repository, tag) {
-  const release = await rest("GET", `/repos/${repository}/releases/tags/${encodePath(tag)}`);
-  if (release) return release.draft ? "draft" : release.prerelease ? "prerelease" : null;
-  for (let page = 1; page <= 20; page++) {
-    const list = await rest("GET", `/repos/${repository}/releases?per_page=100&page=${page}`);
-    const found = Array.isArray(list) ? list.find((r) => r.tag_name === tag) : null;
-    if (found) return found.draft ? "draft" : found.prerelease ? "prerelease" : null;
-    if (!Array.isArray(list) || list.length < 100) return null;
-  }
-  return null;
-}
-var CHECKSUMS = /checksums\.txt$/i;
-async function checksumsOf(src, repository, release) {
-  let checksums = null;
-  for (const a of (release.assets || []).filter((x) => CHECKSUMS.test(x.name))) {
-    const bytes = await src.asset(`/repos/${repository}/releases/assets/${a.id}`);
-    if (!bytes) refuse4(`${repository} ${release.tag_name}: ${a.name} could not be downloaded`);
-    checksums ??= /* @__PURE__ */ new Map();
-    for (const [file3, sum] of parseChecksums(bytes.toString("utf8"))) {
-      if (checksums.has(file3) && checksums.get(file3) !== sum) refuse4(`${repository} ${release.tag_name}: the checksums files of the release disagree on ${file3}`);
-      checksums.set(file3, sum);
-    }
-  }
-  return checksums;
-}
-var FILES = { readme: "README.md", thumb: "docs/public/thumb.png", icon: "docs/public/icon.svg" };
-async function coreAt(rest, repo, { tag = null, sha = null, release = null } = {}) {
-  if (tag !== null && sha === null) {
-    sha = await tagCommit(rest, repo.full_name, tag);
-    if (!sha) throw new EntityError(`cannot resolve ${repo.full_name} ${tag}`);
-  }
-  const ref = tag === null ? null : sha;
-  const [readme2, thumb2, icon2] = await Promise.all(Object.values(FILES).map((p) => bytesAt(rest, repo.full_name, p, ref)));
-  const input2 = tag === null ? null : { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null };
-  const built = forChannel(coreOf({ repo, release: input2, readme: readme2, thumb: thumb2, icon: icon2 }), CHANNEL);
-  const commit = ref ?? (await rest("GET", `/repos/${encodePath(repo.full_name)}/commits/${encodeURIComponent(repo.default_branch)}`))?.sha;
-  const bytes = await remoteGuide(rest, repo.full_name, commit);
-  Object.assign(built.core.project, additions(built.core.project, repo.topics, bytes));
-  return { ...built, files: { thumb: built.core.thumb ? thumb2 : null, icon: built.core.icon ? icon2 : null } };
-}
-var REREAD = ["emoji", "about", "url", "license", "archived", "fork", "upstream", "kind", "theme", "family", "status"];
-var REREAD_DIAGNOSTICS = /* @__PURE__ */ new Set([...REREAD.map((f) => `project.${f}`), "slogan", "published_at"]);
-var STABLE = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-async function latestStable(rest, repository) {
-  const names2 = [];
-  for (let page = 1; page <= 20; page++) {
-    const got = await rest("GET", `/repos/${repository}/releases?per_page=100&page=${page}`);
-    if (!Array.isArray(got) || !got.length) break;
-    names2.push(...got.filter((r) => !r.draft && !r.prerelease).map((r) => r.tag_name));
-    if (got.length < 100) break;
-  }
-  const key = (t) => STABLE.exec(t).slice(1).map(Number);
-  return names2.filter((t) => STABLE.test(t)).sort((a, b) => {
-    const [x, y] = [key(a), key(b)];
-    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
-  }).at(-1) ?? null;
-}
-
-// scripts/record.mjs
-import { isDeepStrictEqual } from "node:util";
-
-// scripts/schema.mjs
-import { mkdtempSync as mkdtempSync2, readdirSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { dirname as dirname2, join as join3 } from "node:path";
-import { fileURLToPath } from "node:url";
-
-// scripts/cue.mjs
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { lstatSync as lstatSync2, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join as join2 } from "node:path";
-var CUE_VERSION = "v0.18.0";
-var CUE_SHA256 = {
-  "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
-  "darwin-arm64": "9f8959a8a8bee82db08facd890b138f285c0b850b8b18125086761c0fded58a5",
-  "linux-amd64": "6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81",
-  "linux-arm64": "20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451"
-};
-var CueError = class extends Error {
-};
-function cuePlatform(platform = process.platform, arch = process.arch) {
-  const os = { darwin: "darwin", linux: "linux" }[platform];
-  const cpu = { x64: "amd64", arm64: "arm64" }[arch];
-  return os && cpu ? `${os}-${cpu}` : null;
-}
-function onPath(env) {
-  try {
-    const out = execFileSync("cue", ["version"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    return out.split("\n")[0].trim() === `cue version ${CUE_VERSION}` ? "cue" : null;
-  } catch {
-    return null;
-  }
-}
-function trusted(path2, kind) {
-  let st;
-  try {
-    st = lstatSync2(path2);
-  } catch {
-    return false;
-  }
-  if (kind === "dir" ? !st.isDirectory() : !st.isFile()) return false;
-  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return false;
-  return (st.mode & 18) === 0;
-}
-async function step(what, fn) {
-  try {
-    return await fn();
-  } catch (err) {
-    if (err instanceof CueError) throw err;
-    throw new CueError(`${what}: ${String(err.stderr || err.message).trim()}`);
-  }
-}
-async function ensureCue({ env = process.env, fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
-  if (env.CUE_BIN) return env.CUE_BIN;
-  const local = onPath(env);
-  if (local) return local;
-  const p = cuePlatform(platform, arch);
-  if (!p) throw new CueError(`cue ${CUE_VERSION} has no pinned build for ${platform}/${arch}; run the job on Linux or macOS`);
-  const base2 = env.RUNNER_TEMP || tmpdir();
-  const cache = join2(base2, `octolab-cue-${CUE_VERSION}-${p}`);
-  const bin = join2(cache, "cue");
-  try {
-    mkdirSync(cache, { recursive: true, mode: 448 });
-  } catch {
-  }
-  const ours = trusted(cache, "dir");
-  if (ours && trusted(bin, "file")) return bin;
-  const [os, cpu] = p.split("-");
-  const name = `cue_${CUE_VERSION}_${os}_${cpu}.tar.gz`;
-  const res = await step(`downloading ${name}`, () => fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(12e4) }));
-  if (!res.ok) throw new CueError(`downloading ${name}: ${res.status}`);
-  const bytes = await step(`downloading ${name}`, async () => Buffer.from(await res.arrayBuffer()));
-  const sum = createHash("sha256").update(bytes).digest("hex");
-  if (sum !== CUE_SHA256[p]) throw new CueError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`);
-  const own = await step(`unpacking ${name}`, () => mkdtempSync(join2(ours ? cache : base2, "octolab-cue-")));
-  let keep = false;
-  try {
-    await step(`unpacking ${name}`, () => {
-      const archive = join2(own, name);
-      writeFileSync(archive, bytes);
-      execFileSync("tar", ["-xzf", archive, "-C", own, "cue"], { stdio: ["ignore", "ignore", "pipe"] });
-      rmSync(archive, { force: true });
-    });
-    if (!ours) {
-      keep = true;
-      return join2(own, "cue");
-    }
-    await step(`caching ${name}`, () => renameSync(join2(own, "cue"), bin));
-  } finally {
-    if (!keep) rmSync(own, { recursive: true, force: true });
-  }
-  return bin;
-}
-function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
-  try {
-    execFileSync(cue, ["vet", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer });
-    return [];
-  } catch (err) {
-    if (err.status === void 0 || err.status === null) throw new CueError(`running ${cue} vet: ${err.message}`);
-    const text = `${err.stderr || ""}${err.stdout || ""}`.trim();
-    return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
-  }
-}
-
-// scripts/schema.mjs
-var SCHEMA = dirname2(fileURLToPath(
-  true ? new URL("../schema/hugs/core.cue", import.meta.url) : import.meta.resolve("@octolab/hugs/schema/core.cue")
-));
-var PACKAGE = readdirSync(SCHEMA).filter((f) => f.endsWith(".cue")).sort().map((f) => join3(SCHEMA, f));
-var CONTRACT = 1;
-async function requireCue(options) {
-  try {
-    return await ensureCue(options);
-  } catch (err) {
-    if (err instanceof CueError) throw new RefusedError(err.message);
-    throw err;
-  }
-}
-var named = (line) => line.replace(/(?:\.\.\/)+\S*?(?:schema\/hugs|@octolab\/hugs\/schema)\//g, "schema/hugs/");
-function vet(cue, value, definition = "#BrewRecord") {
-  const dir = mkdtempSync2(join3(tmpdir2(), "brew-record-"));
-  try {
-    writeFileSync2(join3(dir, "value.json"), value);
-    return cueVet(cue, ["-c", "-d", definition, ...PACKAGE, "value.json"], { cwd: dir }).map(named);
-  } finally {
-    rmSync2(dir, { recursive: true, force: true });
-  }
-}
-
-// scripts/record.mjs
-var ROOT = "catalog";
-var RECORD_FILE = "index.json";
-var MEDIA = ["thumb.png", "icon.svg"];
-var TYPE = "brew";
-var SCHEMA_VERSION = CONTRACT;
-var isFormer = (record) => record !== null && typeof record === "object" && !Array.isArray(record) && (Object.hasOwn(record, "publisher") || Object.hasOwn(record, "link") || !Object.hasOwn(record, "type"));
-var isCard = (record) => !isFormer(record) && record?.schema === SCHEMA_VERSION && record?.type === TYPE && record?.project !== null && typeof record?.project === "object";
-var recordDir = (name) => `${ROOT}/${name}`;
-var recordPath = (name) => `${recordDir(name)}/${RECORD_FILE}`;
-var releaseTag = (name, tag) => `${name}--v${String(tag).replace(/^v/, "")}`;
-var PUBLISHER = "octomation/brew-action";
-var publisherOf = (version) => `${PUBLISHER}@v${version}`;
-function recordOf({ profile, writtenBy, name, core, pkg, service, facts, neighbors = [] }) {
-  const { title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions } = core.project;
-  return {
-    schema: SCHEMA_VERSION,
-    type: TYPE,
-    profile,
-    repository_id: core.repository_id,
-    repository: core.repository,
-    tag: core.tag,
-    sha: core.sha,
-    published_at: core.published_at,
-    slogan: core.slogan,
-    links: { release: core.links.release },
-    written_by: writtenBy,
-    project: { name, title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions },
-    neighbors,
-    package: pkg,
-    service: service ? { url: service.url ?? null, open: service.open ?? null } : null,
-    platforms: facts.platforms,
-    binaries: facts.binaries,
-    apps: facts.apps,
-    version_command: facts.version_command,
-    macos: facts.macos,
-    icon: core.icon,
-    thumb: core.thumb
-  };
-}
-var asciiJSON = (value) => JSON.stringify(value, null, 2).replace(/[\u0080-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) + "\n";
-var canonical = asciiJSON;
-function parseRecord(bytes) {
-  if (!bytes) return null;
-  try {
-    return JSON.parse(Buffer.from(bytes).toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-var sameRecord = (a, b) => a !== null && b !== null && isDeepStrictEqual(a, b);
-var trailers = ({ repository, sha, publisher }) => [`Source: ${repository}@${sha}`, `Publisher: ${publisher}`];
-function parseTrailers(message) {
-  const text = message ?? "";
-  const source = /^Source: ([^@\s]+)@([0-9a-f]{7,40})\s*$/m.exec(text);
-  const publisher = /^Publisher: (\S+)\s*$/m.exec(text);
-  return { repository: source?.[1] ?? null, sha: source?.[2] ?? null, publisher: publisher?.[1] ?? null };
-}
-
 // scripts/tap.mjs
 var ATTEMPTS = 5;
-var refuse5 = (message) => {
+var refuse4 = (message) => {
   throw new RefusedError(message);
 };
 var isStale = (err) => (err.graphql || []).some((e) => e.type === "STALE_DATA" || /expected branch to point to/i.test(e.message || ""));
@@ -1953,18 +2357,18 @@ mutation ($input: CreateCommitOnBranchInput!) {
 }`;
 async function headOf(rest, catalog) {
   const ref = await rest("GET", `/repos/${catalog}/git/ref/heads/main`);
-  if (!ref) refuse5(`${catalog}: no main branch, or the token can't read it`);
+  if (!ref) refuse4(`${catalog}: no main branch, or the token can't read it`);
   return ref.object.sha;
 }
-async function tapFile(rest, catalog, path2, ref) {
-  const f = await fileAt(rest, catalog, path2, ref);
-  if (f && f.type !== "file") refuse5(`${catalog}: ${path2} is not a file; a maintainer has to look at it`);
+async function tapFile(rest, catalog, path3, ref) {
+  const f = await fileAt(rest, catalog, path3, ref);
+  if (f && f.type !== "file") refuse4(`${catalog}: ${path3} is not a file; a maintainer has to look at it`);
   return f?.bytes ?? null;
 }
-async function tapList(rest, catalog, path2, ref) {
-  const f = await fileAt(rest, catalog, path2, ref);
+async function tapList(rest, catalog, path3, ref) {
+  const f = await fileAt(rest, catalog, path3, ref);
   if (!f) return [];
-  if (f.type !== "dir") refuse5(`${catalog}: ${path2} is not a directory; a maintainer has to look at it`);
+  if (f.type !== "dir") refuse4(`${catalog}: ${path3} is not a directory; a maintainer has to look at it`);
   return f.entries.map((e) => ({ type: e.type, name: e.name ?? e.path.split("/").at(-1), path: e.path }));
 }
 async function commitOn(graphql, catalog, { head, headline, body, additions: additions2, deletions }) {
@@ -1983,8 +2387,8 @@ async function commitOn(graphql, catalog, { head, headline, body, additions: add
     throw err;
   }
 }
-async function lastCommit(rest, catalog, path2, head) {
-  const commits = await rest("GET", `/repos/${catalog}/commits?sha=${head}&path=${encodeURIComponent(path2)}&per_page=1`);
+async function lastCommit(rest, catalog, path3, head) {
+  const commits = await rest("GET", `/repos/${catalog}/commits?sha=${head}&path=${encodeURIComponent(path3)}&per_page=1`);
   return commits?.[0]?.sha ?? null;
 }
 async function notPublication(rest, catalog, sha, { name, tag, caller, sources = [caller], publishers = [PUBLISHER] }) {
@@ -2007,7 +2411,7 @@ async function existingTag(rest, catalog, ctag, who) {
   if (ref.object.type === "tag") sha = (await rest("GET", `/repos/${catalog}/git/tags/${sha}`))?.object?.sha ?? sha;
   const why = await notPublication(rest, catalog, sha, who);
   if (why) {
-    refuse5(`${catalog}: ${ctag} already tags a commit that is not a publication of ${who.name} ${who.tag} by brew-action (${why}); a tag never moves, a maintainer has to look at it`);
+    refuse4(`${catalog}: ${ctag} already tags a commit that is not a publication of ${who.name} ${who.tag} by brew-action (${why}); a tag never moves, a maintainer has to look at it`);
   }
   return sha;
 }
@@ -2060,9 +2464,9 @@ function diff(before2, after) {
 // scripts/check.mjs
 var TOPICS = 20;
 var AXES = ["kind", "theme", "family", "status"];
-var readLocal = (cwd, path2) => {
-  const p = resolve(cwd, path2);
-  return existsSync(p) && statSync(p).isFile() ? readFileSync(p) : null;
+var readLocal = (cwd, path3) => {
+  const p = resolve(cwd, path3);
+  return existsSync2(p) && statSync(p).isFile() ? readFileSync2(p) : null;
 };
 function occupancy(topics, isTemplate) {
   const used = topics.length;
@@ -2090,19 +2494,22 @@ async function check(opts, deps = {}) {
   const repo = await deps.sourceClient.rest("GET", `/repos/${repository}`);
   if (!repo) throw new UsageError(`${repository}: the repository is not readable with the github-token`);
   if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) refusals.push(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
-  const { core, diagnostics } = forChannel(
-    coreOf({ repo, previewGuide: () => workingGuide(cwd), release: null, readme: readLocal(cwd, FILES.readme), thumb: readLocal(cwd, FILES.thumb), icon: readLocal(cwd, FILES.icon) }),
-    CHANNEL
-  );
+  const { core, diagnostics } = coreOf({
+    repo,
+    previewGuide: () => workingGuide(cwd),
+    readme: readLocal(cwd, FILES.readme),
+    thumb: readLocal(cwd, FILES.thumb),
+    icon: readLocal(cwd, FILES.icon)
+  });
   let facts = null;
   let text = null;
   if (kindGiven) {
     const p2 = resolve(cwd, opts[kindGiven]);
-    if (!existsSync(p2)) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: no such file`);
-    text = readFileSync(p2, "utf8");
+    if (!existsSync2(p2)) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: no such file`);
+    text = readFileSync2(p2, "utf8");
     facts = factsOf(text, kindGiven, name);
   } else if (opts.catalog && deps.catalogClient) {
-    for (const kind of Object.keys(KINDS2)) {
+    for (const kind of Object.keys(KINDS)) {
       const bytes = await tapFile(deps.catalogClient.rest, opts.catalog, packagePath(kind, name), void 0);
       if (bytes) {
         text = bytes.toString("utf8");
@@ -2154,170 +2561,16 @@ async function check(opts, deps = {}) {
   return { name, preview, diagnostics, warnings, refusals, notes, gateWarning, ownership };
 }
 
-// scripts/link.mjs
-import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
-import { join as join4 } from "node:path";
-var CHANNEL2 = TYPE;
-var TYPES = ["install", "brew", "vanity", "skills", "changelog"];
-var indentOf = (l) => /^ */.exec(l)[0].length;
-var blank = (l) => /^\s*(#.*)?$/.test(l);
-function scalar(rest) {
-  const s = rest.trim();
-  if (s.startsWith("'")) {
-    const m = /^'((?:[^']|'')*)'\s*(#.*)?$/.exec(s);
-    return m ? m[1].replace(/''/g, "'") : null;
-  }
-  if (s.startsWith('"')) {
-    const m = /^"((?:[^"\\]|\\.)*)"\s*(#.*)?$/.exec(s);
-    if (!m) return null;
-    try {
-      return JSON.parse(`"${m[1]}"`);
-    } catch {
-      return null;
-    }
-  }
-  if (/^[[{&*!|>]/.test(s)) return null;
-  return s.replace(/\s+#.*$/, "");
-}
-function mapping(lines, at) {
-  const out = {};
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    if (blank(l) || indentOf(l) !== at) continue;
-    const m = /^ *([A-Za-z_][\w-]*):(?:\s+(.*))?$/.exec(l);
-    if (!m) continue;
-    const rest = (m[2] ?? "").replace(/^#.*$/, "").trim();
-    const body = [];
-    let j = i + 1;
-    while (j < lines.length && (blank(lines[j]) || indentOf(lines[j]) > at)) body.push(lines[j++]);
-    if (/^[|>][-+]?$/.test(rest)) {
-      const deep = body.filter((x) => x.trim()).map(indentOf);
-      const cut = deep.length ? Math.min(...deep) : 0;
-      const text = body.map((x) => x.slice(cut)).join("\n").replace(/\s+$/, "");
-      out[m[1]] = rest.startsWith(">") ? text.replace(/([^\n])\n(?=[^\n ])/g, "$1 ") : text;
-    } else if (rest === "") out[m[1]] = body.some((x) => !blank(x)) ? true : null;
-    else out[m[1]] = scalar(rest);
-    i = j - 1;
-  }
-  return out;
-}
-function goreleaserEntries(text, section) {
-  const lines = String(text).replace(/\r\n?/g, "\n").split("\n");
-  const top = mapping(lines, 0);
-  const project = typeof top.project_name === "string" ? top.project_name : null;
-  const start = lines.findIndex((l) => new RegExp(`^${section}:\\s*(#.*)?$`).test(l));
-  if (start < 0) return { project, entries: [] };
-  const block = [];
-  for (let i = start + 1; i < lines.length && (blank(lines[i]) || indentOf(lines[i]) > 0 || /^- /.test(lines[i])); i++) block.push(lines[i]);
-  const first = block.find((l) => /^ *- /.test(l));
-  if (!first) return { project, entries: [] };
-  const dash = indentOf(first);
-  const items = [];
-  for (const l of block) {
-    if (!blank(l) && indentOf(l) === dash && /^ *- /.test(l)) items.push([l.replace(/^( *)- /, "$1  ")]);
-    else if (items.length) items.at(-1).push(l);
-  }
-  return { project, entries: items.map((it) => mapping(it, dash + 2)) };
-}
-var template = (s, project) => {
-  if (typeof s !== "string") return null;
-  const out = s.replace(/\{\{-?\s*\.ProjectName\s*-?\}\}/g, project ?? "{{");
-  return out.includes("{{") ? null : out;
-};
-function goreleaserFacts(text, { kind, name, repository }) {
-  const section = kind === "formula" ? "brews" : "homebrew_casks";
-  const { project: declared, entries } = goreleaserEntries(text, section);
-  const project = declared ?? repository?.split("/")[1] ?? null;
-  const entry = entries.find((e) => (e.name === void 0 ? project : template(e.name, project)) === name);
-  if (!entry) return { found: false };
-  const service = kind === "formula" && entry.service !== void 0 && entry.service !== null && entry.service !== "";
-  return { found: true, service, caveats: typeof entry.caveats === "string" ? template(entry.caveats, project) : null };
-}
-function refOf({ catalog, name, tag, kind, service }) {
-  if (!REPOSITORY.test(catalog || "")) throw new UsageError(`catalog-repository ${catalog || "(none)"} is not owner/name`);
-  if (!KINDS2[kind]) throw new UsageError(`kind ${JSON.stringify(kind ?? null)}: formula or cask`);
-  return { type: CHANNEL2, showcase: catalog, name: checkName(name), tag: tag ?? null, package: kind, service: kind === "formula" && service === true };
-}
-async function link(opts, deps = {}) {
-  const { catalog, repository, kind } = opts;
-  let tag = opts.tag;
-  if (!REPOSITORY.test(catalog || "")) throw new UsageError(`catalog-repository ${catalog || "(none)"} is not owner/name: name the tap the channel publishes into`);
-  if (!REPOSITORY.test(repository || "")) throw new UsageError(`the repository ${repository || "(none)"} is not owner/name`);
-  if (!KINDS2[kind]) throw new UsageError("one of the inputs formula or cask is required, as for publish");
-  const name = checkName(opts.name);
-  const rest = deps.sourceClient.rest;
-  if (!tag) {
-    tag = await latestStable(rest, repository);
-    if (!tag) return { link: null, reason: `${repository} has no stable vX.Y.Z release` };
-  }
-  if (isPrerelease(tag)) return { link: null, reason: `${tag} is a prerelease: the tap publishes stable releases only` };
-  if (!parseVersion(tag)) throw new UsageError(`tag ${tag}: release tags look like vX.Y.Z`);
-  const mark = await releaseMark(rest, repository, tag);
-  if (mark) return { link: null, reason: `the release ${tag} is marked a ${mark}: the tap publishes stable releases only` };
-  const repo = await rest("GET", `/repos/${repository}`);
-  if (!repo) return { link: null, reason: `${repository} is not readable with the github-token` };
-  if (repo.private || repo.visibility && repo.visibility !== "public") return { link: null, reason: `${repository} is not public: its links stay out of the neighbours' records` };
-  const at = join4(opts.cwd || process.cwd(), ".goreleaser.yml");
-  const alt = join4(opts.cwd || process.cwd(), ".goreleaser.yaml");
-  const file3 = existsSync2(at) ? at : existsSync2(alt) ? alt : null;
-  let facts = { found: false };
-  if (file3) facts = goreleaserFacts(readFileSync2(file3, "utf8"), { kind, name, repository: repo.full_name || repository });
-  const service = kind === "formula" && facts.found && facts.service === true;
-  let note2 = null;
-  if (kind === "formula" && !facts.found) note2 = file3 ? `${file3.split("/").pop()} has no brews entry ${name}: service is false` : "no .goreleaser.yml at the tag: service is false";
-  return { link: refOf({ catalog, name, tag, kind, service }), reason: null, note: note2 };
-}
-var REVOKED = /^[ \t]*(disable|deprecate)!(?:\s*\([^)]*?\bbecause:\s*(["'])revoked\b|(?:[ \t(][^\n]*?,[ \t]*\n)*[^\n]*?\bbecause:\s*(["'])revoked\b)/m;
-var isRevoked = (text) => REVOKED.test(String(text).split("\n").filter((l) => !/^\s*#/.test(l)).join("\n"));
-var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-var order = (n) => [TYPES.indexOf(n.type), String(n.showcase)];
-function neighborsOf(input2, { catalog } = {}) {
-  const warnings = [];
-  const errors = [];
-  const text = typeof input2 === "string" ? input2.trim() : "";
-  if (!text) return { neighbors: [], warnings: ["links: none given; the record has no neighbours"], errors };
-  let all;
-  try {
-    all = JSON.parse(text);
-  } catch {
-    return { neighbors: [], warnings, errors: ["links: the input is not JSON; it is the list of the links of the release, jq -s . .hub-links/*.json"] };
-  }
-  if (!Array.isArray(all)) return { neighbors: [], warnings, errors: ["links: the input is not a JSON list; it is the list of the links of the release, jq -s . .hub-links/*.json"] };
-  const own = String(catalog ?? "").toLowerCase();
-  const seen = /* @__PURE__ */ new Map();
-  const kept = [];
-  all.forEach((l, i) => {
-    if (!isObject(l)) {
-      errors.push(`links[${i}]: not an object, a link of the contract`);
-      return;
-    }
-    if (typeof l.showcase === "string" && l.showcase.toLowerCase() === own) return;
-    const pair = `${l.type} ${typeof l.showcase === "string" ? l.showcase.toLowerCase() : l.showcase}`;
-    if (seen.has(pair)) {
-      errors.push(`links[${i}]: a second link of ${l.type} into ${l.showcase} (the first is links[${seen.get(pair)}]); a record keeps one link of a type into a showcase`);
-      return;
-    }
-    seen.set(pair, i);
-    kept.push(l);
-  });
-  kept.sort((a, b) => {
-    const [ta, sa] = order(a);
-    const [tb, sb] = order(b);
-    return ta - tb || (sa < sb ? -1 : sa > sb ? 1 : 0);
-  });
-  return { neighbors: kept, warnings, errors };
-}
-
 // scripts/offline.mjs
 import { createHash as createHash2 } from "node:crypto";
 import { appendFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readdirSync as readdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, statSync as statSync2, writeFileSync as writeFileSync3 } from "node:fs";
-import { dirname as dirname3, join as join5, relative, resolve as resolve2, sep } from "node:path";
+import { dirname as dirname2, join as join5, relative, resolve as resolve2, sep } from "node:path";
 var sha1 = (s) => createHash2("sha1").update(s).digest("hex");
 var json = (p) => JSON.parse(readFileSync3(p, "utf8"));
 var maybe = (p) => existsSync3(p) ? readFileSync3(p) : null;
-var fileAnswer = (path2, bytes) => ({ type: "file", name: path2.split("/").at(-1), path: path2, sha: sha1(bytes), size: bytes.length, encoding: "base64", content: bytes.toString("base64") });
-var refuseMethod = (method, path2) => {
-  throw new APIError(`${method} ${path2}: the snapshots answer GET requests only`, 405);
+var fileAnswer = (path3, bytes) => ({ type: "file", name: path3.split("/").at(-1), path: path3, sha: sha1(bytes), size: bytes.length, encoding: "base64", content: bytes.toString("base64") });
+var refuseMethod = (method, path3) => {
+  throw new APIError(`${method} ${path3}: the snapshots answer GET requests only`, 405);
 };
 var SNAPSHOT_FILES = { "README.md": "README.md", "docs/public/thumb.png": "thumb.png", "docs/public/icon.svg": "icon.svg" };
 function loadSnapshots(dir, { overlay = null } = {}) {
@@ -2327,19 +2580,19 @@ function loadSnapshots(dir, { overlay = null } = {}) {
     const base2 = join5(dir, entry);
     if (!statSync2(base2).isDirectory() || !existsSync3(join5(base2, "repo.json"))) continue;
     const variants = [];
-    const add = (path2, kind, block) => {
-      if (!existsSync3(join5(path2, "repo.json"))) return;
-      const repo = json(join5(path2, "repo.json"));
+    const add = (path3, kind, block) => {
+      if (!existsSync3(join5(path3, "repo.json"))) return;
+      const repo = json(join5(path3, "repo.json"));
       const o = over[repo.full_name];
       if (o?.add_topics) repo.topics = [...repo.topics ?? [], ...o.add_topics];
       const media = o?.thumb && overlay ? join5(overlay, "media", block, "thumb.png") : null;
       variants.push({
         kind,
         block,
-        dir: path2,
+        dir: path3,
         repo,
-        release: existsSync3(join5(path2, "release.json")) ? json(join5(path2, "release.json")) : null,
-        files: existsSync3(join5(path2, "files.json")) ? json(join5(path2, "files.json")) : {},
+        release: existsSync3(join5(path3, "release.json")) ? json(join5(path3, "release.json")) : null,
+        files: existsSync3(join5(path3, "files.json")) ? json(join5(path3, "files.json")) : {},
         thumb: media && existsSync3(media) ? media : null
       });
     };
@@ -2352,9 +2605,9 @@ function loadSnapshots(dir, { overlay = null } = {}) {
   }
   return repos;
 }
-function readVariantFile(v, path2) {
-  if (path2 === "docs/public/thumb.png" && v.thumb) return readFileSync3(v.thumb);
-  const name = SNAPSHOT_FILES[path2];
+function readVariantFile(v, path3) {
+  if (path3 === "docs/public/thumb.png" && v.thumb) return readFileSync3(v.thumb);
+  const name = SNAPSHOT_FILES[path3];
   return name ? maybe(join5(v.dir, name)) : null;
 }
 function replayClient(dir, { assets = null, overlay = null, variant = null } = {}) {
@@ -2381,10 +2634,10 @@ function replayClient(dir, { assets = null, overlay = null, variant = null } = {
     return r.variants.find((v) => v.kind === "main" && v.files.ref_kind === "default_branch") ?? r.variants.find((v) => v.kind === "head") ?? null;
   };
   const tagObject = (sha) => sha1(`tag object ${sha}`);
-  const rest = async (method, path2) => {
-    requests.push({ method, path: path2 });
-    if (method !== "GET") refuseMethod(method, path2);
-    const url = new URL(path2, "http://replay");
+  const rest = async (method, path3) => {
+    requests.push({ method, path: path3 });
+    if (method !== "GET") refuseMethod(method, path3);
+    const url = new URL(path3, "http://replay");
     const p = decodeURIComponent(url.pathname);
     let m;
     if (m = /^\/repositories\/(\d+)$/.exec(p)) {
@@ -2455,12 +2708,12 @@ function replayClient(dir, { assets = null, overlay = null, variant = null } = {
   const graphql = async () => {
     throw new APIError("graphql: the snapshots are read-only", 405);
   };
-  const asset = async (path2) => {
-    requests.push({ method: "GET", path: path2 });
-    const m = /\/releases\/assets\/(\d+)$/.exec(path2);
+  const asset = async (path3) => {
+    requests.push({ method: "GET", path: path3 });
+    const m = /\/releases\/assets\/(\d+)$/.exec(path3);
     if (!m || !assetFiles.has(Number(m[1]))) return null;
-    const file3 = assetFiles.get(Number(m[1]));
-    return file3 ? readFileSync3(file3) : Buffer.alloc(0);
+    const file2 = assetFiles.get(Number(m[1]));
+    return file2 ? readFileSync3(file2) : Buffer.alloc(0);
   };
   return { rest, graphql, asset, requests, repos };
 }
@@ -2474,15 +2727,15 @@ function localTapClient(dir, { catalog, gate, journal = join5(dir, ".brew-action
   const head = () => commits().at(-1)?.oid ?? ROOT_COMMIT;
   const tags = () => existsSync3(tagsFile) ? json(tagsFile) : {};
   const known = (sha) => sha === ROOT_COMMIT || commits().some((c) => c.oid === sha);
-  const inside = (path2) => {
-    const abs = resolve2(root, path2);
-    if (abs !== root && !abs.startsWith(root + sep)) throw new APIError(`${path2}: outside the tap`, 422);
-    if (abs === jdir || abs.startsWith(jdir + sep)) throw new APIError(`${path2}: the journal is not a file of the tap`, 422);
+  const inside = (path3) => {
+    const abs = resolve2(root, path3);
+    if (abs !== root && !abs.startsWith(root + sep)) throw new APIError(`${path3}: outside the tap`, 422);
+    if (abs === jdir || abs.startsWith(jdir + sep)) throw new APIError(`${path3}: the journal is not a file of the tap`, 422);
     return abs;
   };
   const prefix = `/repos/${catalog}`;
-  const rest = async (method, path2, body) => {
-    const url = new URL(path2, "http://local");
+  const rest = async (method, path3, body) => {
+    const url = new URL(path3, "http://local");
     const p = decodeURIComponent(url.pathname);
     if (!p.startsWith(`${prefix}/`)) return null;
     const sub = p.slice(prefix.length);
@@ -2495,7 +2748,7 @@ function localTapClient(dir, { catalog, gate, journal = join5(dir, ".brew-action
     if (method === "GET" && (m = /^\/contents\/(.+)$/.exec(sub))) {
       const ref = url.searchParams.get("ref");
       if (ref && !known(ref) && ref !== "main") return null;
-      if (ref && ref !== "main" && ref !== head()) throw new APIError(`GET ${path2}: the local tap keeps main only, not ${ref}`, 422);
+      if (ref && ref !== "main" && ref !== head()) throw new APIError(`GET ${path3}: the local tap keeps main only, not ${ref}`, 422);
       const abs = inside(m[1]);
       if (!existsSync3(abs)) return null;
       if (statSync2(abs).isDirectory()) {
@@ -2514,8 +2767,8 @@ function localTapClient(dir, { catalog, gate, journal = join5(dir, ".brew-action
     if (method === "POST" && sub === "/git/refs") {
       const tag = String(body?.ref ?? "").replace(/^refs\/tags\//, "");
       const all = tags();
-      if (all[tag]) throw new APIError(`POST ${path2}: 422 Reference already exists`, 422);
-      if (!known(body.sha)) throw new APIError(`POST ${path2}: 422 Object does not exist`, 422);
+      if (all[tag]) throw new APIError(`POST ${path3}: 422 Reference already exists`, 422);
+      if (!known(body.sha)) throw new APIError(`POST ${path3}: 422 Object does not exist`, 422);
       all[tag] = body.sha;
       mkdirSync2(jdir, { recursive: true });
       writeFileSync3(tagsFile, `${JSON.stringify(all, null, 2)}
@@ -2530,12 +2783,12 @@ function localTapClient(dir, { catalog, gate, journal = join5(dir, ".brew-action
     if (method === "GET" && sub === "/commits") {
       const all = commits();
       const at = all.findIndex((c) => c.oid === url.searchParams.get("sha"));
-      const file3 = url.searchParams.get("path");
-      const hit = all.slice(0, at + 1).reverse().find((c) => c.additions.includes(file3) || c.deletions.includes(file3));
+      const file2 = url.searchParams.get("path");
+      const hit = all.slice(0, at + 1).reverse().find((c) => c.additions.includes(file2) || c.deletions.includes(file2));
       return hit ? [{ sha: hit.oid }] : [];
     }
     if (method === "GET") return null;
-    throw new APIError(`${method} ${path2}: the local tap does not answer it`, 405);
+    throw new APIError(`${method} ${path3}: the local tap does not answer it`, 405);
   };
   const graphql = async (query, variables) => {
     const input2 = variables?.input;
@@ -2557,13 +2810,13 @@ function localTapClient(dir, { catalog, gate, journal = join5(dir, ".brew-action
     }
     for (const a of additions2) {
       const abs = inside(a.path);
-      mkdirSync2(dirname3(abs), { recursive: true });
+      mkdirSync2(dirname2(abs), { recursive: true });
       writeFileSync3(abs, Buffer.from(a.contents, "base64"));
     }
     for (const d of deletions) {
       const abs = inside(d.path);
       rmSync3(abs);
-      for (let up = dirname3(abs); up !== root && readdirSync3(up).length === 0; up = dirname3(up)) rmSync3(up, { recursive: true });
+      for (let up = dirname2(abs); up !== root && readdirSync3(up).length === 0; up = dirname2(up)) rmSync3(up, { recursive: true });
     }
     const message = input2.message.body ? `${input2.message.headline}
 
@@ -2588,36 +2841,9 @@ function clientsFromEnv(env, { token = "", githubToken = "", catalog = "" } = {}
   return { source, tap, offline, raw: offline || !github ? null : rawOwnership };
 }
 
-// scripts/history.mjs
-var HISTORY = "history";
-var historyDir = (name) => `${HISTORY}/${name}`;
-var historyPath = (name, tag) => `${historyDir(name)}/${tag}.json`;
-var utc = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
-function versionOf({ repositoryId, tag, sha = null, publishedAt = null, slogan: slogan2 = null, release = null, listedAt = null, notes = null, profile, writtenBy, pkg }) {
-  return {
-    schema: SCHEMA_VERSION,
-    type: TYPE,
-    profile,
-    repository_id: repositoryId,
-    tag,
-    sha: sha ?? null,
-    published_at: publishedAt ?? null,
-    listed_at: listedAt ?? null,
-    slogan: slogan2 ?? null,
-    links: { release: release ?? null },
-    notes: notes ?? null,
-    written_by: writtenBy,
-    package: pkg
-  };
-}
-function notesOf(neighbors) {
-  const n = (Array.isArray(neighbors) ? neighbors : []).find((x) => x?.type === "changelog" && typeof x.notes === "string");
-  return n ? { url: n.notes, slogan: n.slogan ?? null } : null;
-}
-
 // scripts/showcase.mjs
 var CONFIG = "hugs.json";
-var refuse6 = (message) => {
+var refuse5 = (message) => {
   throw new RefusedError(message);
 };
 function acceptsOf(text, { catalog }) {
@@ -2638,23 +2864,23 @@ async function checkShowcase(rest, catalog, ref) {
   const bytes = await tapFile(rest, catalog, CONFIG, ref);
   const text = bytes === null ? null : bytes.toString("utf8");
   const why = acceptsOf(text, { catalog });
-  if (why) refuse6(why);
+  if (why) refuse5(why);
   return JSON.parse(text);
 }
 
 // scripts/publish.mjs
 var sleep2 = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
-var refuse7 = (message) => {
+var refuse6 = (message) => {
   throw new RefusedError(message);
 };
 var revokedInTap = (name) => `${name} is revoked in the tap; a maintainer lifts the revocation first`;
 var isId3 = (id) => Number.isSafeInteger(id) && id > 0;
-function recordId(catalog, path2, bytes) {
+function recordId(catalog, path3, bytes) {
   const r = parseRecord(bytes);
-  if (r === null || typeof r !== "object" || Array.isArray(r)) refuse7(`${catalog}: ${path2} is not a JSON object; a maintainer has to look at it`);
+  if (r === null || typeof r !== "object" || Array.isArray(r)) refuse6(`${catalog}: ${path3} is not a JSON object; a maintainer has to look at it`);
   if (isId3(r.repository_id)) return r.repository_id;
   if (isFormer(r) && r.repository_id === void 0 && typeof r.repository === "string") return void 0;
-  refuse7(`${catalog}: ${path2} names no repository_id of a repository; a maintainer has to look at it`);
+  refuse6(`${catalog}: ${path3} names no repository_id of a repository; a maintainer has to look at it`);
 }
 async function recordsOf(rest, catalog, name, ref) {
   const out = [];
@@ -2663,9 +2889,9 @@ async function recordsOf(rest, catalog, name, ref) {
   const dir = historyDir(name);
   for (const e of await tapList(rest, catalog, dir, ref)) {
     const at = `${dir}/${e.name}`;
-    if (e.type !== "file" || !e.name.endsWith(".json")) refuse7(`${catalog}: ${at} is not a file of a version; a maintainer has to look at it`);
+    if (e.type !== "file" || !e.name.endsWith(".json")) refuse6(`${catalog}: ${at} is not a file of a version; a maintainer has to look at it`);
     const v = parseRecord(await tapFile(rest, catalog, at, ref));
-    if (v === null || typeof v !== "object" || !isId3(v.repository_id)) refuse7(`${catalog}: ${at} names no repository_id of a repository; a maintainer has to look at it`);
+    if (v === null || typeof v !== "object" || !isId3(v.repository_id)) refuse6(`${catalog}: ${at} names no repository_id of a repository; a maintainer has to look at it`);
     out.push({ path: at, id: v.repository_id });
   }
   return out;
@@ -2675,24 +2901,24 @@ async function owning(rest, catalog, name, head, repo, src = null) {
   try {
     entries = readOwnership(await tapFile(rest, catalog, FILE, head), { isName: isPackageName });
   } catch (err) {
-    if (err instanceof OwnershipError) refuse7(`${catalog}: ${err.message}`);
+    if (err instanceof OwnershipError) refuse6(`${catalog}: ${err.message}`);
     throw err;
   }
   const c = claim(entries, name, repo.id, repo.full_name);
-  if (c.status === "held") refuse7(heldBy(name, c.entry));
+  if (c.status === "held") refuse6(heldBy(name, c.entry));
   const line = entries.get(name);
   const records = await recordsOf(rest, catalog, name, head);
   for (const r of records) {
-    if (line && r.id !== void 0 && String(r.id) !== line.id) refuse7(`${catalog}: ${notHolder(r.path, r.id, name, line)}`);
+    if (line && r.id !== void 0 && String(r.id) !== line.id) refuse6(`${catalog}: ${notHolder(r.path, r.id, name, line)}`);
     if (!line && r.id !== repo.id) {
-      refuse7(`${catalog}: ${r.path} is of ${r.id === void 0 ? "a repository named only by name" : `repository ${r.id}`}, and ${FILE} has no line of ${name}; the tap is inconsistent, a maintainer fixes it`);
+      refuse6(`${catalog}: ${r.path} is of ${r.id === void 0 ? "a repository named only by name" : `repository ${r.id}`}, and ${FILE} has no line of ${name}; the tap is inconsistent, a maintainer fixes it`);
     }
   }
   if (!line && !records.some((r) => r.path === recordPath(name))) {
-    for (const k of Object.values(KINDS2)) {
+    for (const k of Object.values(KINDS)) {
       const p = `${k.dir}/${name}.rb`;
       const b = await tapFile(rest, catalog, p, head);
-      if (b && !await installsFrom(b.toString("utf8"), repo, src)) refuse7(`${catalog}: ${p} is in the tap, and neither ${FILE} nor a card of this repository says whose ${name} is; the tap is inconsistent, a maintainer fixes it`);
+      if (b && !await installsFrom(b.toString("utf8"), repo, src)) refuse6(`${catalog}: ${p} is in the tap, and neither ${FILE} nor a card of this repository says whose ${name} is; the tap is inconsistent, a maintainer fixes it`);
     }
   }
   return c.status === "yours" ? null : { bytes: Buffer.from(formatOwnership(c.entries)), notice: c.notice };
@@ -2712,27 +2938,27 @@ var publisherVersion = (publisher, publishers = [PUBLISHER]) => {
 };
 async function sourceRepository(rest, repository, repositoryId) {
   const repo = await rest("GET", `/repos/${repository}`);
-  if (!repo) refuse7(`${repository}: the repository is not readable with the github-token`);
-  if (repositoryId && Number(repositoryId) !== repo.id) refuse7(`${repository} has id ${repo.id}, but the workflow runs in repository ${repositoryId}`);
+  if (!repo) refuse6(`${repository}: the repository is not readable with the github-token`);
+  if (repositoryId && Number(repositoryId) !== repo.id) refuse6(`${repository} has id ${repo.id}, but the workflow runs in repository ${repositoryId}`);
   return repo;
 }
 async function sourceRelease(src, repository, tag, sha = "") {
   const release = await releaseOf(src.rest, repository, tag);
-  if (!release) refuse7(`${repository}: no published release ${tag}; run the brew job after the release is published`);
-  if (release.prerelease) refuse7(`${repository} ${tag}: GitHub marks the release as a prerelease; the tap takes stable releases only`);
+  if (!release) refuse6(`${repository}: no published release ${tag}; run the brew job after the release is published`);
+  if (release.prerelease) refuse6(`${repository} ${tag}: GitHub marks the release as a prerelease; the tap takes stable releases only`);
   const commit = await tagCommit(src.rest, repository, tag);
-  if (!commit) refuse7(`${repository}: no tag ${tag}, or it names no commit`);
-  if (sha && sha !== commit) refuse7(`${repository} ${tag} points at ${commit}, but the workflow runs on ${sha}`);
+  if (!commit) refuse6(`${repository}: no tag ${tag}, or it names no commit`);
+  if (sha && sha !== commit) refuse6(`${repository} ${tag} points at ${commit}, but the workflow runs on ${sha}`);
   const checksums = await checksumsOf(src, repository, release);
   return { release, assets: new Set((release.assets || []).map((a) => a.name)), sha: commit, checksums };
 }
 function acceptedNeighbors(input2, { catalog, name, cue, check: check2 = vet, warn }) {
   const accepted = neighborsOf(input2, { catalog });
   for (const w of accepted.warnings) warn(`${name}: ${w}`);
-  if (accepted.errors.length) refuse7(`${name}: ${accepted.errors.join("; ")}`);
+  if (accepted.errors.length) refuse6(`${name}: ${accepted.errors.join("; ")}`);
   if (accepted.neighbors.length) {
     const invalid = check2(cue, JSON.stringify(accepted.neighbors), "#Neighbors");
-    if (invalid.length) refuse7(`${name}: links: a link of no form of the contract (#Neighbor):
+    if (invalid.length) refuse6(`${name}: links: a link of no form of the contract (#Neighbor):
 ${invalid.join("\n")}`);
   }
   return accepted.neighbors;
@@ -2741,7 +2967,7 @@ function checkServiceInputs(facts, { serviceUrl = "", serviceOpen = "" }) {
   if (serviceUrl && !SERVICE_URL.test(serviceUrl)) throw new UsageError(`service-url ${serviceUrl} is not http://<name>.localhost:<port>/`);
   if (serviceOpen && (serviceOpen !== serviceOpen.trim() || /\s{2}|[\p{Cc}]/u.test(serviceOpen))) throw new UsageError("service-open: one line of text with single spaces");
   const why = inapplicable(facts, { serviceUrl, serviceOpen });
-  if (why) refuse7(why);
+  if (why) refuse6(why);
 }
 async function publish(opts, deps = {}) {
   const { log, notice, warn, count } = logger(deps);
@@ -2750,7 +2976,7 @@ async function publish(opts, deps = {}) {
   const caller = opts.callerRepository;
   let tag = opts.sourceTag;
   const kind = opts.kind;
-  if (!KINDS2[kind]) throw new UsageError(`kind must be formula or cask, not ${kind}`);
+  if (!KINDS[kind]) throw new UsageError(`kind must be formula or cask, not ${kind}`);
   if (!REPOSITORY.test(caller || "")) throw new UsageError(`the caller repository ${caller} is not owner/name`);
   if (!REPOSITORY.test(catalog || "")) throw new UsageError(`catalog-repository ${catalog || "(none)"} is not owner/name: name the tap, e.g. acme/homebrew-tap`);
   if (!opts.publisher) throw new UsageError("the publisher is not known");
@@ -2759,14 +2985,14 @@ async function publish(opts, deps = {}) {
   const src = deps.sourceClient;
   if (!tag) {
     tag = await latestStable(src.rest, caller);
-    if (!tag) refuse7(`${caller} has no stable vX.Y.Z release to publish again`);
+    if (!tag) refuse6(`${caller} has no stable vX.Y.Z release to publish again`);
     log(`tag: empty input, the latest stable release of ${caller} is ${tag}`);
   }
   if (!parseVersion(tag) && !isPrerelease(tag)) throw new UsageError(`tag ${tag}: release tags look like vX.Y.Z`);
-  const label = KINDS2[kind].label;
-  const path2 = packagePath(kind, name);
+  const label = KINDS[kind].label;
+  const path3 = packagePath(kind, name);
   const ctag = releaseTag(name, tag);
-  const base2 = { name, version: tag, "catalog-tag": ctag, kind, path: path2 };
+  const base2 = { name, version: tag, "catalog-tag": ctag, kind, path: path3 };
   const done = (decision, fields) => {
     log(`decision: ${decision}${opts.dryRun ? " (dry run, nothing written)" : ""}`);
     return { ...base2, decision, changed: false, "catalog-commit": "", warnings: count(), ...fields };
@@ -2779,7 +3005,7 @@ async function publish(opts, deps = {}) {
   log(`${catalog} is a tap of contract 1 and later`);
   const repo = await sourceRepository(src.rest, caller, opts.repositoryId);
   const gate = await admitted({ rest: cat.rest, catalog, repository: caller, repositoryId: repo.id });
-  if (gate.status !== "admitted") refuse7(gate.reason);
+  if (gate.status !== "admitted") refuse6(gate.reason);
   log(`${catalog} admits ${caller}`);
   if (gate.warning) warn(gate.warning, { title: VARIABLE, command: gate.command });
   const mark = await releaseMark(src.rest, caller, tag);
@@ -2791,20 +3017,20 @@ async function publish(opts, deps = {}) {
   if (!release.checksums) log(`${caller} ${tag} has no checksums file: the sums of the ${label} are not compared with it`);
   const now = deps.now || (() => /* @__PURE__ */ new Date());
   const startHead = await headOf(cat.rest, catalog);
-  const held2 = (await tapFile(cat.rest, catalog, path2, startHead))?.toString("utf8") ?? null;
-  if (held2 !== null && isRevoked(held2)) refuse7(revokedInTap(name));
+  const held2 = (await tapFile(cat.rest, catalog, path3, startHead))?.toString("utf8") ?? null;
+  if (held2 !== null && isRevoked(held2)) refuse6(revokedInTap(name));
   await owning(cat.rest, catalog, name, startHead, repo, src.rest);
   const heldVersion = held2 === null ? null : packageVersion(held2);
   if (heldVersion && parseVersion(`v${heldVersion}`) && compareVersions(`v${heldVersion}`, tag) > 0) {
-    return olderTag({ opts, deps, name, tag, kind, path: path2, repo, release, base: base2, done, log, notice, warn, now });
+    return olderTag({ opts, deps, name, tag, kind, path: path3, repo, release, base: base2, done, log, notice, warn, now });
   }
   let text = opts.text;
   if (text === null || text === void 0) {
-    if (heldVersion !== tag.slice(1)) refuse7(`no ${label} of ${tag}: the artifact of the release run is not here${held2 === null ? ` and ${catalog} has no ${path2}` : `, and ${catalog} holds ${path2} of ${heldVersion ?? "an unknown version"}`}; publish from the release run`);
-    log(`${opts.file || path2}: not in the workspace; the ${label} of ${tag} is the tap's ${path2}`);
+    if (heldVersion !== tag.slice(1)) refuse6(`no ${label} of ${tag}: the artifact of the release run is not here${held2 === null ? ` and ${catalog} has no ${path3}` : `, and ${catalog} holds ${path3} of ${heldVersion ?? "an unknown version"}`}; publish from the release run`);
+    log(`${opts.file || path3}: not in the workspace; the ${label} of ${tag} is the tap's ${path3}`);
     text = held2;
   } else if (held2 !== null && heldVersion === tag.slice(1) && held2 !== text) {
-    refuse7(`${catalog} holds ${path2} of ${tag} with other content: the artifact of a version never changes; a maintainer has to look at it`);
+    refuse6(`${catalog} holds ${path3} of ${tag} with other content: the artifact of a version never changes; a maintainer has to look at it`);
   }
   const facts = factsOf(text, kind, name);
   checkServiceInputs(facts, opts);
@@ -2816,8 +3042,8 @@ async function publish(opts, deps = {}) {
     if (found?.id === repo.id) fileRepository = former;
   }
   const problems = checkPackage(text, { kind, name, tag, repository: fileRepository, assets: release.assets, checksums: release.checksums });
-  if (problems.length) refuse7(`${opts.file || path2}: ${problems.join("; ")}`);
-  log(`${caller} ${tag} (${release.sha.slice(0, 12)}) \u2192 ${catalog} ${path2}`);
+  if (problems.length) refuse6(`${opts.file || path3}: ${problems.join("; ")}`);
+  log(`${caller} ${tag} (${release.sha.slice(0, 12)}) \u2192 ${catalog} ${path3}`);
   const built = await coreAt(src.rest, repo, { tag, sha: release.sha, release: release.release });
   for (const d of built.diagnostics) warn(`${name}: ${diagnosticText(d)}`);
   const service = serviceOf(facts, opts);
@@ -2829,10 +3055,10 @@ async function publish(opts, deps = {}) {
   const record = recordOf({ profile: "published", writtenBy: opts.publisher, name, core: built.core, pkg: kind, service, facts: cardFacts(text, kind), neighbors });
   const bytes = Buffer.from(canonical(record));
   const invalid = (deps.vet || vet)(cue, bytes.toString("utf8"), "#BrewRecord");
-  if (invalid.length) refuse7(`the record of ${name} does not pass the contract (#BrewRecord):
+  if (invalid.length) refuse6(`the record of ${name} does not pass the contract (#BrewRecord):
 ${invalid.join("\n")}`);
   const dir = recordDir(name);
-  const files = /* @__PURE__ */ new Map([[path2, Buffer.from(text)], [recordPath(name), bytes]]);
+  const files = /* @__PURE__ */ new Map([[path3, Buffer.from(text)], [recordPath(name), bytes]]);
   if (built.files.thumb) files.set(`${dir}/thumb.png`, built.files.thumb);
   if (built.files.icon) files.set(`${dir}/icon.svg`, built.files.icon);
   const before2 = parseRecord(await tapFile(cat.rest, catalog, recordPath(name), await headOf(cat.rest, catalog)));
@@ -2842,7 +3068,7 @@ ${invalid.join("\n")}`);
   const tagged = await existingTag(cat.rest, catalog, ctag, who);
   const hpath = historyPath(name, tag);
   const hbefore = parseRecord(await tapFile(cat.rest, catalog, hpath, startHead));
-  if (hbefore?.sha && hbefore.sha !== release.sha) refuse7(`${catalog}: ${hpath} names ${hbefore.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`);
+  if (hbefore?.sha && hbefore.sha !== release.sha) refuse6(`${catalog}: ${hpath} names ${hbefore.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`);
   const listedAt = hbefore?.listed_at ?? (tagged ? await tagDate(cat.rest, catalog, tagged) : null) ?? utc(now());
   const version = versionOf({
     repositoryId: repo.id,
@@ -2858,7 +3084,7 @@ ${invalid.join("\n")}`);
     pkg: kind
   });
   const vinvalid = (deps.vet || vet)(cue, canonical(version), "#BrewVersion");
-  if (vinvalid.length) refuse7(`the file of version ${tag} of ${name} does not pass the contract (#BrewVersion):
+  if (vinvalid.length) refuse6(`the file of version ${tag} of ${name} does not pass the contract (#BrewVersion):
 ${vinvalid.join("\n")}`);
   files.set(hpath, Buffer.from(canonical(version)));
   const textBytes = Buffer.from(text);
@@ -2873,9 +3099,9 @@ ${vinvalid.join("\n")}`);
     const owned = await owning(cat.rest, catalog, name, head, repo, src.rest);
     if (owned) want.set(FILE, owned.bytes);
     const other = packagePath(otherKind(kind), name);
-    if (await read(other)) refuse7(`${catalog} holds ${other}: a name is either a Formula or a Cask; a maintainer moves it first`);
-    const current = (await read(path2))?.toString("utf8") ?? null;
-    if (current !== null && isRevoked(current)) refuse7(revokedInTap(name));
+    if (await read(other)) refuse6(`${catalog} holds ${other}: a name is either a Formula or a Cask; a maintainer moves it first`);
+    const current = (await read(path3))?.toString("utf8") ?? null;
+    if (current !== null && isRevoked(current)) refuse6(revokedInTap(name));
     if (current !== null) {
       const sources = sourcesOf(current);
       if (sources.size === 1 && !who.sources.some((x) => sources.has(x.toLowerCase()))) {
@@ -2886,18 +3112,18 @@ ${vinvalid.join("\n")}`);
       const ours2 = who.sources.map((x) => x.toLowerCase());
       if (sources.size !== 1 || !ours2.some((x) => sources.has(x))) {
         const from = [...sources].filter((x) => !ours2.includes(x)).join(", ");
-        refuse7(`${catalog}: ${path2} installs from ${from}, not from the releases of ${caller}; set the name input, or a maintainer moves it`);
+        refuse6(`${catalog}: ${path3} installs from ${from}, not from the releases of ${caller}; set the name input, or a maintainer moves it`);
       }
       const have = packageVersion(current);
       if (have && parseVersion(`v${have}`) && compareVersions(`v${have}`, tag) > 0) {
-        refuse7(`${catalog}: ${name} ${have} was published meanwhile, newer than ${tag}; run it again to write the file of ${tag} only`);
+        refuse6(`${catalog}: ${name} ${have} was published meanwhile, newer than ${tag}; run it again to write the file of ${tag} only`);
       }
-      if (have === tag.slice(1) && !Buffer.from(current).equals(textBytes)) refuse7(`${catalog} holds ${path2} of ${tag} with other content: the artifact of a version never changes; a maintainer has to look at it`);
+      if (have === tag.slice(1) && !Buffer.from(current).equals(textBytes)) refuse6(`${catalog} holds ${path3} of ${tag} with other content: the artifact of a version never changes; a maintainer has to look at it`);
     }
     const hnow = parseRecord(await read(hpath));
     const rnow = parseRecord(await read(recordPath(name)));
-    if ((isCard(rnow) || isFormer(rnow)) && rnow.tag === tag && rnow.sha && rnow.sha !== release.sha) refuse7(`${catalog}: ${recordPath(name)} names ${rnow.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`);
-    if (hnow?.sha && hnow.sha !== release.sha) refuse7(`${catalog}: ${hpath} names ${hnow.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`);
+    if ((isCard(rnow) || isFormer(rnow)) && rnow.tag === tag && rnow.sha && rnow.sha !== release.sha) refuse6(`${catalog}: ${recordPath(name)} names ${rnow.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`);
+    if (hnow?.sha && hnow.sha !== release.sha) refuse6(`${catalog}: ${hpath} names ${hnow.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`);
     if (hnow?.listed_at && hnow.listed_at !== version.listed_at) want.set(hpath, Buffer.from(canonical({ ...version, listed_at: hnow.listed_at })));
     const recordBytes = await read(recordPath(name));
     const recorded = parseRecord(recordBytes);
@@ -2905,12 +3131,12 @@ ${vinvalid.join("\n")}`);
     const theirs = publisherVersion(recorded?.written_by, publishers);
     if (current !== null && packageVersion(current) === tag.slice(1) && recorded?.profile === "published" && recorded?.tag === tag && ours && theirs && compareVersions(theirs, ours) > 0) {
       notice(`${recordPath(name)} of ${tag} was written by ${recorded.written_by}, newer than ${opts.publisher}; nothing to do`);
-      const sha2 = tagged ? keepTag() : opts.dryRun ? "" : await tagHeld(cat.rest, catalog, ctag, [recordPath(name), path2], head, who, { log, warn });
+      const sha2 = tagged ? keepTag() : opts.dryRun ? "" : await tagHeld(cat.rest, catalog, ctag, [recordPath(name), path3], head, who, { log, warn });
       return done("unchanged", { "tagged-commit": sha2 });
     }
     const additions2 = [];
     for (const [p, b] of want) {
-      const was = p === path2 ? current === null ? null : Buffer.from(current) : p === recordPath(name) ? recordBytes : await read(p);
+      const was = p === path3 ? current === null ? null : Buffer.from(current) : p === recordPath(name) ? recordBytes : await read(p);
       if (was && (was.equals(b) || p.endsWith(".json") && sameRecord(parseRecord(was), parseRecord(b)))) continue;
       additions2.push({ path: p, contents: b.toString("base64") });
       if (p.endsWith(".png") || p.endsWith(".svg")) log(`${p}: ${was ? "replaced" : "added"}, ${b.length} bytes`);
@@ -2920,7 +3146,7 @@ ${diff(was?.toString("utf8") ?? "", b.toString("utf8"))}`);
     const deletions = [];
     for (const e of await tapList(cat.rest, catalog, dir, head)) {
       if (want.has(e.path)) continue;
-      if (e.type !== "file") refuse7(`${catalog}: ${e.path} is not a file; a maintainer has to look at it`);
+      if (e.type !== "file") refuse6(`${catalog}: ${e.path} is not a file; a maintainer has to look at it`);
       deletions.push({ path: e.path });
       log(`${e.path}: removed, the record names ${MEDIA.includes(e.name) ? "none" : "only index.json, thumb.png and icon.svg"}`);
     }
@@ -2928,7 +3154,7 @@ ${diff(was?.toString("utf8") ?? "", b.toString("utf8"))}`);
       log(`${catalog} already holds this ${label} and its record`);
       if (tagged) return done("unchanged", { "tagged-commit": keepTag() });
       if (opts.dryRun) return done("unchanged");
-      const sha2 = await tagHeld(cat.rest, catalog, ctag, [recordPath(name), path2], head, who, { log, warn });
+      const sha2 = await tagHeld(cat.rest, catalog, ctag, [recordPath(name), path3], head, who, { log, warn });
       return done("unchanged", { "tagged-commit": sha2 });
     }
     if (opts.dryRun) {
@@ -2944,7 +3170,7 @@ ${diff(was?.toString("utf8") ?? "", b.toString("utf8"))}`);
       deletions
     });
     if (!created) {
-      if (attempt >= ATTEMPTS) refuse7(`main of ${catalog} kept moving; ${ATTEMPTS} attempts failed, run it again`);
+      if (attempt >= ATTEMPTS) refuse6(`main of ${catalog} kept moving; ${ATTEMPTS} attempts failed, run it again`);
       log(`main moved while publishing (attempt ${attempt}); retrying`);
       await wait(backoff(attempt));
       continue;
@@ -2960,13 +3186,13 @@ async function tagDate(rest, catalog, sha) {
   const d = c?.commit?.committer?.date ?? c?.commit?.author?.date;
   return d ? utc(d) : null;
 }
-async function olderTag({ opts, deps, name, tag, kind, path: path2, repo, release, base: base2, done, log, notice, warn, now }) {
+async function olderTag({ opts, deps, name, tag, kind, path: path3, repo, release, base: base2, done, log, notice, warn, now }) {
   const cat = deps.catalogClient;
   const src = deps.sourceClient;
   const catalog = opts.catalog;
   const caller = opts.callerRepository;
   const wait = deps.wait || sleep2;
-  log(`${catalog} holds a newer ${name} than ${tag}: only ${historyPath(name, tag)} is written; the record, ${path2} and the tags stay`);
+  log(`${catalog} holds a newer ${name} than ${tag}: only ${historyPath(name, tag)} is written; the record, ${path3} and the tags stay`);
   const built = await coreAt(src.rest, repo, { tag, sha: release.sha, release: release.release });
   const hpath = historyPath(name, tag);
   const cue = deps.cue || await requireCue();
@@ -2975,13 +3201,13 @@ async function olderTag({ opts, deps, name, tag, kind, path: path2, repo, releas
     const head = await headOf(cat.rest, catalog);
     const before2 = parseRecord(await tapFile(cat.rest, catalog, hpath, head));
     const recorded = parseRecord(await tapFile(cat.rest, catalog, recordPath(name), head));
-    if (!isCard(recorded)) refuse7(`${catalog} has no card of contract 1 for ${name}; publish its current version first, then ${tag} writes its file of the version`);
+    if (!isCard(recorded)) refuse6(`${catalog} has no card of contract 1 for ${name}; publish its current version first, then ${tag} writes its file of the version`);
     const owned = await owning(cat.rest, catalog, name, head, repo, src.rest);
-    if (before2?.sha && before2.sha !== release.sha) refuse7(`${catalog}: ${hpath} names ${before2.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`);
+    if (before2?.sha && before2.sha !== release.sha) refuse6(`${catalog}: ${hpath} names ${before2.sha}, but ${tag} points at ${release.sha}; a version never changes its commit`);
     const ctag = releaseTag(name, tag);
     const tref = await cat.rest("GET", `/repos/${catalog}/git/ref/tags/${ctag}`);
     const listedAt = before2?.listed_at ?? (tref?.object?.type === "commit" ? await tagDate(cat.rest, catalog, tref.object.sha) : null);
-    if (recorded.tag === tag && recorded.sha !== release.sha) refuse7(`${catalog}: ${recordPath(name)} names ${recorded.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`);
+    if (recorded.tag === tag && recorded.sha !== release.sha) refuse6(`${catalog}: ${recordPath(name)} names ${recorded.sha} for ${tag}, but it points at ${release.sha}; a version never changes its commit`);
     const of = recorded.tag === tag;
     if (of) log(`${recordPath(name)} is of ${tag}: its file of the version follows the record`);
     const version = of ? versionOf({
@@ -3011,7 +3237,7 @@ async function olderTag({ opts, deps, name, tag, kind, path: path2, repo, releas
     });
     const bytes = Buffer.from(canonical(version));
     const invalid = (deps.vet || vet)(cue, bytes.toString("utf8"), "#BrewVersion");
-    if (invalid.length) refuse7(`the file of version ${tag} of ${name} does not pass the contract (#BrewVersion):
+    if (invalid.length) refuse6(`the file of version ${tag} of ${name} does not pass the contract (#BrewVersion):
 ${invalid.join("\n")}`);
     if (before2 && sameRecord(before2, version) && !owned) {
       log(`${catalog} already holds ${hpath}`);
@@ -3036,7 +3262,7 @@ ${diff(before2 ? canonical(before2) : "", bytes.toString("utf8"))}`);
       deletions: []
     });
     if (!created) {
-      if (attempt >= ATTEMPTS) refuse7(`main of ${catalog} kept moving; ${ATTEMPTS} attempts failed, run it again`);
+      if (attempt >= ATTEMPTS) refuse6(`main of ${catalog} kept moving; ${ATTEMPTS} attempts failed, run it again`);
       await wait(backoff(attempt));
       continue;
     }
@@ -3094,18 +3320,18 @@ function packageFile(env, at) {
     throw new UsageError(given.length ? "formula and cask exclude each other" : "one of the inputs formula or cask is required, e.g. formula: dist/homebrew/Formula/<name>.rb");
   }
   const kind = given[0];
-  const file3 = input(kind, env);
-  if (!file3.endsWith(".rb")) throw new UsageError(`${kind} ${file3}: a Ruby file, <name>.rb`);
+  const file2 = input(kind, env);
+  if (!file2.endsWith(".rb")) throw new UsageError(`${kind} ${file2}: a Ruby file, <name>.rb`);
   let text;
   try {
-    text = readFileSync4(at(file3), "utf8");
+    text = readFileSync4(at(file2), "utf8");
   } catch (err) {
-    if (err.code === "ENOENT") return { kind, file: file3, text: null };
-    throw new UsageError(`${kind} ${file3}: ${err.message}`);
+    if (err.code === "ENOENT") return { kind, file: file2, text: null };
+    throw new UsageError(`${kind} ${file2}: ${err.message}`);
   }
-  return { kind, file: file3, text };
+  return { kind, file: file2, text };
 }
-var COMMANDS = ["check", "publish", "link"];
+var COMMANDS = ["check", "publish", "link", "vet"];
 var FOREIGN = {
   check: ["tag", "dry-run", "links", "link-file"],
   publish: ["link-file"],
@@ -3132,10 +3358,21 @@ async function main(env = process.env, deps = {}) {
     print(message, how);
   };
   let summary = "";
+  const command = input("command", env) || "publish";
   try {
-    const command = input("command", env) || "publish";
     if (command === "describe") throw new UsageError("describe is no command of the action any more: it fills a tap once, locally (npx \u2026 describe --hub <tap>); a project publishes again by hand instead (cd.hub.yml)");
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be one of ${COMMANDS.join(", ")}, not ${command}`);
+    if (command === "vet") {
+      const root = at(input("path", env) || ".");
+      if (!statSync3(root, { throwIfNoEntry: false })?.isDirectory()) throw new RefusedError(`${root}: no such directory; name the root of the tap`);
+      const result = await checkCatalog(root, { cue: () => ensureCue({ env }) });
+      for (const problem of result.problems) log(annotation("error", problem));
+      for (const note2 of result.warnings) warning2(note2);
+      const ok = result.problems.length === 0;
+      writeOutputs({ decision: ok ? "pass" : "refuse", changed: false }, env);
+      log(ok ? `OK ${result.count} record(s)` : `FAIL ${result.count} record(s), ${result.problems.length} problem(s)`);
+      return ok ? 0 : 1;
+    }
     const foreign = FOREIGN[command].filter((n) => input(n, env) && !(n === "dry-run" && input(n, env) === "false"));
     if (foreign.length) throw new UsageError(`${command} does not take the input(s): ${foreign.join(", ")}`);
     const catalog = input("catalog-repository", env);
@@ -3147,13 +3384,13 @@ async function main(env = process.env, deps = {}) {
     if (command === "link") {
       const given = ["formula", "cask"].filter((k) => input(k, env));
       if (given.length !== 1) throw new UsageError(given.length ? "formula and cask exclude each other" : "one of the inputs formula or cask is required, as for publish");
-      const file3 = input(given[0], env);
+      const file2 = input(given[0], env);
       const answer = await link(
         {
           catalog,
           repository: env.GITHUB_REPOSITORY,
           kind: given[0],
-          name: input("name", env) || basename2(file3, ".rb"),
+          name: input("name", env) || basename2(file2, ".rb"),
           tag: input("tag", env),
           cwd: workspace
         },
@@ -3165,7 +3402,7 @@ async function main(env = process.env, deps = {}) {
         const text = JSON.stringify(answer.link);
         log(`link: ${text}`);
         if (target) {
-          mkdirSync3(dirname4(at(target)), { recursive: true });
+          mkdirSync3(dirname3(at(target)), { recursive: true });
           writeFileSync4(at(target), `${text}
 `);
         }
@@ -3178,13 +3415,13 @@ async function main(env = process.env, deps = {}) {
     }
     if (command === "publish") {
       if (!input("token", env) && !clients.offline) throw new UsageError("publish needs the input token");
-      const { kind, file: file3, text } = packageFile(env, at);
+      const { kind, file: file2, text } = packageFile(env, at);
       out = await publish(
         {
           kind,
-          file: file3,
+          file: file2,
           text,
-          name: input("name", env) || basename2(file3, ".rb"),
+          name: input("name", env) || basename2(file2, ".rb"),
           // empty: the latest stable vX.Y.Z of the repository
           sourceTag: input("tag", env),
           // the released commit is the one the workflow runs on only when it
@@ -3226,6 +3463,7 @@ async function main(env = process.env, deps = {}) {
     summary = summaryOf(command, out, catalog, boolean("dry-run", env));
     return 0;
   } catch (err) {
+    if (command === "vet") writeOutputs({ decision: "refuse", changed: false }, env);
     log(annotation("error", err.message));
     if (!(err instanceof UsageError || err instanceof RefusedError || err instanceof CueError || err?.status !== void 0)) log(escape(err.stack || ""));
     return err instanceof UsageError ? 2 : 1;

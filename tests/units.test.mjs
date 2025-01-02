@@ -15,7 +15,7 @@ import { caveatsAddress, factsOf, inapplicable, kindAgainstFact, serviceOf } fro
 import { occupancy } from '../scripts/check.mjs'
 import { releaseSource } from '../scripts/describe.mjs'
 import { historyPath, notesOf, utc, versionOf } from '../scripts/history.mjs'
-import { CUE_VERSION, CueError, ensureCue } from '../scripts/cue.mjs'
+import { CUE_VERSION, CueError, ensureCue } from '@octolab/hugs/cue'
 import { decide, FORM_ERROR, FORM_GUARD, registration, registryOf, sharing, VARIABLE } from '../scripts/gate.mjs'
 import { RefusedError } from '../scripts/package.mjs'
 import { neighborsOf, refOf } from '../scripts/link.mjs'

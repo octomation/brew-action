@@ -22,11 +22,16 @@ inputs:
     description: >-
       check (before the tag: the record the catalog would get, refusals and
       warnings), publish (after the release: the package and its record),
-      or link (the #BrewRef the other showcases keep about the package). describe
+      link (the #BrewRef the other showcases keep about the package), or vet
+      (check a tap checkout). describe
       is no command of the action: it fills a tap once, locally, with the
       command line (brew-action describe --hub <tap> --catalog <owner/name>).
     required: false
     default: publish
+  path:
+    description: vet. Path to the showcase checkout, relative to the workspace or absolute.
+    required: false
+    default: .
   token:
     description: >-
       publish: token of the tap, minted without permission-* inputs; it
@@ -42,7 +47,7 @@ inputs:
       the tap publish writes into and check reads. publish refuses a tap
       whose hugs.json is missing, of another type than brew, or takes a
       contract older than 1. The action names no tap or site of its own.
-    required: true
+    required: false
   formula:
     description: >-
       Path of the Formula, relative to the workspace, e.g.
@@ -114,9 +119,9 @@ outputs:
       publish again with nothing changed: no commit), history (a tag older
       than the tap's: only the file of its version) or skip (the tap does
       not publish this tag: a prerelease, a draft or prerelease release).
-      check: pass or refuse (a refusal fails the step). link: link or none.
+      check and vet: pass or refuse (a refusal fails the step). link: link or none.
   changed:
-    description: Whether this run wrote a commit to the tap; false for check and link.
+    description: Whether this run wrote a commit to the tap; false for check, link and vet.
   catalog-commit:
     description: publish, the tap's commit this run wrote, with the package and its record, or the file of the version; empty when nothing was committed (unchanged, skip, a dry run).
   catalog-tag:

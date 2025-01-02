@@ -184,7 +184,7 @@ test('a refusal exits 1, a usage error 2, both as one ::error:: line', async () 
     [{ formula: FORMULA, token: '' }, /publish needs the input token/],
     [{ formula: FORMULA, 'catalog-repository': '' }, /the action needs the input catalog-repository/],
     [{ command: 'describe' }, /describe is no command of the action any more: it fills a tap once, locally/],
-    [{ command: 'bogus' }, /command must be one of check, publish, link, not bogus/],
+    [{ command: 'bogus' }, /command must be one of check, publish, link, vet, not bogus/],
     [{ formula: FORMULA, 'link-file': 'link.json' }, /publish does not take the input\(s\): link-file/],
     [{ command: 'link', formula: FORMULA, links: '[]' }, /link does not take the input\(s\): links/],
     [{ command: 'link', formula: FORMULA, 'service-url': 'http://hello.localhost:17999/' }, /link does not take the input\(s\): service-url/],

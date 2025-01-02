@@ -15,17 +15,17 @@
 // yours, free (the first publication claims it), or held by another
 // repository, a refusal; a file it cannot read is a warning, never a pass.
 
-import { workingGuide } from './project.mjs'
+import { workingGuide } from '@octolab/hugs/project'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 
 import { cardFacts, channelWarnings, NO_PLATFORMS, factsOf, inapplicable, kindAgainstFact, serviceOf, SERVICE_URL } from './channel.mjs'
-import { coreOf, DICTIONARY, forChannel, unknownAxes } from './core.mjs'
+import { coreOf, DICTIONARY, unknownAxes } from './core.mjs'
 import { admitted, VARIABLE } from './gate.mjs'
 import { diagnosticText } from './log.mjs'
 import { earlyCheck, UNCHECKED } from './ownership.mjs'
 import { checkName, isPackageName, KINDS, packagePath, REPOSITORY, UsageError } from './package.mjs'
-import { CHANNEL, FILES } from './source.mjs'
+import { FILES } from './source.mjs'
 import { tapFile } from './tap.mjs'
 
 // TOPICS is how many topics GitHub keeps on a repository.
@@ -83,10 +83,13 @@ export async function check(opts, deps = {}) {
   if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) refusals.push(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`)
 
   // the core from the working copy, without a release
-  const { core, diagnostics } = forChannel(
-    coreOf({ repo, previewGuide: () => workingGuide(cwd), release: null, readme: readLocal(cwd, FILES.readme), thumb: readLocal(cwd, FILES.thumb), icon: readLocal(cwd, FILES.icon) }),
-    CHANNEL,
-  )
+  const { core, diagnostics } = coreOf({
+    repo,
+    previewGuide: () => workingGuide(cwd),
+    readme: readLocal(cwd, FILES.readme),
+    thumb: readLocal(cwd, FILES.thumb),
+    icon: readLocal(cwd, FILES.icon),
+  })
 
   // the package: a snapshot build's file, else the tap's of the name
   let facts = null

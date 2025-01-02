@@ -6,6 +6,10 @@ import { readFileSync as readFileSync5 } from "node:fs";
 import { basename as basename2, resolve as resolve3 } from "node:path";
 import { parseArgs } from "node:util";
 
+// node_modules/@octolab/hugs/record-core/project.mjs
+import { constants, closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { join } from "node:path";
+
 // node_modules/@octolab/hugs/record-core/fields.mjs
 var WS = "\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
 var RE_WS = new RegExp(`[${WS}]`, "u");
@@ -392,8 +396,15 @@ function readme(text) {
 // node_modules/@octolab/hugs/record-core/guides.mjs
 var file = ".github/hugs.json";
 var limit = 4096;
+var DeclarationError = class extends Error {
+  constructor(field, message) {
+    super(message);
+    this.name = "DeclarationError";
+    this.field = field;
+  }
+};
 var refuse = (reason) => {
-  throw new Error(`${file}: ${reason}`);
+  throw new DeclarationError("project.guides", `${file}: ${reason}`);
 };
 var path = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*(\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*\/?$/;
 var plain = (value) => value && typeof value === "object" && !Array.isArray(value);
@@ -417,11 +428,15 @@ function additions(project, topics = [], bytes) {
   const series = (topics ?? []).filter((t) => t.startsWith("series--")).map((t) => t.slice(8));
   if (series.length) {
     if (series.length !== 1 || !AXIS_VALUE.test(series[0]) || !project.family || !AXIS_VALUE.test(project.family))
-      throw new Error("project.series needs one series--<slug> and one family--<slug> topic");
+      throw new DeclarationError("project.series", "project.series needs one series--<slug> and one family--<slug> topic");
     fields.series = series[0];
   }
   if (bytes !== void 0) {
-    if (bytes.length > limit) refuse("over 4096 bytes");
+    const shared = typeof SharedArrayBuffer !== "undefined" && bytes instanceof SharedArrayBuffer;
+    if (!ArrayBuffer.isView(bytes) && !(bytes instanceof ArrayBuffer) && !shared) {
+      throw new TypeError("guideFile must contain bytes");
+    }
+    if (bytes.byteLength > limit) refuse("over 4096 bytes");
     let config;
     try {
       config = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
@@ -435,41 +450,20 @@ function additions(project, topics = [], bytes) {
   return fields;
 }
 
-// scripts/project.mjs
-import { constants, closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
-import { join } from "node:path";
-var file2 = ".github/hugs.json";
-var limit2 = 4096;
-var refuse2 = (reason) => {
-  throw new Error(`${file2}: ${reason}`);
-};
-function cardFields(project, topics, bytes, preview, diagnostics) {
-  if (!preview) return additions(project, topics, bytes);
-  try {
-    return additions(project, topics, preview());
-  } catch (error) {
-    diagnostics.push({
-      field: error.message.startsWith("project.series") ? "project.series" : "project.guides",
-      class: "form-error",
-      code: "invalid-declaration",
-      detail: error.message
-    });
-    return {};
-  }
-}
+// node_modules/@octolab/hugs/record-core/project.mjs
 function workingGuide(root) {
   const parent = join(root, ".github");
   const stat = lstatSync(parent, { throwIfNoEntry: false });
   if (!stat) return;
-  if (!stat.isDirectory()) refuse2("expected a regular .github directory");
-  const entry = lstatSync(join(root, file2), { throwIfNoEntry: false });
+  if (!stat.isDirectory()) refuse("expected a regular .github directory");
+  const entry = lstatSync(join(root, file), { throwIfNoEntry: false });
   if (!entry) return;
-  if (!entry.isFile() || entry.size > limit2) refuse2("expected a regular file up to 4096 bytes");
-  const fd = openSync(join(root, file2), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  if (!entry.isFile() || entry.size > limit) refuse("expected a regular file up to 4096 bytes");
+  const fd = openSync(join(root, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const actual = fstatSync(fd);
-    if (!actual.isFile() || actual.ino !== entry.ino || actual.dev !== entry.dev) refuse2("file changed");
-    const buf = Buffer.alloc(limit2 + 1);
+    if (!actual.isFile() || actual.ino !== entry.ino || actual.dev !== entry.dev) refuse("file changed");
+    const buf = Buffer.alloc(limit + 1);
     let n = 0;
     while (n < buf.length) {
       const read = readSync(fd, buf, n, buf.length - n);
@@ -483,25 +477,25 @@ function workingGuide(root) {
 }
 var oid = /^[a-f0-9]{40}$/;
 async function remoteGuide(rest, repository, commit) {
-  if (!oid.test(commit)) refuse2("expected a commit SHA");
+  if (!oid.test(commit)) refuse("expected a commit SHA");
   const get = (suffix) => rest("GET", `/repos/${repository}/git/${suffix}`);
   let ref = commit;
-  for (const name of file2.split("/")) {
+  for (const name of file.split("/")) {
     const tree = await get(`trees/${ref}`);
-    if (tree?.truncated !== false || !Array.isArray(tree.tree)) refuse2("cannot verify tree");
+    if (tree?.truncated !== false || !Array.isArray(tree.tree)) refuse("cannot verify tree");
     const entry = tree.tree.find((e) => e.path === name);
     if (!entry) return;
-    if (!oid.test(entry.sha)) refuse2("missing object ID");
+    if (!oid.test(entry.sha)) refuse("missing object ID");
     ref = entry.sha;
     if (name === ".github") {
-      if (entry.mode !== "040000" || entry.type !== "tree") refuse2("expected a .github tree");
-    } else if (!/^100(644|755)$/.test(entry.mode) || entry.type !== "blob" || !Number.isInteger(entry.size) || entry.size < 0 || entry.size > limit2) {
-      refuse2("expected a regular file up to 4096 bytes");
+      if (entry.mode !== "040000" || entry.type !== "tree") refuse("expected a .github tree");
+    } else if (!/^100(644|755)$/.test(entry.mode) || entry.type !== "blob" || !Number.isInteger(entry.size) || entry.size < 0 || entry.size > limit) {
+      refuse("expected a regular file up to 4096 bytes");
     } else {
       const blob = await get(`blobs/${ref}`);
-      if (blob?.sha !== ref || blob.encoding !== "base64" || typeof blob.content !== "string") refuse2("cannot verify blob");
+      if (blob?.sha !== ref || blob.encoding !== "base64" || typeof blob.content !== "string") refuse("cannot verify blob");
       const bytes = Buffer.from(blob.content, "base64");
-      if (bytes.length !== entry.size) refuse2("wrong blob size");
+      if (bytes.length !== entry.size) refuse("wrong blob size");
       return bytes;
     }
   }
@@ -881,6 +875,34 @@ function channelWarnings(project, facts, service) {
   return out;
 }
 
+// node_modules/@octolab/hugs/record-core/index.mjs
+function projectCard(repo, { readme: input, guideFile, previewGuide } = {}) {
+  if (guideFile !== void 0 && previewGuide !== void 0) {
+    throw new TypeError("pass either guideFile or previewGuide");
+  }
+  if (previewGuide !== void 0 && typeof previewGuide !== "function") {
+    throw new TypeError("previewGuide must be a function");
+  }
+  const { diagnostics: topicNotes, ...topics } = axes(repo.topics, Boolean(repo.is_template));
+  const { diagnostics: descriptionNotes, ...description } = describe(repo.description);
+  const { diagnostics: siteNotes, url } = homepage(repo.homepage);
+  const text = input == null || typeof input === "string" ? input : decodeReadme(input);
+  const { diagnostics: readmeNotes, ...document } = readme(text);
+  const project = { ...topics, ...description, ...document, url, license: licenseId(repo.license) };
+  const diagnostics = [...topicNotes, ...descriptionNotes, ...siteNotes, ...readmeNotes];
+  if (previewGuide) {
+    try {
+      Object.assign(project, additions(project, repo.topics, previewGuide()));
+    } catch (error) {
+      if (!(error instanceof DeclarationError)) throw error;
+      diagnostics.push(formError(error.field, "invalid-declaration", error.message));
+    }
+  } else {
+    Object.assign(project, additions(project, repo.topics, guideFile));
+  }
+  return { project, diagnostics };
+}
+
 // scripts/core.mjs
 function flags(repo) {
   const fork = repo?.fork === true;
@@ -971,7 +993,7 @@ var Refused = class extends Error {
     this.detail = detail;
   }
 };
-var refuse3 = (code3, detail) => {
+var refuse2 = (code3, detail) => {
   throw new Refused(code3, detail);
 };
 var NAME_START = "A-Z_a-z:\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}";
@@ -985,7 +1007,7 @@ function isXmlChar(cp) {
 }
 function parseXml(src, visit) {
   let i = 0;
-  const notXml = (why) => refuse3("not-xml", why);
+  const notXml = (why) => refuse2("not-xml", why);
   const startsWith = (s) => src.startsWith(s, i);
   const skipS = () => {
     XML_S.lastIndex = i;
@@ -1031,7 +1053,7 @@ function parseXml(src, visit) {
     const end = src.indexOf("?>", i);
     if (end < 0) notXml("an unterminated processing instruction");
     i = end + 2;
-    refuse3("processing-instruction", target);
+    refuse2("processing-instruction", target);
   };
   const misc = () => {
     for (; ; ) {
@@ -1048,13 +1070,13 @@ function parseXml(src, visit) {
     const m = /^[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(?:"([^"]*)"|'([^']*)')(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(?:"([A-Za-z][A-Za-z0-9._-]*)"|'([A-Za-z][A-Za-z0-9._-]*)'))?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(?:"(?:yes|no)"|'(?:yes|no)'))?[ \t\r\n]*$/.exec(decl);
     if (!m) notXml("a malformed XML declaration");
     const version = m[1] ?? m[2];
-    if (version !== "1.0") refuse3("xml-version", version);
+    if (version !== "1.0") refuse2("xml-version", version);
     const encoding = m[3] ?? m[4];
-    if (encoding !== void 0 && asciiLower(encoding) !== "utf-8") refuse3("not-utf-8", `encoding ${encoding}`);
+    if (encoding !== void 0 && asciiLower(encoding) !== "utf-8") refuse2("not-utf-8", `encoding ${encoding}`);
     i = end + 2;
   }
   misc();
-  if (startsWith("<!DOCTYPE")) refuse3("doctype");
+  if (startsWith("<!DOCTYPE")) refuse2("doctype");
   if (!startsWith("<") || startsWith("<!") || startsWith("</")) notXml("no root element");
   const stack = [];
   const resolve4 = (qname, scopes, isAttr) => {
@@ -1064,7 +1086,7 @@ function parseXml(src, visit) {
     const [prefix, local] = parts;
     if (prefix === "xml" || isAttr && prefix === "xmlns") return { prefix, local };
     if (prefix === "xmlns") notXml(`the element prefix xmlns: ${qname}`);
-    if (!scopes.some((s) => s.has(prefix))) refuse3("undeclared-prefix", prefix);
+    if (!scopes.some((s) => s.has(prefix))) refuse2("undeclared-prefix", prefix);
     return { prefix, local };
   };
   let text = "";
@@ -1172,21 +1194,21 @@ function parseXml(src, visit) {
 function checkCss(value, where) {
   const lower = asciiLower(value);
   for (let at = lower.indexOf("url("); at >= 0; at = lower.indexOf("url(", at + 1)) {
-    if (!/^ *['"]? *#/.test(lower.slice(at + 4))) refuse3("external-reference", where);
+    if (!/^ *['"]? *#/.test(lower.slice(at + 4))) refuse2("external-reference", where);
   }
-  if (lower.includes("@import")) refuse3("css-import", where);
-  if (lower.includes("image-set(")) refuse3("image-set", where);
+  if (lower.includes("@import")) refuse2("css-import", where);
+  if (lower.includes("image-set(")) refuse2("image-set", where);
 }
 function checkIcon(bytes) {
-  if (bytes.length > ICON_MAX) refuse3("too-large", `${bytes.length} bytes`);
+  if (bytes.length > ICON_MAX) refuse2("too-large", `${bytes.length} bytes`);
   let src;
   try {
     src = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
-    refuse3("not-utf-8", "bytes");
+    refuse2("not-utf-8", "bytes");
   }
   if (src.startsWith("\uFEFF")) src = src.slice(1);
-  if (BAD_CHAR.test(src)) refuse3("not-xml", "a character outside XML 1.0");
+  if (BAD_CHAR.test(src)) refuse2("not-xml", "a character outside XML 1.0");
   let root = null;
   const styles = [];
   parseXml(src, {
@@ -1194,19 +1216,19 @@ function checkIcon(bytes) {
       const local = asciiLower(el.local);
       if (root === null) {
         root = local;
-        if (local !== "svg") refuse3("root-not-svg", local);
+        if (local !== "svg") refuse2("root-not-svg", local);
       }
       for (const a of attrs) {
         const name = asciiLower(a.local);
-        if (name.startsWith("on")) refuse3("event-attribute", name);
+        if (name.startsWith("on")) refuse2("event-attribute", name);
       }
-      if (local === "script" || local === "foreignobject") refuse3("forbidden-element", local);
+      if (local === "script" || local === "foreignobject") refuse2("forbidden-element", local);
       for (const a of attrs) {
         const name = asciiLower(a.local);
-        if ((name === "href" || name === "src") && !a.value.startsWith("#")) refuse3("external-reference", a.qname);
-        if (name === "attributename" && (a.value === "href" || a.value.endsWith(":href"))) refuse3("animated-href", a.value);
+        if ((name === "href" || name === "src") && !a.value.startsWith("#")) refuse2("external-reference", a.qname);
+        if (name === "attributename" && (a.value === "href" || a.value.endsWith(":href"))) refuse2("animated-href", a.value);
         checkCss(a.value, `attribute ${a.local}`);
-        if (a.prefix === null && a.value.includes("\\")) refuse3("backslash", `attribute ${a.local}`);
+        if (a.prefix === null && a.value.includes("\\")) refuse2("backslash", `attribute ${a.local}`);
       }
       styles.push(local === "style" ? { text: "" } : null);
     },
@@ -1214,7 +1236,7 @@ function checkIcon(bytes) {
       const style = styles.pop();
       if (style) {
         checkCss(style.text, "style element");
-        if (style.text.includes("\\")) refuse3("backslash", "style element");
+        if (style.text.includes("\\")) refuse2("backslash", "style element");
       }
     },
     text(t) {
@@ -1232,28 +1254,10 @@ function icon(bytes) {
   }
   return { icon: "icon.svg", diagnostics: [] };
 }
-var CARRIES = Object.freeze({
-  vanity: ["thumb"],
-  skills: ["thumb"],
-  "homebrew-tap": ["thumb", "icon"],
-  install: ["icon"]
-});
-function forChannel({ core, diagnostics }, channel) {
-  const carried = CARRIES[channel];
-  if (!carried) throw new Error(`unknown channel: ${channel}`);
-  const dropped = ["thumb", "icon"].filter((f) => !carried.includes(f));
-  const out = {};
-  for (const [k, v] of Object.entries(core)) if (!dropped.includes(k)) out[k] = v;
-  return { core: out, diagnostics: diagnostics.filter((d) => !dropped.includes(d.field)) };
-}
 function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeFile = null, thumb: thumbFile = null, icon: iconFile = null }) {
   const rel = releaseFields(repo.full_name, release);
-  const d = describe(repo.description ?? null);
-  const h = homepage(repo.homepage ?? null);
-  const ax = axes(repo.topics ?? [], repo.is_template === true);
-  const text = readmeFile === null || readmeFile === void 0 ? null : typeof readmeFile === "string" ? readmeFile : decodeReadme(readmeFile);
-  const r = readme(text);
-  const f = flags(repo);
+  const { project, diagnostics: notes } = projectCard({ ...repo, is_template: repo.is_template === true }, { readme: readmeFile, guideFile, previewGuide });
+  const { title, about, description, emoji, url, kind, theme, family, status, license, series, guides } = project;
   const t = thumb(thumbFile);
   const ic = icon(iconFile);
   const core = {
@@ -1265,33 +1269,30 @@ function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeF
     slogan: rel.slogan,
     links: { release: rel.links.release },
     project: {
-      title: r.title,
-      about: d.about,
-      description: r.description,
-      emoji: d.emoji,
-      url: h.url,
-      kind: ax.kind,
-      theme: ax.theme,
-      family: ax.family,
-      status: ax.status,
-      archived: f.archived,
-      fork: f.fork,
-      upstream: f.upstream,
-      license: licenseId(repo.license ?? null)
+      title,
+      about,
+      description,
+      emoji,
+      url,
+      kind,
+      theme,
+      family,
+      status,
+      ...flags(repo),
+      license,
+      ...series !== void 0 && { series },
+      ...guides !== void 0 && { guides }
     },
     thumb: t.thumb,
     icon: ic.icon
   };
   const diagnostics = [
-    ...ax.diagnostics,
-    ...d.diagnostics,
-    ...h.diagnostics,
-    ...r.diagnostics,
+    ...notes.filter((d) => d.code !== "invalid-declaration"),
     ...t.diagnostics,
     ...ic.diagnostics,
-    ...rel.diagnostics
+    ...rel.diagnostics,
+    ...notes.filter((d) => d.code === "invalid-declaration")
   ];
-  Object.assign(core.project, cardFields(core.project, repo.topics, guideFile, previewGuide, diagnostics));
   return { core, diagnostics };
 }
 
@@ -1636,14 +1637,13 @@ function client(token, { env = process.env, wait = sleep } = {}) {
 }
 
 // scripts/source.mjs
-var CHANNEL = "homebrew-tap";
 var EntityError = class extends Error {
   constructor(message, code3) {
     super(message);
     this.code = code3;
   }
 };
-var refuse4 = (message) => {
+var refuse3 = (message) => {
   throw new RefusedError(message);
 };
 async function fileAt(rest, repository, path3, ref) {
@@ -1655,7 +1655,7 @@ async function fileAt(rest, repository, path3, ref) {
   let { content, encoding } = res;
   if (encoding !== "base64") {
     const blob = await rest("GET", `/repos/${repository}/git/blobs/${res.sha}`);
-    if (!blob) refuse4(`${repository}: blob ${res.sha} of ${path3} not found`);
+    if (!blob) refuse3(`${repository}: blob ${res.sha} of ${path3} not found`);
     content = blob.content;
     encoding = blob.encoding;
   }
@@ -1694,11 +1694,11 @@ async function checksumsOf(src, repository, release) {
   let checksums = null;
   for (const a of (release.assets || []).filter((x) => CHECKSUMS.test(x.name))) {
     const bytes = await src.asset(`/repos/${repository}/releases/assets/${a.id}`);
-    if (!bytes) refuse4(`${repository} ${release.tag_name}: ${a.name} could not be downloaded`);
+    if (!bytes) refuse3(`${repository} ${release.tag_name}: ${a.name} could not be downloaded`);
     checksums ??= /* @__PURE__ */ new Map();
-    for (const [file3, sum] of parseChecksums(bytes.toString("utf8"))) {
-      if (checksums.has(file3) && checksums.get(file3) !== sum) refuse4(`${repository} ${release.tag_name}: the checksums files of the release disagree on ${file3}`);
-      checksums.set(file3, sum);
+    for (const [file2, sum] of parseChecksums(bytes.toString("utf8"))) {
+      if (checksums.has(file2) && checksums.get(file2) !== sum) refuse3(`${repository} ${release.tag_name}: the checksums files of the release disagree on ${file2}`);
+      checksums.set(file2, sum);
     }
   }
   return checksums;
@@ -1712,10 +1712,9 @@ async function coreAt(rest, repo, { tag = null, sha = null, release = null } = {
   const ref = tag === null ? null : sha;
   const [readme2, thumb2, icon2] = await Promise.all(Object.values(FILES).map((p) => bytesAt(rest, repo.full_name, p, ref)));
   const input = tag === null ? null : { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null };
-  const built = forChannel(coreOf({ repo, release: input, readme: readme2, thumb: thumb2, icon: icon2 }), CHANNEL);
   const commit = ref ?? (await rest("GET", `/repos/${encodePath(repo.full_name)}/commits/${encodeURIComponent(repo.default_branch)}`))?.sha;
-  const bytes = await remoteGuide(rest, repo.full_name, commit);
-  Object.assign(built.core.project, additions(built.core.project, repo.topics, bytes));
+  const guideFile = await remoteGuide(rest, repo.full_name, commit);
+  const built = coreOf({ repo, release: input, readme: readme2, thumb: thumb2, icon: icon2, guideFile });
   return { ...built, files: { thumb: built.core.thumb ? thumb2 : null, icon: built.core.icon ? icon2 : null } };
 }
 var REREAD = ["emoji", "about", "url", "license", "archived", "fork", "upstream", "kind", "theme", "family", "status"];
@@ -1740,17 +1739,17 @@ async function latestStable(rest, repository) {
 import { isDeepStrictEqual } from "node:util";
 
 // scripts/schema.mjs
-import { mkdtempSync as mkdtempSync2, readdirSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
 import { tmpdir as tmpdir2 } from "node:os";
-import { dirname as dirname2, join as join3 } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join as join3 } from "node:path";
 
-// scripts/cue.mjs
+// node_modules/@octolab/hugs/record-core/cue.mjs
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync as lstatSync2, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync as lstatSync2, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join as join2 } from "node:path";
+import { fileURLToPath } from "node:url";
 var CUE_VERSION = "v0.18.0";
 var CUE_SHA256 = {
   "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
@@ -1843,13 +1842,25 @@ function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
     return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
   }
 }
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory2) {
+  return readdirSync(directory2).filter((name) => name.endsWith(".cue")).sort().map((name) => join2(directory2, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file2) => file2.startsWith("-") ? `./${file2}` : file2);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
+
+// node_modules/@octolab/hugs/record-core/contract.mjs
+var CONTRACT = 1;
 
 // scripts/schema.mjs
-var SCHEMA = dirname2(fileURLToPath(
-  true ? new URL("../schema/hugs/core.cue", import.meta.url) : import.meta.resolve("@octolab/hugs/schema/core.cue")
-));
-var PACKAGE = readdirSync(SCHEMA).filter((f) => f.endsWith(".cue")).sort().map((f) => join3(SCHEMA, f));
-var CONTRACT = 1;
+var SCHEMA = schemaDirectory(import.meta.url);
+var PACKAGE = schemaFiles(SCHEMA);
 async function requireCue(options) {
   try {
     return await ensureCue(options);
@@ -1863,13 +1874,13 @@ function vet(cue, value, definition = "#BrewRecord") {
   const dir = mkdtempSync2(join3(tmpdir2(), "brew-record-"));
   try {
     writeFileSync2(join3(dir, "value.json"), value);
-    return cueVet(cue, ["-c", "-d", definition, ...PACKAGE, "value.json"], { cwd: dir }).map(named);
+    return vetFiles(cue, definition, PACKAGE, ["value.json"], { cwd: dir }).map(named);
   } finally {
     rmSync2(dir, { recursive: true, force: true });
   }
 }
-function vetFiles(cue, files, definition = "#BrewRecord") {
-  return cueVet(cue, ["-c", "-d", definition, ...PACKAGE, ...files]).map(named);
+function vetFiles2(cue, files, definition = "#BrewRecord") {
+  return vetFiles(cue, definition, PACKAGE, files).map(named);
 }
 
 // scripts/record.mjs
@@ -1925,12 +1936,12 @@ function parseRecord(bytes) {
 var sameRecord = (a, b) => a !== null && b !== null && isDeepStrictEqual(a, b);
 
 // scripts/tap.mjs
-var refuse5 = (message) => {
+var refuse4 = (message) => {
   throw new RefusedError(message);
 };
 async function tapFile(rest, catalog, path3, ref) {
   const f = await fileAt(rest, catalog, path3, ref);
-  if (f && f.type !== "file") refuse5(`${catalog}: ${path3} is not a file; a maintainer has to look at it`);
+  if (f && f.type !== "file") refuse4(`${catalog}: ${path3} is not a file; a maintainer has to look at it`);
   return f?.bytes ?? null;
 }
 
@@ -1967,10 +1978,13 @@ async function check(opts, deps = {}) {
   const repo = await deps.sourceClient.rest("GET", `/repos/${repository}`);
   if (!repo) throw new UsageError(`${repository}: the repository is not readable with the github-token`);
   if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) refusals.push(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
-  const { core, diagnostics } = forChannel(
-    coreOf({ repo, previewGuide: () => workingGuide(cwd), release: null, readme: readLocal(cwd, FILES.readme), thumb: readLocal(cwd, FILES.thumb), icon: readLocal(cwd, FILES.icon) }),
-    CHANNEL
-  );
+  const { core, diagnostics } = coreOf({
+    repo,
+    previewGuide: () => workingGuide(cwd),
+    readme: readLocal(cwd, FILES.readme),
+    thumb: readLocal(cwd, FILES.thumb),
+    icon: readLocal(cwd, FILES.icon)
+  });
   let facts = null;
   let text = null;
   if (kindGiven) {
@@ -2035,7 +2049,7 @@ async function check(opts, deps = {}) {
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { cpSync, existsSync as existsSync3, lstatSync as lstatSync3, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync3, readdirSync as readdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
-import { dirname as dirname3, join as join5 } from "node:path";
+import { dirname as dirname2, join as join5 } from "node:path";
 
 // scripts/catalog.mjs
 import fs from "node:fs";
@@ -2072,7 +2086,7 @@ function notesOf(neighbors) {
 // scripts/link.mjs
 import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
 import { join as join4 } from "node:path";
-var CHANNEL2 = TYPE;
+var CHANNEL = TYPE;
 var TYPES = ["install", "brew", "vanity", "skills", "changelog"];
 var indentOf = (l) => /^ */.exec(l)[0].length;
 var blank = (l) => /^\s*(#.*)?$/.test(l);
@@ -2151,7 +2165,7 @@ function goreleaserFacts(text, { kind, name, repository }) {
 function refOf({ catalog, name, tag, kind, service }) {
   if (!REPOSITORY.test(catalog || "")) throw new UsageError(`catalog-repository ${catalog || "(none)"} is not owner/name`);
   if (!KINDS2[kind]) throw new UsageError(`kind ${JSON.stringify(kind ?? null)}: formula or cask`);
-  return { type: CHANNEL2, showcase: catalog, name: checkName(name), tag: tag ?? null, package: kind, service: kind === "formula" && service === true };
+  return { type: CHANNEL, showcase: catalog, name: checkName(name), tag: tag ?? null, package: kind, service: kind === "formula" && service === true };
 }
 async function link(opts, deps = {}) {
   const { catalog, repository, kind } = opts;
@@ -2174,12 +2188,12 @@ async function link(opts, deps = {}) {
   if (repo.private || repo.visibility && repo.visibility !== "public") return { link: null, reason: `${repository} is not public: its links stay out of the neighbours' records` };
   const at = join4(opts.cwd || process.cwd(), ".goreleaser.yml");
   const alt = join4(opts.cwd || process.cwd(), ".goreleaser.yaml");
-  const file3 = existsSync2(at) ? at : existsSync2(alt) ? alt : null;
+  const file2 = existsSync2(at) ? at : existsSync2(alt) ? alt : null;
   let facts = { found: false };
-  if (file3) facts = goreleaserFacts(readFileSync2(file3, "utf8"), { kind, name, repository: repo.full_name || repository });
+  if (file2) facts = goreleaserFacts(readFileSync2(file2, "utf8"), { kind, name, repository: repo.full_name || repository });
   const service = kind === "formula" && facts.found && facts.service === true;
   let note2 = null;
-  if (kind === "formula" && !facts.found) note2 = file3 ? `${file3.split("/").pop()} has no brews entry ${name}: service is false` : "no .goreleaser.yml at the tag: service is false";
+  if (kind === "formula" && !facts.found) note2 = file2 ? `${file2.split("/").pop()} has no brews entry ${name}: service is false` : "no .goreleaser.yml at the tag: service is false";
   return { link: refOf({ catalog, name, tag, kind, service }), reason: null, note: note2 };
 }
 var REVOKED = /^[ \t]*(disable|deprecate)!(?:\s*\([^)]*?\bbecause:\s*(["'])revoked\b|(?:[ \t(][^\n]*?,[ \t]*\n)*[^\n]*?\bbecause:\s*(["'])revoked\b)/m;
@@ -2303,9 +2317,9 @@ async function checkCatalog(root, { cue, lenient = false }) {
   const names2 = entries(dir, "catalog");
   let count = 0;
   for (const name of names2) {
-    const file3 = path2.join(dir, name, "index.json");
-    const rel = path2.relative(root, file3);
-    if (!fs.existsSync(file3)) {
+    const file2 = path2.join(dir, name, "index.json");
+    const rel = path2.relative(root, file2);
+    if (!fs.existsSync(file2)) {
       own(name, `catalog/${name}/`, void 0);
       problems.push(`${path2.relative(root, path2.join(dir, name))}: no index.json`);
       continue;
@@ -2313,7 +2327,7 @@ async function checkCatalog(root, { cue, lenient = false }) {
     count++;
     let record;
     try {
-      record = JSON.parse(fs.readFileSync(file3, "utf8"));
+      record = JSON.parse(fs.readFileSync(file2, "utf8"));
     } catch (err) {
       own(name, rel, void 0);
       problems.push(`${rel}: not JSON: ${err.message}`);
@@ -2330,7 +2344,7 @@ async function checkCatalog(root, { cue, lenient = false }) {
       outOfStep.push(`${rel}: a record of the contract before number 1 (${formerSign(record)}): publish ${name} again with brew-action v0.2.4 or later, or describe writes a derived card in its place`);
       continue;
     }
-    forCue.push(file3);
+    forCue.push(file2);
     if (!isCard(record)) continue;
     records.set(name, record);
     if (record.project.name !== name) problems.push(`${rel}: the name is ${JSON.stringify(record.project.name)}, the directory ${name}`);
@@ -2449,7 +2463,7 @@ async function checkCatalog(root, { cue, lenient = false }) {
     }
     if (!bin) continue;
     try {
-      const lines = vetFiles(bin, files, definition);
+      const lines = vetFiles2(bin, files, definition);
       if (lines.length) problems.push(lines.join("\n"));
     } catch (err) {
       if (!(err instanceof CueError)) throw err;
@@ -2486,14 +2500,14 @@ async function sameRepository(src, downloads, repo, warnings) {
 }
 function linkFiles(files = []) {
   const out = [];
-  for (const file3 of files) {
+  for (const file2 of files) {
     let value;
     try {
-      value = JSON.parse(readFileSync3(file3, "utf8"));
+      value = JSON.parse(readFileSync3(file2, "utf8"));
     } catch (err) {
-      throw new UsageError(`--links ${file3}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+      throw new UsageError(`--links ${file2}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
     }
-    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new UsageError(`--links ${file3}: not an object keyed by repository_id`);
+    if (value === null || typeof value !== "object" || Array.isArray(value)) throw new UsageError(`--links ${file2}: not an object keyed by repository_id`);
     out.push(value);
   }
   return out;
@@ -2587,7 +2601,7 @@ function versionsHeld(dir, name, kind) {
 async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, warnings = [] }) {
   const out = /* @__PURE__ */ new Map();
   const held2 = versionsHeld(dir, name, kind);
-  const hdir = join5(dir, dirname3(historyPath(name, "v0.0.0")));
+  const hdir = join5(dir, dirname2(historyPath(name, "v0.0.0")));
   for (const f of existsSync3(hdir) ? readdirSync3(hdir).sort() : []) {
     const tag = f.replace(/\.json$/, "");
     if (f === tag || held2.has(tag) || !/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag)) continue;
@@ -2611,7 +2625,7 @@ async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, 
     let facts = {};
     if (sha) {
       const release = await releaseOf(src.rest, repo.full_name, tag);
-      const { core } = forChannel(coreOf({ repo, release: { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null } }), CHANNEL);
+      const { core } = coreOf({ repo, release: { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null } });
       facts = { sha, publishedAt: core.published_at, slogan: core.slogan, release: core.links.release };
     }
     const was = former && isFormer(former) ? former : null;
@@ -2774,7 +2788,7 @@ async function describe2(opts, deps = {}) {
     for (const [p, b] of changes) {
       if (b === null) rmSync3(join5(scratch, p), { force: true });
       else {
-        mkdirSync2(dirname3(join5(scratch, p)), { recursive: true });
+        mkdirSync2(dirname2(join5(scratch, p)), { recursive: true });
         writeFileSync3(join5(scratch, p), b);
       }
     }
@@ -2793,7 +2807,7 @@ ${checked.problems.join("\n")}`);
     for (const [p, b] of changes) {
       if (b === null) rmSync3(join5(dir, p), { force: true });
       else {
-        mkdirSync2(dirname3(join5(dir, p)), { recursive: true });
+        mkdirSync2(dirname2(join5(dir, p)), { recursive: true });
         writeFileSync3(join5(dir, p), b);
       }
     }
@@ -2805,7 +2819,7 @@ ${checked.problems.join("\n")}`);
 // scripts/offline.mjs
 import { createHash as createHash2 } from "node:crypto";
 import { appendFileSync, existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync4, readFileSync as readFileSync4, rmSync as rmSync4, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname4, join as join6, relative, resolve as resolve2, sep } from "node:path";
+import { dirname as dirname3, join as join6, relative, resolve as resolve2, sep } from "node:path";
 var sha1 = (s) => createHash2("sha1").update(s).digest("hex");
 var json = (p) => JSON.parse(readFileSync4(p, "utf8"));
 var maybe = (p) => existsSync4(p) ? readFileSync4(p) : null;
@@ -2953,8 +2967,8 @@ function replayClient(dir, { assets = null, overlay = null, variant = null } = {
     requests.push({ method: "GET", path: path3 });
     const m = /\/releases\/assets\/(\d+)$/.exec(path3);
     if (!m || !assetFiles.has(Number(m[1]))) return null;
-    const file3 = assetFiles.get(Number(m[1]));
-    return file3 ? readFileSync4(file3) : Buffer.alloc(0);
+    const file2 = assetFiles.get(Number(m[1]));
+    return file2 ? readFileSync4(file2) : Buffer.alloc(0);
   };
   return { rest, graphql, asset, requests, repos };
 }
@@ -3024,8 +3038,8 @@ function localTapClient(dir, { catalog, gate, journal = join6(dir, ".brew-action
     if (method === "GET" && sub === "/commits") {
       const all = commits();
       const at = all.findIndex((c) => c.oid === url.searchParams.get("sha"));
-      const file3 = url.searchParams.get("path");
-      const hit = all.slice(0, at + 1).reverse().find((c) => c.additions.includes(file3) || c.deletions.includes(file3));
+      const file2 = url.searchParams.get("path");
+      const hit = all.slice(0, at + 1).reverse().find((c) => c.additions.includes(file2) || c.deletions.includes(file2));
       return hit ? [{ sha: hit.oid }] : [];
     }
     if (method === "GET") return null;
@@ -3051,13 +3065,13 @@ function localTapClient(dir, { catalog, gate, journal = join6(dir, ".brew-action
     }
     for (const a of additions2) {
       const abs = inside(a.path);
-      mkdirSync3(dirname4(abs), { recursive: true });
+      mkdirSync3(dirname3(abs), { recursive: true });
       writeFileSync4(abs, Buffer.from(a.contents, "base64"));
     }
     for (const d of deletions) {
       const abs = inside(d.path);
       rmSync4(abs);
-      for (let up = dirname4(abs); up !== root && readdirSync4(up).length === 0; up = dirname4(up)) rmSync4(up, { recursive: true });
+      for (let up = dirname3(abs); up !== root && readdirSync4(up).length === 0; up = dirname3(up)) rmSync4(up, { recursive: true });
     }
     const message = input.message.body ? `${input.message.headline}
 
@@ -3083,16 +3097,16 @@ function clientsFromEnv(env, { token = "", githubToken = "", catalog = "" } = {}
 }
 
 // scripts/publish.mjs
-var refuse6 = (message) => {
+var refuse5 = (message) => {
   throw new RefusedError(message);
 };
 async function sourceRelease(src, repository, tag, sha = "") {
   const release = await releaseOf(src.rest, repository, tag);
-  if (!release) refuse6(`${repository}: no published release ${tag}; run the brew job after the release is published`);
-  if (release.prerelease) refuse6(`${repository} ${tag}: GitHub marks the release as a prerelease; the tap takes stable releases only`);
+  if (!release) refuse5(`${repository}: no published release ${tag}; run the brew job after the release is published`);
+  if (release.prerelease) refuse5(`${repository} ${tag}: GitHub marks the release as a prerelease; the tap takes stable releases only`);
   const commit = await tagCommit(src.rest, repository, tag);
-  if (!commit) refuse6(`${repository}: no tag ${tag}, or it names no commit`);
-  if (sha && sha !== commit) refuse6(`${repository} ${tag} points at ${commit}, but the workflow runs on ${sha}`);
+  if (!commit) refuse5(`${repository}: no tag ${tag}, or it names no commit`);
+  if (sha && sha !== commit) refuse5(`${repository} ${tag} points at ${commit}, but the workflow runs on ${sha}`);
   const checksums = await checksumsOf(src, repository, release);
   return { release, assets: new Set((release.assets || []).map((a) => a.name)), sha: commit, checksums };
 }
@@ -3156,14 +3170,14 @@ async function releaseCommand(opts, deps = {}) {
   const given = ["formula", "cask"].filter((k) => opts[k]);
   if (given.length !== 1) throw new UsageError(given.length ? "--formula and --cask exclude each other" : "one of --formula or --cask is required");
   const kind = given[0];
-  const file3 = opts[kind];
+  const file2 = opts[kind];
   let text;
   try {
-    text = readFileSync5(resolve3(cwd, file3), "utf8");
+    text = readFileSync5(resolve3(cwd, file2), "utf8");
   } catch (err) {
-    throw new UsageError(`--${kind} ${file3}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+    throw new UsageError(`--${kind} ${file2}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
   }
-  const name = checkName(opts.name || basename2(file3, ".rb"));
+  const name = checkName(opts.name || basename2(file2, ".rb"));
   const repository = opts.repository || env.GITHUB_REPOSITORY || originRepository(cwd);
   if (!repository || !REPOSITORY.test(repository)) throw new UsageError(`--repository: ${repository || "unknown"} is not owner/name`);
   const ownVersion = packageVersion(text);
@@ -3172,7 +3186,7 @@ async function releaseCommand(opts, deps = {}) {
   const src = deps.sourceClient || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN }).source;
   const release = await sourceRelease(src, repository, tag);
   const errors = checkPackage(text, { kind, name, tag, repository, assets: release.assets, checksums: release.checksums });
-  if (errors.length) throw new RefusedError(`${file3}: ${errors.join("; ")}`);
+  if (errors.length) throw new RefusedError(`${file2}: ${errors.join("; ")}`);
   const downloads = readPackage(text).urls.length;
   const against = release.checksums ? ", every one an asset of the release with its checksum" : ", every one an asset of the release";
   return `${packagePath(kind, name)}: ${KINDS2[kind].label} ${name} ${tag}, ${downloads} download(s) from ${repository}${against}`;

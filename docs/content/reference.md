@@ -1,12 +1,12 @@
 ---
 title: Inputs and outputs
-description: The reference of brew-action — the three commands, every input and output, the decisions, the step summary, the exit codes, the commits, the record, the history, the tag, the tokens and the pins.
+description: The reference of brew-action — the four commands, every input and output, the decisions, the step summary, the exit codes, the commits, the record, the history, the tag, the tokens and the pins.
 ---
 
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/brew-action@v0.3.2
+- uses: octomation/brew-action@v0.3.3
   with:
     command: publish
     tag: ${{ needs.tag.outputs.tag }}
@@ -17,11 +17,12 @@ description: The reference of brew-action — the three commands, every input an
     formula: dist/homebrew/Formula/tool.rb
 ```
 
-One action, three commands, chosen by the input `command`:
+One action, four commands, chosen by the input `command`:
 
 | Command | Where it runs | What it does |
 |:--|:--|:--|
 | `check` | the project's CI, on every pull request and push to `main` | prints the card the tap would get from the working copy, the axes as read, what refuses it and the warnings; writes nothing |
+| `vet` | the showcase, before building its site | validates the records under `path` without publishing |
 | `publish` | `cd.hub.yml`, after a stable release or by hand | the package file, its record and the file of its version in one commit to the tap, tagged `<name>--vX.Y.Z` |
 | `link` | `cd.hub.yml`, before the publications | the `#BrewRef` the other showcases keep about the package; reads no tap and writes nothing to it |
 
@@ -34,7 +35,8 @@ package.
 
 | Input | Commands | Default | |
 |:------|:---------|:--------|:--|
-| `command` | | `publish` | `check`, `publish` or `link` |
+| `command` | | `publish` | `check`, `publish` or `link`. Use `vet` to check a showcase checkout |
+| `path` | | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
 | `catalog-repository` | all | required | the tap, `owner/name`, e.g. `octolab/homebrew-tap`: the showcase of the link, the tap `publish` writes into and `check` reads; there is no default tap. `publish` refuses a tap whose `hugs.json` is missing, of another type than `brew`, or takes a contract older than 1 |
 | `token` | `publish`; `check` optionally | | token of the tap, minted without `permission-*` inputs: it writes the commit and the tag (Contents: write) and reads `PUB_BREW`, the organization variable shared with the tap (Variables: read), `{"<repository id>": "owner/repo"}`. `check` with a token also asks whether the gate admits the repository |
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, relative to the workspace, e.g. `dist/homebrew/Formula/<name>.rb`. `publish` reads it when the artifact is there, else takes the tap's file of the version; `link` reads only its path, for the kind and the name; `check` compares the declared kind with it, else with the tap's file of the name |
@@ -157,7 +159,7 @@ whatever else is in `catalog/<name>/`.
 
 `catalog/<name>/index.json` is `#BrewRecord` of contract 1 of Hugs, the
 package `hugs` in `dist/schema/hugs/`, and
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.2/CONTRACT.md):
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.3/CONTRACT.md):
 the core every showcase shares, the neighbours, the fields of the tap,
 `package` and `service`, and the facts of the package file. No address
 and no command. `publish` checks every record with
@@ -249,4 +251,4 @@ project, and pins the tag, marked `# pin: sha after release` on the same
 line and with a note, when there is no network or no such tag yet; a
 later run with the network replaces it by the SHA. The snippets here show
 the version. Dependabot updates the pins of `uses:`, with the comment; it
-does not update the tag of `npx github:octomation/brew-action#v0.3.2`.
+does not update the tag of `npx github:octomation/brew-action#v0.3.3`.

@@ -30,7 +30,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { checkCatalog } from './catalog.mjs'
-import { ensureCue } from './cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 
 const root = path.resolve(process.argv[2] ?? '.')
 // a typo in the path must not pass as an empty tap: the root must exist; a

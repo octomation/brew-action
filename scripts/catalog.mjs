@@ -30,7 +30,7 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 
 import { cardFacts, factsOf, NO_PLATFORMS } from './channel.mjs'
-import { CueError } from './cue.mjs'
+import { CueError } from '@octolab/hugs/cue'
 import { HISTORY, notesOf } from './history.mjs'
 import { isRevoked } from './link.mjs'
 import { checkRecords, FILE as OWNERSHIP, MISSING, noLine, parseOwnership } from './ownership.mjs'

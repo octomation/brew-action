@@ -27,10 +27,10 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 
-import { main, VERSION } from '../action.mjs'
+import { main, VERSION } from '../../dist/scripts/action.mjs'
 import { checkCatalog } from '../catalog.mjs'
 import { cli as brewAction } from '../cli.mjs'
-import { ensureCue } from '../cue.mjs'
+import { ensureCue } from '@octolab/hugs/cue'
 import { isCard } from '../record.mjs'
 
 const here = (p) => fileURLToPath(new URL(`../../${p}`, import.meta.url))

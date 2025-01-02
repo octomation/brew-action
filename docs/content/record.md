@@ -28,7 +28,7 @@ is first filled.
   "published_at": "2026-11-27T18:25:27Z",
   "slogan": "Room to breathe",
   "links": { "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2" },
-  "written_by": "octomation/brew-action@v0.3.2",
+  "written_by": "octomation/brew-action@v0.3.3",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -283,7 +283,7 @@ per version the tap has held, `#BrewVersion` of the contract:
     "url": "https://maintainer.octolab.org/changelog/v0.6.2/",
     "slogan": "Fetch, status and the hub in one binary"
   },
-  "written_by": "octomation/brew-action@v0.3.2",
+  "written_by": "octomation/brew-action@v0.3.3",
   "package": "formula"
 }
 ```
@@ -335,7 +335,7 @@ a history is a problem of the check.
 The contract of the record is the package `hugs` of contract 1 of Hugs,
 copied word for word into `dist/schema/hugs/` (`brew.cue`, `core.cue` and the
 rest);
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.2/CONTRACT.md)
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.3/CONTRACT.md)
 says where each field comes from and what each command does with it.
 
 ```bash

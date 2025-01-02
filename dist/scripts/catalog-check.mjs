@@ -237,12 +237,13 @@ function cardFacts(text, kind) {
   };
 }
 
-// scripts/cue.mjs
+// node_modules/@octolab/hugs/record-core/cue.mjs
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 var CUE_VERSION = "v0.18.0";
 var CUE_SHA256 = {
   "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
@@ -335,19 +336,28 @@ function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
     return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
   }
 }
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory2) {
+  return readdirSync(directory2).filter((name) => name.endsWith(".cue")).sort().map((name) => join(directory2, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file2) => file2.startsWith("-") ? `./${file2}` : file2);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
+
+// node_modules/@octolab/hugs/record-core/contract.mjs
+var CONTRACT = 1;
 
 // scripts/schema.mjs
-import { mkdtempSync as mkdtempSync2, readdirSync, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { dirname as dirname2, join as join2 } from "node:path";
-import { fileURLToPath } from "node:url";
-var SCHEMA = dirname2(fileURLToPath(
-  true ? new URL("../schema/hugs/core.cue", import.meta.url) : import.meta.resolve("@octolab/hugs/schema/core.cue")
-));
-var PACKAGE = readdirSync(SCHEMA).filter((f) => f.endsWith(".cue")).sort().map((f) => join2(SCHEMA, f));
-var CONTRACT = 1;
+var SCHEMA = schemaDirectory(import.meta.url);
+var PACKAGE = schemaFiles(SCHEMA);
 var named = (line) => line.replace(/(?:\.\.\/)+\S*?(?:schema\/hugs|@octolab\/hugs\/schema)\//g, "schema/hugs/");
-function vetFiles(cue, files, definition = "#BrewRecord") {
-  return cueVet(cue, ["-c", "-d", definition, ...PACKAGE, ...files]).map(named);
+function vetFiles2(cue, files, definition = "#BrewRecord") {
+  return vetFiles(cue, definition, PACKAGE, files).map(named);
 }
 
 // scripts/record.mjs
@@ -464,12 +474,6 @@ var RE_BLOCK_DEFINITION = new RegExp(`^\\[[^\\]]+\\]:[ \\t]*${NS}`);
 var NAME_START = "A-Z_a-z:\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD\\u{10000}-\\u{EFFFF}";
 var NAME_CHAR = `${NAME_START}\\-.0-9\\u00B7\\u0300-\\u036F\\u203F-\\u2040`;
 var NAME2 = new RegExp(`[${NAME_START}][${NAME_CHAR}]*`, "uy");
-var CARRIES = Object.freeze({
-  vanity: ["thumb"],
-  skills: ["thumb"],
-  "homebrew-tap": ["thumb", "icon"],
-  install: ["icon"]
-});
 
 // scripts/source.mjs
 var REREAD = ["emoji", "about", "url", "license", "archived", "fork", "upstream", "kind", "theme", "family", "status"];
@@ -556,9 +560,9 @@ async function checkCatalog(root2, { cue, lenient = false }) {
   const names2 = entries(dir, "catalog");
   let count2 = 0;
   for (const name of names2) {
-    const file = path.join(dir, name, "index.json");
-    const rel = path.relative(root2, file);
-    if (!fs.existsSync(file)) {
+    const file2 = path.join(dir, name, "index.json");
+    const rel = path.relative(root2, file2);
+    if (!fs.existsSync(file2)) {
       own(name, `catalog/${name}/`, void 0);
       problems2.push(`${path.relative(root2, path.join(dir, name))}: no index.json`);
       continue;
@@ -566,7 +570,7 @@ async function checkCatalog(root2, { cue, lenient = false }) {
     count2++;
     let record;
     try {
-      record = JSON.parse(fs.readFileSync(file, "utf8"));
+      record = JSON.parse(fs.readFileSync(file2, "utf8"));
     } catch (err) {
       own(name, rel, void 0);
       problems2.push(`${rel}: not JSON: ${err.message}`);
@@ -583,7 +587,7 @@ async function checkCatalog(root2, { cue, lenient = false }) {
       outOfStep.push(`${rel}: a record of the contract before number 1 (${formerSign(record)}): publish ${name} again with brew-action v0.2.4 or later, or describe writes a derived card in its place`);
       continue;
     }
-    forCue.push(file);
+    forCue.push(file2);
     if (!isCard(record)) continue;
     records.set(name, record);
     if (record.project.name !== name) problems2.push(`${rel}: the name is ${JSON.stringify(record.project.name)}, the directory ${name}`);
@@ -702,7 +706,7 @@ async function checkCatalog(root2, { cue, lenient = false }) {
     }
     if (!bin) continue;
     try {
-      const lines = vetFiles(bin, files, definition);
+      const lines = vetFiles2(bin, files, definition);
       if (lines.length) problems2.push(lines.join("\n"));
     } catch (err) {
       if (!(err instanceof CueError)) throw err;

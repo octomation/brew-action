@@ -5,12 +5,13 @@
 // failure, 2 usage. The API clients are GitHub's, or their local stand-ins
 // when BREW_ACTION_SNAPSHOTS or BREW_ACTION_TAP_DIR are set (offline.mjs).
 
-import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { checkCatalog } from './catalog.mjs'
 import { check } from './check.mjs'
-import { CueError } from './cue.mjs'
+import { CueError, ensureCue } from '@octolab/hugs/cue'
 import { link } from './link.mjs'
 import { annotation, attention, escape, printWarning } from './log.mjs'
 import { clientsFromEnv } from './offline.mjs'
@@ -87,7 +88,7 @@ function packageFile(env, at) {
   return { kind, file, text }
 }
 
-const COMMANDS = ['check', 'publish', 'link']
+const COMMANDS = ['check', 'publish', 'link', 'vet']
 // the inputs a command does not take: given, they are a usage error
 const FOREIGN = {
   check: ['tag', 'dry-run', 'links', 'link-file'],
@@ -122,10 +123,21 @@ export async function main(env = process.env, deps = {}) {
     print(message, how)
   }
   let summary = ''
+  const command = input('command', env) || 'publish'
   try {
-    const command = input('command', env) || 'publish'
     if (command === 'describe') throw new UsageError('describe is no command of the action any more: it fills a tap once, locally (npx … describe --hub <tap>); a project publishes again by hand instead (cd.hub.yml)')
     if (!COMMANDS.includes(command)) throw new UsageError(`command must be one of ${COMMANDS.join(', ')}, not ${command}`)
+    if (command === 'vet') {
+      const root = at(input('path', env) || '.')
+      if (!statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new RefusedError(`${root}: no such directory; name the root of the tap`)
+      const result = await checkCatalog(root, { cue: () => ensureCue({ env }) })
+      for (const problem of result.problems) log(annotation('error', problem))
+      for (const note of result.warnings) warning(note)
+      const ok = result.problems.length === 0
+      writeOutputs({ decision: ok ? 'pass' : 'refuse', changed: false }, env)
+      log(ok ? `OK ${result.count} record(s)` : `FAIL ${result.count} record(s), ${result.problems.length} problem(s)`)
+      return ok ? 0 : 1
+    }
     const foreign = FOREIGN[command].filter((n) => input(n, env) && !(n === 'dry-run' && input(n, env) === 'false'))
     if (foreign.length) throw new UsageError(`${command} does not take the input(s): ${foreign.join(', ')}`)
     const catalog = input('catalog-repository', env)
@@ -216,6 +228,7 @@ export async function main(env = process.env, deps = {}) {
     summary = summaryOf(command, out, catalog, boolean('dry-run', env))
     return 0
   } catch (err) {
+    if (command === 'vet') writeOutputs({ decision: 'refuse', changed: false }, env)
     log(annotation('error', err.message))
     // a cue that cannot run is the runner's, not a bug of the action: no stack
     if (!(err instanceof UsageError || err instanceof RefusedError || err instanceof CueError || err?.status !== undefined)) log(escape(err.stack || ''))

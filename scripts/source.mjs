@@ -3,12 +3,11 @@
 // a tag with the sums of its checksums files, and the files the core takes
 // at a ref. coreAt builds the core block of a snapshot with core.mjs.
 
-import { additions, remoteGuide } from './project.mjs'
-import { coreOf, forChannel } from './core.mjs'
+import { remoteGuide } from '@octolab/hugs/project'
+import { coreOf } from './core.mjs'
 import { encodePath } from './github.mjs'
 import { parseChecksums, RefusedError } from './package.mjs'
 
-export const CHANNEL = 'homebrew-tap'
 
 // EntityError is a refusal of one package: describe goes on with the others.
 export class EntityError extends Error {
@@ -119,10 +118,9 @@ export async function coreAt(rest, repo, { tag = null, sha = null, release = nul
   const ref = tag === null ? null : sha
   const [readme, thumb, icon] = await Promise.all(Object.values(FILES).map((p) => bytesAt(rest, repo.full_name, p, ref)))
   const input = tag === null ? null : { tag_name: tag, sha, published_at: release?.published_at ?? null, name: release?.name ?? null }
-  const built = forChannel(coreOf({ repo, release: input, readme, thumb, icon }), CHANNEL)
   const commit = ref ?? (await rest('GET', `/repos/${encodePath(repo.full_name)}/commits/${encodeURIComponent(repo.default_branch)}`))?.sha
-  const bytes = await remoteGuide(rest, repo.full_name, commit)
-  Object.assign(built.core.project, additions(built.core.project, repo.topics, bytes))
+  const guideFile = await remoteGuide(rest, repo.full_name, commit)
+  const built = coreOf({ repo, release: input, readme, thumb, icon, guideFile })
   return { ...built, files: { thumb: built.core.thumb ? thumb : null, icon: built.core.icon ? icon : null } }
 }
 

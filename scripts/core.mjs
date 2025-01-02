@@ -1,13 +1,11 @@
 // Hugs supplies the project fields. Brew adds release, thumb and icon diagnostics.
 import {
-  DICTIONARIES as DICTIONARY, asciiLower, axes, decodeReadme, describe, formError,
-  homepage, isLine, length as cpLength, licenseId, readme, trim, warning,
+  DICTIONARIES as DICTIONARY, asciiLower, formError, isLine, length as cpLength, projectCard, trim, warning,
 } from '@octolab/hugs'
 export {
   AXIS_VALUE, DICTIONARIES as DICTIONARY, axes, clean, decodeReadme, describe,
   homepage, isLine, isUrl as isHttpsUrl, licenseId, readme,
 } from '@octolab/hugs'
-import { cardFields } from './project.mjs'
 export function isOwnerName(s) {
   return typeof s === 'string' && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s);
 }
@@ -398,23 +396,6 @@ export function icon(bytes) {
 
 // ---------------------------------------------------------------- channels
 
-export const CARRIES = Object.freeze({
-  vanity: ['thumb'],
-  skills: ['thumb'],
-  'homebrew-tap': ['thumb', 'icon'],
-  install: ['icon'],
-});
-
-/** The core block as a channel carries it, thumb and icon only where the channel has them. */
-export function forChannel({ core, diagnostics }, channel) {
-  const carried = CARRIES[channel];
-  if (!carried) throw new Error(`unknown channel: ${channel}`);
-  const dropped = ['thumb', 'icon'].filter((f) => !carried.includes(f));
-  const out = {};
-  for (const [k, v] of Object.entries(core)) if (!dropped.includes(k)) out[k] = v;
-  return { core: out, diagnostics: diagnostics.filter((d) => !dropped.includes(d.field)) };
-}
-
 // ---------------------------------------------------------------- the block
 
 /**
@@ -425,14 +406,8 @@ export function forChannel({ core, diagnostics }, channel) {
  */
 export function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeFile = null, thumb: thumbFile = null, icon: iconFile = null }) {
   const rel = releaseFields(repo.full_name, release);
-  const d = describe(repo.description ?? null);
-  const h = homepage(repo.homepage ?? null);
-  const ax = axes(repo.topics ?? [], repo.is_template === true);
-  const text = readmeFile === null || readmeFile === undefined
-    ? null
-    : typeof readmeFile === 'string' ? readmeFile : decodeReadme(readmeFile);
-  const r = readme(text);
-  const f = flags(repo);
+  const { project, diagnostics: notes } = projectCard({ ...repo, is_template: repo.is_template === true }, { readme: readmeFile, guideFile, previewGuide });
+  const { title, about, description, emoji, url, kind, theme, family, status, license, series, guides } = project;
   const t = thumb(thumbFile);
   const ic = icon(iconFile);
   const core = {
@@ -444,27 +419,19 @@ export function coreOf({ repo, guideFile, previewGuide, release = null, readme: 
     slogan: rel.slogan,
     links: { release: rel.links.release },
     project: {
-      title: r.title,
-      about: d.about,
-      description: r.description,
-      emoji: d.emoji,
-      url: h.url,
-      kind: ax.kind,
-      theme: ax.theme,
-      family: ax.family,
-      status: ax.status,
-      archived: f.archived,
-      fork: f.fork,
-      upstream: f.upstream,
-      license: licenseId(repo.license ?? null),
+      title, about, description, emoji, url, kind, theme, family, status,
+      ...flags(repo),
+      license,
+      ...(series !== undefined && { series }),
+      ...(guides !== undefined && { guides }),
     },
     thumb: t.thumb,
     icon: ic.icon,
   };
   const diagnostics = [
-    ...ax.diagnostics, ...d.diagnostics, ...h.diagnostics, ...r.diagnostics,
+    ...notes.filter((d) => d.code !== 'invalid-declaration'),
     ...t.diagnostics, ...ic.diagnostics, ...rel.diagnostics,
+    ...notes.filter((d) => d.code === 'invalid-declaration'),
   ];
-  Object.assign(core.project, cardFields(core.project, repo.topics, guideFile, previewGuide, diagnostics))
   return { core, diagnostics };
 }

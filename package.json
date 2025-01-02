@@ -1,6 +1,6 @@
 {
   "name": "octomation-brew-action",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Publishes the Homebrew Formula of a release",
   "files": [
@@ -19,10 +19,16 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "build": "node scripts/bundle.mjs",
-    "check:dist": "node scripts/bundle.mjs --check"
+    "check:dist": "node scripts/bundle.mjs --check",
+    "replay": "BREW_REPLAY_DIR=.brew-replay node --test --test-name-pattern='gives the published example|publish with the links|passes on every state' tests/e2e-hub.test.mjs"
   },
   "devDependencies": {
-    "@octolab/hugs": "git+https://github.com/octolab/hugs.git#3773b211dc76664b6414a56633b4854c9b93d4bc",
+    "@octolab/hugs": "git+https://github.com/octolab/hugs.git#94105dbfd6cc8d94e4054fbc55a8df307489ace1",
     "esbuild": "0.28.2"
+  },
+  "hugsBundle": {
+    "entries": {
+      "dist/scripts/catalog-check.mjs": "scripts/check-tap.mjs"
+    }
   }
 }
