@@ -1,0 +1,55 @@
+---
+title: For coding agents
+description: How a coding agent wires brew-action with GoReleaser skip_upload, verifies tap records before tagging and respects ownership and marker boundaries.
+stop_if:
+  - condition: "The tap refuses publication because `PUB_BREW` does not contain the source repository ID."
+    action: "Stop and present the printed `gh api` command to an organization owner of the tap; rerun only the failed job afterwards."
+  - condition: "`ownership.yml` in the tap binds the package name to another repository ID."
+    action: "Stop and ask the user whether to pass a distinct `name` input or ask the tap maintainer to transfer the line."
+  - condition: "A user asks for a specific older package version through Homebrew (`brew install ...`)."
+    action: "Warn that Homebrew installs the tap's current Formula without version pinning; direct exact-version requests to the paired `install` or `go` channel."
+  - condition: "Any edit would raise `<!-- hub:brew v1 -->` or `# hub:brew v1` above `v1`."
+    action: "Stop immediately; hub markers stay `v1` permanently."
+---
+
+Read <RepoFile path="AGENTS.md" /> and <RepoFile path="skills/brew-action/SKILL.md" /> before changing `.goreleaser.yml` or `.github/workflows/`. Every page of this site publishes its plain Markdown twin (`index.md`) and JSON record (`index.json`) next to the HTML page, listed in `/llms.txt`.
+
+## Verify a repository before tagging
+
+Keep `skip_upload: true` in `.goreleaser.yml` so GoReleaser writes `dist/homebrew` without touching the tap directly, and run the preflight check on every pull request:
+
+<Pinned>
+
+```sh
+npx --yes github:octomation/brew-action#vX.Y.Z check --dir . --catalog octolab/homebrew-tap
+```
+
+</Pinned>
+
+To preview `#BrewRef` links (for a single Formula at a release tag, or for every package of a local tap checkout):
+
+<Pinned>
+
+```sh
+npx --yes github:octomation/brew-action#vX.Y.Z link --catalog octolab/homebrew-tap --formula dist/homebrew/Formula/<name>.rb --tag <release-tag>
+```
+
+</Pinned>
+
+<Pinned>
+
+```sh
+npx --yes github:octomation/brew-action#vX.Y.Z link --hub <tap-dir> --catalog octolab/homebrew-tap
+```
+
+</Pinned>
+
+## Invariants to preserve
+
+- **GoReleaser writes, `brew-action` publishes.** Never let GoReleaser push directly to a Hugs tap: `brew-action` verifies every Formula or Cask download `url` against the GitHub release assets, compares `sha256` sums when the release publishes a checksums file, and writes `catalog/<name>/index.json` in the same signed commit.
+- **Pin by 40-char SHA.** Every `uses: octomation/brew-action@<sha> # vX.Y.Z` pins an immutable tag commit.
+- **Markers stay `v1`.** Never increment `v1` in `AGENTS.md` or workflow region comments.
+
+## When to stop and ask
+
+<StopIf rules={metadata.stop_if} />

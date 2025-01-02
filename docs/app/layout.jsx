@@ -1,48 +1,41 @@
-import { Footer, Layout, Navbar } from 'nextra-theme-docs'
-import { Head } from 'nextra/components'
-import { getPageMap } from 'nextra/page-map'
-import 'nextra-theme-docs/style.css'
-import './globals.css'
-import './brand.css'
-import './landing.css'
+import '@fontsource-variable/space-grotesk/wght.css'
+import '@fontsource-variable/inter/wght.css'
+import '@fontsource-variable/jetbrains-mono/wght.css'
+import '../kit/styles/index.css'
+import { Chrome } from '../kit/chrome.jsx'
+import { paletteIndex } from '../kit/content.mjs'
+import { withBase } from '../kit/urls.mjs'
+import { site } from '../site.config.mjs'
 import { siteUrl } from '../site.mjs'
-import { groupReleases } from '../navigation.mjs'
 
 export const metadata = {
-  title: { default: 'brew-action — Ship the release. brew upgrade picks it up.', template: '%s · brew-action' },
-  description: 'A GitHub Action that publishes the Formula or Cask of a GoReleaser release to the OctoLab tap: after the release, one job checks the file GoReleaser wrote and commits it to octolab/homebrew-tap with the package’s catalog record, then tags the release.',
+  title: { default: site.name, template: `%s · ${site.name}` },
+  description: site.description,
   metadataBase: new URL(siteUrl),
-  icons: { icon: `${process.env.BASE_PATH || ''}/icon.svg` },
+  icons: { icon: withBase('/icon.svg') },
 }
 
-function withExportLinks(items) {
-  return items.map(item => ({
-    ...item,
-    ...('frontMatter' in item && { href: item.href || `${item.route.replace(/\/$/, '')}/` }),
-    ...(item.children && { children: withExportLinks(item.children) }),
-  }))
-}
+export const viewport = { themeColor: '#07090d', colorScheme: 'dark' }
+
+const boot = `(function(){var d=document.documentElement;d.classList.add('js');try{var m=/[#&]from=([a-z-]+)/.exec(location.hash);if(m){d.dataset.from=m[1];d.dataset.handoff='arrive';history.replaceState(null,'',location.pathname+location.search)}}catch(e){}setTimeout(function(){if(!('live' in d.dataset)){d.classList.remove('js');delete d.dataset.handoff}},6000)})()`
 
 export default async function RootLayout({ children }) {
   return (
-    <html lang="en" dir="ltr" suppressHydrationWarning>
-      <Head color={{ hue: 28, saturation: 83, lightness: { light: 33, dark: 68 } }} backgroundColor={{ light: 'rgb(251, 248, 243)', dark: 'rgb(22, 18, 14)' }}>
-        {/* The site has its own dark theme, and the illustrations their own palette. */}
-        <meta name="darkreader-lock" />
-      </Head>
+    <html
+      lang="en"
+      dir="ltr"
+      data-site={site.kind}
+      style={{ '--accent': site.accent, '--hue': site.hue }}
+      suppressHydrationWarning
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: boot }} />
+        <link rel="describedby" type="text/plain" href={`${siteUrl}llms.txt`} />
+      </head>
       <body>
-        <Layout
-          navbar={<Navbar logo={<span className="wordmark"><span className="brand-emoji" aria-hidden="true">🍻</span>brew-action</span>} projectLink="https://github.com/octomation/brew-action" />}
-          pageMap={withExportLinks(groupReleases(await getPageMap()))}
-          docsRepositoryBase="https://github.com/octomation/brew-action/tree/main/docs"
-          footer={<Footer><div className="site-footer"><span><b>brew-action</b> <span>Ship the release. brew upgrade picks it up.</span></span><span>MIT © {new Date().getFullYear()} <a href="https://github.com/octolab">OctoLab</a></span></div></Footer>}
-          search={null}
-          copyPageButton={false}
-          feedback={{ content: 'Something unclear?', link: 'https://github.com/octomation/brew-action/issues/new' }}
-          nextThemes={{ defaultTheme: 'system' }}
-        >
+        <Chrome site={site} index={await paletteIndex()}>
           {children}
-        </Layout>
+        </Chrome>
       </body>
     </html>
   )

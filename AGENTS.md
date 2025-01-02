@@ -85,7 +85,7 @@ and the job `hub` calls the project's `cd.hub.yml`, whose brew job
 downloads it and runs the action; a prerelease tag ends in `skip`. A rerun
 never runs GoReleaser again; a run of `cd.hub.yml` by hand has no artifact
 and takes the tap's file of the same version. The file is read as text, never run;
-`docs/content/formula.md` states what is read and every rule, and
+`docs/content/docs/formula.md` states what is read and every rule, and
 `tests/package.test.mjs` pins them on GoReleaser's own output and on
 packages of the live tap.
 
@@ -402,14 +402,12 @@ hand.
    `npm test` checks that the label of the picture names the newest note;
    the note and the picture themselves are checked by changelog-action in
    `cd`, before the release. Bring
-   the site along: the note's label in `docs/content/changelog/_meta.js`, a
-   card on top of `docs/content/changelog/index.mdx` (the previous one
-   becomes `STABLE`), the label of `docs/public/thumb.png` (see
+   the site along: the label of `docs/public/thumb.png` (see
    `docs/README.md`), and every pin of the previous version; only old
-   notes and changelog cards may keep it:
+   notes may keep it:
 
    ```sh
-   grep -rn 'vX\.Y\.W' README.md docs/README.md docs/content docs/components docs/scripts
+   grep -rn 'vX\.Y\.W' README.md docs/README.md docs/site.config.mjs docs/content/docs docs/landing docs/scripts
    ```
 
    Pages that describe a changed input, output, decision or message change

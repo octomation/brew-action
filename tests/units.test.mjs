@@ -122,8 +122,8 @@ test('the docs print the commands of the gate as the action does, word for word'
     }
     return out.join(' ')
   }
-  for (const file of ['README.md', 'docs/content/quick-start.md']) assert.equal(blockOf(file), add, file)
-  const troubleshooting = readFileSync(join(root, 'docs/content/troubleshooting.md'), 'utf8').split('\n')
+  for (const file of ['README.md', 'docs/content/docs/index.md']) assert.equal(blockOf(file), add, file)
+  const troubleshooting = readFileSync(join(root, 'docs/content/docs/troubleshooting.md'), 'utf8').split('\n')
   assert.ok(troubleshooting.includes(`octolab/homebrew-tap does not admit owner/tool (repository 123456789). The owner admits it: ${add}. Then run the job again.`))
   assert.ok(troubleshooting.includes(
     `octolab/homebrew-tap has no PUB_BREW shared with it, so it admits no repository. The owner of octolab shares the variable with the tap, if the organization has one: ${sharing(c)}; ` +

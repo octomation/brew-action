@@ -174,7 +174,7 @@ the one the workflow runs in; the tap holds the name for another
 repository (its line of `ownership.yml`), the file is missing or breaks
 its form, or a record of the name is of another repository; the tag is not a published stable release;
 the package file breaks the rules of
-[the Formula page](https://brew-action.octolab.org/formula) (the class or
+[the Formula page](https://brew-action.octolab.org/docs/formula/) (the class or
 the cask token of the name, every `version` the tag's, every `url` an asset
 of this release with the checksum of that very file, no
 `sha256 :no_check`), or differs from the tap's file of the same version;
@@ -239,7 +239,7 @@ its neighbours is what the publisher passed, no word of a neighbour is no
 block of it, a revoked package leaves the catalog, and the App token of
 the publication carries every permission of the App's installation on the
 tap: the trade-offs the owner accepts, in
-[the decisions](https://brew-action.octolab.org/decisions).
+[the decisions](https://brew-action.octolab.org/docs/decisions/).
 
 ## 🔐 The gate
 
@@ -288,7 +288,7 @@ admitted, and never claims over records of another repository; the check
 of the tap (`catalog-check`) refuses a name with records and no line,
 and a record of another id than its line's; `check` with the tap named
 says whether the name is yours, free or held
-([ownership.yml](https://brew-action.octolab.org/publish/#ownershipyml)).
+([ownership.yml](https://brew-action.octolab.org/docs/publish/#ownershipyml)).
 
 The token reads `GET /repos/<tap>/actions/organization-variables`. GitHub
 lists it under the repository permission **Variables: read**: the App

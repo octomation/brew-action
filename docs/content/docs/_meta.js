@@ -1,0 +1,15 @@
+export default {
+  '-- start': { type: 'separator', title: 'Onboarding' },
+  index: 'Get started',
+  publish: 'What publish does',
+  formula: 'The Formula and the Cask',
+  record: 'The catalog record',
+  describe: 'Fill a tap once',
+  migration: 'From v0.1.0',
+  '-- reference': { type: 'separator', title: 'Contract & CLI' },
+  reference: 'Inputs and outputs',
+  'check-command': 'Check before a tag',
+  decisions: 'Why it works this way',
+  troubleshooting: 'Troubleshooting',
+  agents: 'For coding agents',
+}
