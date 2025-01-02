@@ -1,6 +1,6 @@
 {
   "name": "octomation-brew-action",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "Publishes the Homebrew Formula of a release",
   "files": [

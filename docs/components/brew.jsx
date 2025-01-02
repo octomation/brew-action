@@ -255,7 +255,7 @@ export function RecordFigure() {
         {'  '}{k('"tag"')}: {s('"v1.2.0"')}, {k('"sha"')}: {s('"5b7a9aba…"')}, {k('"published_at"')}: {s('"2026-11-15T10:30:00Z"')},{'\n'}
         <span className="hl">{'  '}{k('"slogan"')}: {s('"Launch from anywhere"')},</span>{'\n'}
         {'  '}{k('"links"')}: {'{'} {k('"release"')}: {s('"https://github.com/acme/rocket/releases/tag/v1.2.0"')} {'}'},{'\n'}
-        {'  '}{k('"written_by"')}: {s('"octomation/brew-action@v0.3.1"')},{'\n'}
+        {'  '}{k('"written_by"')}: {s('"octomation/brew-action@v0.3.2"')},{'\n'}
         <span className="hl">{'  '}{k('"project"')}: {'{'} {k('"name"')}: {s('"rocket"')}, {k('"title"')}: {s('"Rocket"')}, {k('"emoji"')}: {s('"🚀"')},</span>{'\n'}
         <span className="hl">{'    '}{k('"about"')}: {s('"Launches local services from the command line."')},</span>{'\n'}
         <span className="hl">{'    '}{k('"kind"')}: {s('"service"')}, {k('"theme"')}: {s('"dev-workflow"')}, {k('"family"')}: {s('"acme"')}, {k('"status"')}: {s('"active"')}, … {'}'},</span>{'\n'}

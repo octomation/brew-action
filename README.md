@@ -49,7 +49,7 @@ plugin once a release of the action publishes it there; until then copy
 it from a tag:
 
 ```bash
-mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.3.1.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.3.1/skills/brew-action
+mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.3.2.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.3.2/skills/brew-action
 ```
 
 ## 🚀 Publish from a project
@@ -335,7 +335,7 @@ no command: the site of the tap makes them from these facts.
   "published_at": "2026-11-27T18:25:27Z",
   "slogan": "Room to breathe",
   "links": { "release": "https://github.com/octomation/maintainer/releases/tag/v0.6.2" },
-  "written_by": "octomation/brew-action@v0.3.1",
+  "written_by": "octomation/brew-action@v0.3.2",
   "project": {
     "name": "maintainer",
     "title": "I'm a maintainer",
@@ -450,7 +450,7 @@ guides. Older readers of contract 1 reject the additional fields.
   refused with the fix; a record of a newer contract is a warning, left to
   that version. It checks no address and no command.
 - **The first filling**, once and locally:
-  `npx --yes github:octomation/brew-action#v0.3.1 describe --hub <tap> --catalog <owner/name> [--links <file>]…`
+  `npx --yes github:octomation/brew-action#v0.3.2 describe --hub <tap> --catalog <owner/name> [--links <file>]…`
   writes a derived record for every package
   without a published one, with the neighbours of the other showcases'
   `link --hub` files, and the history of the versions the tap has held;
@@ -534,13 +534,13 @@ Breaking, though v0.2.4 is a patch (AGENTS.md, Versions):
 ## 🧑‍🔧 Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.3.1 check [--name NAME] [--formula FILE | --cask FILE] \
+npx --yes github:octomation/brew-action#v0.3.2 check [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.3.1 check --release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.3.2 check --release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME]
-npx --yes github:octomation/brew-action#v0.3.1 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.3.2 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
   [--tag TAG] [--name NAME] [--repository OWNER/NAME] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.3.1 link --hub DIR --catalog OWNER/NAME
+npx --yes github:octomation/brew-action#v0.3.2 link --hub DIR --catalog OWNER/NAME
 ```
 
 The first form is `command: check` on a working copy: the card the tap
