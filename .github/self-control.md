@@ -9,8 +9,9 @@ is proven or moved into an issue.
 
 ### Dependabot updates of Hugs
 
-- [ ] On the first Hugs PR for [HUGS-99](https://github.com/octolab/hugs/issues/99), check that the proposed reader accepts the example tap. A reader-only bump should advance main to the bot commit and close the PR.
-- [ ] On the first package change, verify the signed child, lock, three bundles, CI on its SHA and cleanup of the temporary branch. The validator pinned by octolab/homebrew-tap should accept both replayed catalogs. Inspect failures before retrying and rebase the bot PR if main moved.
+- [ ] **On the first reader-only Hugs PR** for [HUGS-99](https://github.com/octolab/hugs/issues/99), check that the proposed reader accepts the example tap. Expect an open PR with just the bot commit, with `main` unchanged. Investigate any ref write before accepting the PR.
+- [ ] **On the first package-changing Dependabot PR under `attach`** for [HUGS-99](https://github.com/octolab/hugs/issues/99), verify the signed child, lock, three bundles, CI on its SHA and cleanup of the temporary branch. The validator pinned by octolab/homebrew-tap should accept all replayed catalogs. Confirm the PR stays open with the signed child on its branch and `main` stays unchanged. Inspect failures before retrying and rebase the bot PR if main moved.
+- [ ] **When adopting a Hugs release with the new wiring check** for [HUGS-99](https://github.com/octolab/hugs/issues/99), remove the disabled `advance` job and run `attach` through the released wrapper. Review the workflow, action pin, npm pin, lockfile and rebuilt distribution together. Run actionlint and the wiring test. If either fails, fix the paired migration before landing it.
 
 ### Dependencies of the site
 
