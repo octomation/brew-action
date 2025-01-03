@@ -1,5 +1,5 @@
 ---
-code: null
+code: BREW-3
 id: I_kwDOWCkIs88AAAABmt-y6w
 databaseId: 6893318891
 number: 9
@@ -21,8 +21,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-09T10:41:06Z
-updatedAt: 2026-12-09T12:26:14Z
-lastEditedAt: 2026-12-09T12:26:14Z
+updatedAt: 2026-12-25T11:04:18Z
+lastEditedAt: 2026-12-25T11:04:18Z
 closedAt: null
 ---
 
@@ -46,17 +46,17 @@ $ node <package>/scripts/catalog-check.mjs .
 
 ## Acceptance criteria
 
-- [ ] `publish` writes the card as `schema: 1` with the fields of today's `schema: 2`; `schema/brew.cue` names one form of the card, and CONTRACT.md, the documentation, the skill and the release note say so.
-- [ ] The form of v0.1.0 (`#V1`) is gone from the action: no reader, no schema definition, no fixture of it. A record of that form, if a catalog still holds one, is either removed or rewritten in the new form, and the release note says which.
-- [ ] The check of §7 accepts a card of `schema: 1`, refuses a card of `schema: 2` with a message that names the fix, and keeps the rule for a schema newer than the pinned package, now for a number above 1.
-- [ ] The eleven cards of octolab/homebrew-tap move to `schema: 1` in one commit, and the catalog site of the tap (`docs/hub/model.mjs` and its tests) reads them; its check in CI passes with the new release pinned.
-- [ ] The build of octolab/hugs expects `schema: 1` for the brew records, and its copy of the records is taken again after the move.
-- [ ] The Formulae and Casks stay the same byte for byte; only `index.json` and the files of `history/` change.
+- [x] `publish` writes the card as `schema: 1` with the fields of today's `schema: 2`; `schema/brew.cue` names one form of the card, and CONTRACT.md, the documentation, the skill and the release note say so.
+- [x] The form of v0.1.0 (`#V1`) is gone from the action: no reader, no schema definition, no fixture of it. A record of that form, if a catalog still holds one, is either removed or rewritten in the new form, and the release note says which.
+- [x] The check of §7 accepts a card of `schema: 1`, refuses a card of `schema: 2` with a message that names the fix, and keeps the rule for a schema newer than the pinned package, now for a number above 1.
+- [x] The eleven cards of octolab/homebrew-tap move to `schema: 1` in one commit, and the catalog site of the tap (`docs/hub/model.mjs` and its tests) reads them; its check in CI passes with the new release pinned.
+- [x] The build of octolab/hugs expects `schema: 1` for the brew records, and its copy of the records is taken again after the move.
+- [x] The Formulae and Casks stay the same byte for byte; only `index.json` and the files of `history/` change.
 - [ ] The move lands together with the same move in vanity-action (https://github.com/octomation/vanity-action/issues/9), install-action (https://github.com/octomation/install-action/issues/11) and skills-action (https://github.com/octomation/skills-action/issues/11), so that no catalog site reads two meanings of one number.
-- [ ] The card carries its own link: `url` of the page and the commands of the life of the package, each whole and explicit about what the package is: `brew install --formula octolab/tap/<name>` or `brew install --cask octolab/tap/<name>` by how the package is built, upgrade and remove the same way, start and stop when the package is a service. The commands `link` gives the neighbours follow the same form.
-- [ ] The card carries the facts the page shows, read from the Formula or the Cask at the tag: the platforms, the binaries and the command that prints the installed version.
-- [ ] `history/<name>/<tag>.json` carries the command that installs that version when the tap can install it, and says so when it cannot.
-- [ ] `check` turns the two warnings of the contract about a record out of step with the tap into refusals: a Formula or Cask without a record, and a record whose tag is behind its file.
+- [x] The card carries its own link: `url` of the page and the commands of the life of the package, each whole and explicit about what the package is: `brew install --formula octolab/tap/<name>` or `brew install --cask octolab/tap/<name>` by how the package is built, upgrade and remove the same way, start and stop when the package is a service. The commands `link` gives the neighbours follow the same form.
+- [x] The card carries the facts the page shows, read from the Formula or the Cask at the tag: the platforms, the binaries and the command that prints the installed version.
+- [x] `history/<name>/<tag>.json` carries the command that installs that version when the tap can install it, and says so when it cannot.
+- [x] `check` turns the two warnings of the contract about a record out of step with the tap into refusals: a Formula or Cask without a record, and a record whose tag is behind its file.
 
 ## Out of scope
 

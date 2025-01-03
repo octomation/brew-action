@@ -1,5 +1,5 @@
 ---
-code: null
+code: BREW-1
 id: I_kwDOWCkIs88AAAABkJTE_Q
 databaseId: 6720636157
 number: 1
@@ -22,8 +22,8 @@ state: CLOSED
 stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-12-01T12:45:16Z
-updatedAt: 2026-12-07T10:21:08Z
-lastEditedAt: null
+updatedAt: 2026-12-25T11:04:11Z
+lastEditedAt: 2026-12-25T11:04:11Z
 closedAt: 2026-12-07T10:21:08Z
 ---
 
@@ -61,12 +61,15 @@ decision: publish
 ## Acceptance criteria
 
 - [ ] The gate comes first: a project the tap does not admit fails before anything is read from it, with the variable `PUB_<NAME>` and the two commands that admit it; an API failure while reading the variables is a warning and the publication goes on.
+  **Deferred:** v0.1.0 warned on transient and rate-limit errors, but refused API 401/403 when they meant missing gate permissions. v0.2.0 moved to fail-closed admission.
 - [ ] The Formula (or Cask) is checked before anything is written: its class or cask token is the name, its version is the release tag, every download is an asset of this release of the calling repository and every sha256 one of its checksums; a prerelease, a draft and a downgrade of what the tap holds are refused.
-- [ ] One commit, signed by GitHub, writes `Formula/<name>.rb` (or `Casks/<name>.rb`) with `catalog/<name>/index.json` in the canonical form of the hub contract, and `icon.svg` and `og.png` when they pass their checks; the message is `chore(<name>): publish vX.Y.Z` with the `Source:` and `Publisher:` trailers.
+  **Deferred:** v0.1.0 validated the asset and its hash, but did not require a checksum file on releases without one.
+- [x] One commit, signed by GitHub, writes `Formula/<name>.rb` (or `Casks/<name>.rb`) with `catalog/<name>/index.json` in the canonical form of the hub contract, and `icon.svg` and `og.png` when they pass their checks; the message is `chore(<name>): publish vX.Y.Z` with the `Source:` and `Publisher:` trailers.
 - [ ] Without `.github/card.json` at the tag, the Formula is published alone with a warning; the tap's site shows it under "Just published".
-- [ ] The commit is tagged `<name>--vX.Y.Z`; a rerun with the same files writes nothing and never moves the tag, a lost tag is put back on the publication commit.
-- [ ] A rerun of the brew job never runs GoReleaser: the README shows the whole workflow, from `brews` with `skip_upload: true` to the brew job.
-- [ ] `hub-kit.mjs` and its fixtures are vendored byte for byte; unit tests and an end-to-end test against a fake GitHub cover every decision.
+  **Deferred:** v0.1.0 tested Formula publication without a manifest. The exact historical Just published rendering for that case could not be independently verified before the later catalog redesign.
+- [x] The commit is tagged `<name>--vX.Y.Z`; a rerun with the same files writes nothing and never moves the tag, a lost tag is put back on the publication commit.
+- [x] A rerun of the brew job never runs GoReleaser: the README shows the whole workflow, from `brews` with `skip_upload: true` to the brew job.
+- [x] `hub-kit.mjs` and its fixtures are vendored byte for byte; unit tests and an end-to-end test against a fake GitHub cover every decision.
 
 ## Out of scope
 

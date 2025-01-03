@@ -1,5 +1,5 @@
 ---
-code: null
+code: BREW-4
 id: I_kwDOWCkIs88AAAABpwMD_A
 databaseId: 7096959996
 number: 11
@@ -7,12 +7,12 @@ url: https://github.com/octomation/brew-action/issues/11
 title: "check: the tap is read without a token and fails on the rate limit of the runner"
 issueType: Bug
 labels:
-  - "effort: easy"
-  - "impact: medium"
   - "scope: code"
   - "scope: test"
-  - "severity: major"
   - "type: bug"
+  - "severity: major"
+  - "impact: medium"
+  - "effort: easy"
 assignees:
   - kamilsk
 milestone: null
@@ -22,8 +22,8 @@ state: OPEN
 stateReason: null
 duplicateOf: null
 createdAt: 2026-12-18T07:36:48Z
-updatedAt: 2026-12-18T10:21:38Z
-lastEditedAt: 2026-12-18T10:21:38Z
+updatedAt: 2026-12-25T11:04:13Z
+lastEditedAt: 2026-12-25T11:04:13Z
 closedAt: null
 ---
 
@@ -72,7 +72,7 @@ When a read of the tap is refused by a rate limit after all, the step does not f
 ## Acceptance criteria
 
 - [ ] `check` without `token` reads the package file and `ownership.yml` of the tap with `github-token`; no request to the API leaves without an `Authorization` header while `github-token` is set. A test holds it with the local stand-in of the API.
-- [ ] `publish` and `link` are unchanged: the tap is written with `token` only, and a run without `token` writes nothing.
+- [x] `publish` and `link` are unchanged: the tap is written with `token` only, and a run without `token` writes nothing.
 - [ ] A 403 or 429 of a rate limit on a read of the tap is a warning, not a failure of the step: it names the request, says that it is a limit, what was not compared, and that a rerun compares it. A refusal of the project still fails the step. A test holds both with the local stand-in of the API.
 - [ ] The step `Check brew` that the skill writes needs no new input, and a project connected with an earlier version passes after it moves its pin.
 - [ ] `README.md` says which token reads the tap in `check`.

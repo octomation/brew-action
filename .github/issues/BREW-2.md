@@ -1,5 +1,5 @@
 ---
-code: null
+code: BREW-2
 id: I_kwDOWCkIs88AAAABk-P4xw
 databaseId: 6776158407
 number: 3
@@ -21,8 +21,8 @@ state: CLOSED
 stateReason: COMPLETED
 duplicateOf: null
 createdAt: 2026-12-03T18:59:33Z
-updatedAt: 2026-12-07T10:21:05Z
-lastEditedAt: null
+updatedAt: 2026-12-25T11:04:15Z
+lastEditedAt: 2026-12-25T11:04:15Z
 closedAt: 2026-12-07T10:21:05Z
 ---
 
@@ -66,11 +66,11 @@ The job follows [the quick start](https://changelog-action.octolab.org/quick-sta
 
 ## Acceptance criteria
 
-- [ ] The picture of the project is `docs/public/thumb.png`, a PNG of 2400×1260 rendered from the source of today's `og.png` (1733×908, a size the action refuses), and it is the site's `og:image` too; `og.png` and its renderer are renamed or replaced, with the label rule of `docs/README.md` carried over.
-- [ ] `cd.yml` has the `changelog` job after the release, and `cd` checks the note and the picture of a tag the way the action reads them before it publishes the release, so an announcement that would be refused never gets a release.
-- [ ] The release note keeps its form `# vX.Y.Z — Slogan.` with a slogan of at most 48 characters. A `description` in front matter, if added, is one line of at most 400 characters; `cd` reads the title from the heading rather than from the first line of the file.
-- [ ] AGENTS.md says that the `changelog` job announces the release and how to rerun it; the uncommitted removal of the manual step is committed with it.
-- [ ] The next release of brew-action appears on the changelog site with its picture, slogan and a link to its note on https://brew-action.octolab.org/.
+- [x] The picture of the project is `docs/public/thumb.png`, a PNG of 2400×1260 rendered from the source of today's `og.png` (1733×908, a size the action refuses), and it is the site's `og:image` too; `og.png` and its renderer are renamed or replaced, with the label rule of `docs/README.md` carried over.
+- [x] `cd.yml` has the `changelog` job after the release, and `cd` checks the note and the picture of a tag the way the action reads them before it publishes the release, so an announcement that would be refused never gets a release.
+- [x] The release note keeps its form `# vX.Y.Z — Slogan.` with a slogan of at most 48 characters. A `description` in front matter, if added, is one line of at most 400 characters; `cd` reads the title from the heading rather than from the first line of the file.
+- [x] AGENTS.md says that the `changelog` job announces the release and how to rerun it; the uncommitted removal of the manual step is committed with it.
+- [x] The next release of brew-action appears on the changelog site with its picture, slogan and a link to its note on https://brew-action.octolab.org/.
 
 ## Out of scope
 
