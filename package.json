@@ -17,6 +17,7 @@
     "brew-action": "dist/bin/brew-action.mjs"
   },
   "scripts": {
+    "fixtures:update": "node tests/update-fixtures.mjs",
     "test": "node --test tests/*.test.mjs",
     "build": "node scripts/bundle.mjs",
     "check:dist": "node scripts/bundle.mjs --check",

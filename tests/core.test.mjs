@@ -1,18 +1,17 @@
 // The reference cases of the shared core: every case of fixtures/rules
 // (but display.json, a catalog rule) and every snapshot of fixtures/snapshots.
-// HUB_FIXTURES points at another copy of the fixtures; by default the copy in
-// tests/fixtures/hub is used. Diagnostics compare as a set of field + class.
+// The data is in tests/fixtures/hub. Diagnostics compare as a set of field + class.
 
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as core from '../scripts/core.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const root = resolve(process.env.HUB_FIXTURES ?? join(here, 'fixtures', 'hub'));
+const root = join(here, 'fixtures', 'hub');
 const rules = join(root, 'rules');
 const snapshots = join(root, 'snapshots');
 

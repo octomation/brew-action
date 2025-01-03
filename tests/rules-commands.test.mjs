@@ -4,7 +4,7 @@
 // run through the commands themselves: describe on a working copy of the
 // tap, check on a working copy, the API answered by the replay of the snapshots. The
 // publisher, the schema and the schemas accepted come from the case's
-// package. HUB_FIXTURES points at another copy of the fixtures.
+// package. The data is in tests/fixtures/hub.
 //
 // The reference data predates contract 1: its records of the channel are
 // of schema 2, as brew-action v0.2.0 to v0.2.2 wrote them. The runner reads
@@ -15,7 +15,7 @@
 
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
@@ -29,7 +29,7 @@ import { canonical, isFormer, recordOf } from '../scripts/record.mjs'
 import { ICON, read, scratch } from './fake.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
-const root = resolve(process.env.HUB_FIXTURES ?? join(here, 'fixtures', 'hub'))
+const root = join(here, 'fixtures', 'hub')
 const snapshots = join(root, 'snapshots')
 const TAP = join(here, 'fixtures', 'homebrew-tap')
 const CHANNEL = 'homebrew-tap'

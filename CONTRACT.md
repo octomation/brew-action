@@ -197,7 +197,7 @@ No `catalog/` or no records: exit 0; no root at all: a refusal, exit 1. `cue` is
 
 ## 8. Examples
 
-`tests/fixtures/records/` holds records of real projects of the tap, as the action writes them: `published` (maintainer v0.6.2 with its pictures and version file), `mixed` (the published reminders and pulse beside the derived cards of the tap), `neighbors` (maintainer with the neighbours from `neighbors.links.json` and `notes` in its version file), `derived` (the derived records of `describe`). These are golden fixtures: the tests (`tests/e2e-hub.test.mjs`) run `publish` and `describe` and compare the result byte for byte; `UPDATE_FIXTURES=1` updates them. The tap keeps a copy for its catalog.
+`tests/fixtures/records/` holds records of real projects of the tap, as the action writes them: `published` (maintainer v0.6.2 with its pictures and version file), `mixed` (the published reminders and pulse beside the derived cards of the tap), `neighbors` (maintainer with the neighbours from `neighbors.links.json` and `notes` in its version file), `derived` (the derived records of `describe`). These are golden fixtures: the tests (`tests/e2e-hub.test.mjs`) run `publish` and `describe` and compare the result byte for byte; `npm run fixtures:update` updates them. The tap keeps a copy for its catalog.
 
 ## 9. Workflows
 

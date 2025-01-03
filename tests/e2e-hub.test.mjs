@@ -20,57 +20,21 @@ import { fileURLToPath } from 'node:url'
 
 import { main, VERSION } from '../dist/scripts/action.mjs'
 import { cli } from '../scripts/cli.mjs'
-import { ensureCue } from '@octolab/hugs/cue'
 import { coreOut } from '../scripts/dev/core-out.mjs'
-import { asThisVersion, compare, copyStubs, describeTap, dryRun, FIXTURES } from '../scripts/dev/dry-run.mjs'
+import { asThisVersion, compare, dryRun, FIXTURES } from '../scripts/dev/dry-run.mjs'
 import { tree } from '../scripts/offline.mjs'
 import { asciiJSON, parseTrailers } from '../scripts/record.mjs'
 import { vetFiles } from '../scripts/schema.mjs'
 import { scratch } from './fake.mjs'
 import { golden } from './golden.mjs'
+import { CATALOG, GATE, OFFLINE, RECORDS, ROOT, STUBS, cue, derived, describeOf, mixed, neighbors, published, run, tapOf } from './record-fixtures.mjs'
 
 const here = (p) => fileURLToPath(new URL(`./${p}`, import.meta.url))
-const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const STUBS = join(FIXTURES.tap, 'stubs')
-// the records publish and describe write, golden fixtures (golden.mjs)
-const RECORDS = here('fixtures/records')
-// the clock of a publication: listed_at of the file of the version
-const NOW = new Date('2026-11-27T18:31:02Z')
-const CATALOG = 'octolab/homebrew-tap'
-const GATE = readFileSync(FIXTURES.gate, 'utf8')
-const cue = await ensureCue()
 const json = (p) => JSON.parse(readFileSync(p, 'utf8'))
-
-// tapOf makes a local tap: its configuration (hugs.json), the package files
-// of the tap and, optionally, a catalog/ to start from, as this version of
-// the action writes it, with the ownership.yml next to it; without one, an
-// empty ownership.yml, which holds no names.
-function tapOf(catalog = null) {
-  const dir = scratch('tap-')
-  cpSync(join(FIXTURES.tap, 'hugs.json'), join(dir, 'hugs.json'))
-  for (const d of ['Formula', 'Casks']) cpSync(join(FIXTURES.tap, d), join(dir, d), { recursive: true })
-  if (catalog) copyStubs(catalog, join(dir, 'catalog'))
-  // the names the stub holds, next to its catalog/
-  if (catalog && existsSync(join(catalog, '..', 'ownership.yml'))) cpSync(join(catalog, '..', 'ownership.yml'), join(dir, 'ownership.yml'))
-  else writeFileSync(join(dir, 'ownership.yml'), '')
-  return dir
-}
-
-// run calls the action as a workflow step would, offline.
-async function run(inputs, env) {
-  const lines = []
-  const vars = { BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_ASSETS: FIXTURES.assets, ...env }
-  for (const [k, v] of Object.entries({ 'catalog-repository': CATALOG, ...inputs })) vars[`INPUT_${k.toUpperCase()}`] = v
-  const code = await main(vars, { log: (m) => lines.push(m), cue, now: () => NOW })
-  return { code, log: lines.join('\n') }
-}
 
 const snapshotOf = (dir) => Object.fromEntries(tree(dir).map((p) => [p, readFileSync(join(dir, p)).toString('base64')]))
 const journal = (dir) => (existsSync(join(dir, '.brew-action', 'commits.jsonl')) ? readFileSync(join(dir, '.brew-action', 'commits.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
 const catalogCheck = (dir) => spawnSync(process.execPath, [join(ROOT, 'scripts', 'catalog-check.mjs'), dir], { encoding: 'utf8' })
-
-const OFFLINE = { BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_ASSETS: FIXTURES.assets }
-const describeOf = (tap, env = {}) => describeTap(tap, { ...OFFLINE, ...env })
 
 // Keep the fresh records for the showcase reader to validate in a replay.
 function saveReplay(dir, state, files) {
@@ -206,18 +170,10 @@ test('describe: a record of a newer schema is skipped, a broken package file is 
 })
 
 test('publish of octomation/maintainer v0.6.2 gives the published example, with its files', async () => {
-  const tap = tapOf()
-  const env = {
-    BREW_ACTION_TAP_DIR: tap, BREW_ACTION_OVERLAY: FIXTURES.overlay, BREW_ACTION_PUB_BREW: GATE,
-    GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_WORKSPACE: ROOT,
-  }
-  const inputs = { command: 'publish', formula: 'tests/fixtures/tap/maintainer.rb', tag: 'v0.6.2', 'service-open': 'maintainer service open', token: 'offline' }
-  const r = await run(inputs, env)
-  assert.equal(r.code, 0, r.log)
-  assert.match(r.log, /decision: publish/)
+  const { tap, fixture, options, r, inputs, env } = await published()
   // the record, its pictures and the file of the version: the fixture
   // and the line of the name in ownership.yml, claimed by this first publication
-  golden(tap, join(RECORDS, 'published'), { paths: ['catalog/maintainer', 'history/maintainer', 'ownership.yml'] })
+  golden(tap, fixture, options)
   saveReplay(tap, 'published', ['catalog', 'history', 'hugs.json', 'ownership.yml'])
   assert.match(r.log, /^::notice::maintainer: claimed in ownership\.yml for octomation\/maintainer \(repository 325270885\)$/m)
   assert.equal(readFileSync(join(tap, 'Formula/maintainer.rb'), 'utf8'), readFileSync(here('fixtures/tap/maintainer.rb'), 'utf8'))
@@ -258,39 +214,20 @@ test('publish of octomation/maintainer v0.6.2 gives the published example, with 
 })
 
 test('publish next to derived cards: reminders and pulse published, harness left as the tap holds it', async () => {
-  // the derived cards of the first filling
-  const tap = tapOf(join(STUBS, 'as-is', 'catalog'))
-  const harness = readFileSync(join(tap, 'catalog/harness/index.json'))
-  for (const [name, repository, tag] of [['reminders', 'tact-app/reminders', 'v0.1.0'], ['pulse', 'octomation/pulse', 'v0.2.1']]) {
-    const r = await run(
-      { command: 'publish', formula: join(FIXTURES.tap, 'Formula', `${name}.rb`), tag, token: 'offline' },
-      { BREW_ACTION_TAP_DIR: tap, BREW_ACTION_OVERLAY: FIXTURES.overlay, BREW_ACTION_PUB_BREW: GATE, GITHUB_REPOSITORY: repository, GITHUB_REPOSITORY_ID: Object.keys(JSON.parse(GATE)).find((id) => JSON.parse(GATE)[id] === repository) },
-    )
-    assert.equal(r.code, 0, r.log)
-    assert.match(r.log, /decision: publish/)
-  }
-  assert.ok(readFileSync(join(tap, 'catalog/harness/index.json')).equals(harness), 'publish leaves the other records')
-  golden(tap, join(RECORDS, 'mixed'), { paths: ['catalog/pulse', 'catalog/reminders', 'history', 'ownership.yml'] })
+  const { tap, fixture, options } = await mixed()
+  golden(tap, fixture, options)
   assert.equal(catalogCheck(tap).status, 0, catalogCheck(tap).stderr)
 })
 
 test('publish with the links of the other hubs: the record keeps them as neighbors, the file of the version their notes', async () => {
-  const tap = tapOf()
-  const links = readFileSync(join(RECORDS, 'neighbors.links.json'), 'utf8')
-  const r = await run(
-    { command: 'publish', formula: 'tests/fixtures/tap/maintainer.rb', tag: 'v0.6.2', 'service-open': 'maintainer service open', links, token: 'offline' },
-    { BREW_ACTION_TAP_DIR: tap, BREW_ACTION_OVERLAY: FIXTURES.overlay, BREW_ACTION_PUB_BREW: GATE, GITHUB_REPOSITORY: 'octomation/maintainer', GITHUB_REPOSITORY_ID: '325270885', GITHUB_WORKSPACE: ROOT },
-  )
-  assert.equal(r.code, 0, r.log)
-  golden(tap, join(RECORDS, 'neighbors'), { paths: ['catalog/maintainer', 'history/maintainer', 'ownership.yml'] })
+  const { tap, fixture, options } = await neighbors()
+  golden(tap, fixture, options)
   saveReplay(tap, 'neighbors', ['catalog', 'history', 'hugs.json', 'ownership.yml'])
 })
 
 test('describe writes the derived records and the files of the versions the tap held', async () => {
-  const tap = tapOf()
-  assert.equal((await describeOf(tap)).code, 0)
-  const names = ['godownloader', 'indexit', 'service', 'sushi']
-  golden(tap, join(RECORDS, 'derived'), { paths: [...names.flatMap((n) => [`catalog/${n}`, `history/${n}`]), 'ownership.yml'] })
+  const { tap, fixture, options } = await derived()
+  golden(tap, fixture, options)
 })
 
 test('check on the working copy of maintainer prints the preliminary view and the warnings', () => {

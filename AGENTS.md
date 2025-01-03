@@ -62,7 +62,7 @@ tests/fixtures/homebrew-tap/  the packages of the live tap, its cards as v0.2.2 
 tests/fixtures/hugs/      the made-up taps of the contract's examples, which the check of a tap passes
 tests/fixtures/records/   golden: the records and files of versions publish and describe write
 tests/fixtures/skill/     golden: what the skill writes into a new project and over the earlier layout
-tests/golden.mjs          compares output with a golden fixture; UPDATE_FIXTURES=1 rewrites it
+tests/golden.mjs          compares output with a golden fixture; npm run fixtures:update rewrites it
 docs/                     the site at brew-action.octolab.org: Nextra, see docs/README.md
 docs/content/changelog/   the release notes, also the bodies of the GitHub releases
 docs/public/thumb.png     the picture of the project, rendered from docs/scripts/thumb.html
@@ -220,9 +220,8 @@ actionlint
 ```
 
 The hubs' reference cases and snapshots are data in `tests/fixtures/hub/`
-(`EDITION` names the edition of the core they follow); `HUB_FIXTURES`
-points the tests at another copy, `HUB_PRESENTATION` at the hubs'
-canonical common block, which the skill's block must equal byte for byte.
+(`EDITION` names the edition of the core they follow). The skill's copy
+of the common block must equal `@octolab/hugs/presentation.md` byte for byte.
 `tests/e2e-hub.test.mjs` runs the commands without the network: the
 source API answers from the snapshots and the tap is a directory
 (`BREW_ACTION_*`, README "Without the network"); `scripts/dev/dry-run.mjs`
@@ -245,7 +244,7 @@ moves them is refreshed in the same commit, and the diff of the fixtures
 shows what it does:
 
 ```sh
-UPDATE_FIXTURES=1 node --test tests/e2e-hub.test.mjs tests/skill.test.mjs
+npm run fixtures:update
 ```
 
 `ci` runs actionlint, the tests (they download cue v0.18.0 and check its

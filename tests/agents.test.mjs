@@ -26,17 +26,14 @@ function permutations(xs) {
   return xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((p) => [x, ...p]))
 }
 
-// HUB_PRESENTATION names the hubs' canonical text of the common block, a
-// Markdown file with the block fenced: the skill's block must be that text,
-// byte for byte.
-test('the common block is the canonical text, word for word', (t) => {
+test('the common block is the canonical text, word for word', () => {
   assert.equal(parseBlock(PRESENTATION).channel, 'presentation')
   assert.equal(parseBlock(PRESENTATION).version, 1)
   assert.equal(parseBlock(BREW).version, 1)
   assert.equal(parseBlock(BREW).channel, 'brew')
-  if (!process.env.HUB_PRESENTATION) return t.skip('HUB_PRESENTATION is not set')
-  const canonical = /````markdown\n([\s\S]*?)````/.exec(readFileSync(process.env.HUB_PRESENTATION, 'utf8'))[1]
-  assert.equal(PRESENTATION, canonical)
+  const canonical = new URL(import.meta.resolve('@octolab/hugs/presentation.md'))
+  const copy = new URL('../skills/brew-action/blocks/presentation.md', import.meta.url)
+  assert.deepEqual(readFileSync(copy), readFileSync(canonical))
 })
 
 test('an empty file gets the section at the end, then the group', () => {
