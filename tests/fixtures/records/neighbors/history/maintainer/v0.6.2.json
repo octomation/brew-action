@@ -15,6 +15,6 @@
     "url": "https://maintainer.octolab.org/changelog/v0.6.2/",
     "slogan": "Fetch, status and the hub in one binary"
   },
-  "written_by": "octomation/brew-action@v0.3.3",
+  "written_by": "octomation/brew-action@v0.4.0",
   "package": "formula"
 }

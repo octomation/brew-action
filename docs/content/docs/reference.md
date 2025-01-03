@@ -6,7 +6,7 @@ description: The reference of brew-action — the four commands, every input and
 # Inputs and outputs
 
 ```yaml
-- uses: octomation/brew-action@v0.3.3
+- uses: octomation/brew-action@v0.4.0
   with:
     command: publish
     tag: ${{ needs.tag.outputs.tag }}
@@ -159,7 +159,7 @@ whatever else is in `catalog/<name>/`.
 
 `catalog/<name>/index.json` is `#BrewRecord` of contract 1 of Hugs, the
 package `hugs` in `dist/schema/hugs/`, and
-[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.3.3/CONTRACT.md):
+[`CONTRACT.md`](https://github.com/octomation/brew-action/blob/v0.4.0/CONTRACT.md):
 the core every showcase shares, the neighbours, the fields of the tap,
 `package` and `service`, and the facts of the package file. No address
 and no command. `publish` checks every record with
@@ -251,4 +251,4 @@ project, and pins the tag, marked `# pin: sha after release` on the same
 line and with a note, when there is no network or no such tag yet; a
 later run with the network replaces it by the SHA. The snippets here show
 the version. Dependabot updates the pins of `uses:`, with the comment; it
-does not update the tag of `npx github:octomation/brew-action#v0.3.3`.
+does not update the tag of `npx github:octomation/brew-action#v0.4.0`.
