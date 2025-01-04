@@ -21,7 +21,7 @@ One action, four commands, chosen by the input `command`:
 
 | Command | Where it runs | What it does |
 |:--|:--|:--|
-| `check` | the project's CI, on every pull request and push to `main` | prints the card the tap would get from the working copy, the axes as read, what refuses it and the warnings; writes nothing |
+| `check` | the project's CI, on every pull request and push to `main` | pure, zero-network preview of the card the tap would get from `event-file` (or `repository-file`) and the working copy, with `package-checked`, refusals and warnings; writes nothing |
 | `vet` | the showcase, before building its site | validates the records under `path` without publishing |
 | `publish` | `cd.hub.yml`, after a stable release or by hand | the package file, its record and the file of its version in one commit to the tap, tagged `<name>--vX.Y.Z` |
 | `link` | `cd.hub.yml`, before the publications | the `#BrewRef` the other showcases keep about the package; reads no tap and writes nothing to it |
@@ -36,23 +36,28 @@ package.
 | Input | Commands | Default | |
 |:------|:---------|:--------|:--|
 | `command` | | `publish` | `check`, `publish` or `link`. Use `vet` to check a showcase checkout |
-| `path` | | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
-| `catalog-repository` | all | required | the tap, `owner/name`, e.g. `octolab/homebrew-tap`: the showcase of the link, the tap `publish` writes into and `check` reads; there is no default tap. `publish` refuses a tap whose `hugs.json` is missing, of another type than `brew`, or takes a contract older than 1 |
-| `token` | `publish`; `check` optionally | | token of the tap, minted without `permission-*` inputs: it writes the commit and the tag (Contents: write) and reads `PUB_BREW`, the organization variable shared with the tap (Variables: read), `{"<repository id>": "owner/repo"}`. `check` with a token also asks whether the gate admits the repository |
-| `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, relative to the workspace, e.g. `dist/homebrew/Formula/<name>.rb`. `publish` reads it when the artifact is there, else takes the tap's file of the version; `link` reads only its path, for the kind and the name; `check` compares the declared kind with it, else with the tap's file of the name |
+| `path` | `vet` | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
+| `event-file` | `check` | | path to a GitHub Actions event payload JSON file, e.g. `${{ github.event_path }}`, whose top-level `.repository` object carries repository metadata; mutually exclusive with `repository-file` (one of the two is required for `check`) |
+| `repository-file` | `check` | | path to a bare GitHub repository JSON object file, e.g. `gh api repos/<owner>/<repo>`; mutually exclusive with `event-file` (one of the two is required for `check`) |
+| `catalog-repository` | `publish`, `link` | required | the tap, `owner/name`, e.g. `octolab/homebrew-tap`: the showcase of the link and the tap `publish` writes into; there is no default tap. `publish` refuses a tap whose `hugs.json` is missing, of another type than `brew`, or takes a contract older than 1. Not accepted by `check` |
+| `token` | `publish` | | token of the tap, minted without `permission-*` inputs: it writes the commit and the tag (Contents: write) and reads `PUB_BREW`, the organization variable shared with the tap (Variables: read), `{"<repository id>": "owner/repo"}`. Not accepted by `check` |
+| `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, relative to the workspace, e.g. `dist/homebrew/Formula/<name>.rb`. `publish` reads it when the artifact is there, else takes the tap's file of the version; `link` reads only its path, for the kind and the name; `check` reads it locally to check kind, platforms and service inputs (without `formula` or `cask`, package facts are `null` and `package-checked` is `false`) |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
-| `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the tag `<name>--vX.Y.Z`; one kebab-case word of at most 100 characters |
+| `name` | `publish`, `link`, `check` | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/`, the tag `<name>--vX.Y.Z`; takes precedence over the file name; one kebab-case word of at most 100 characters |
 | `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`, of the workflow's repository. Empty: the latest stable `vX.Y.Z` release, neither a draft nor a prerelease (a run by hand). Replaces `source-tag` of v0.1.0 |
 | `links` | `publish` | | the output `links` of the job `links` of `cd.hub.yml`, the list of the links of the release, `jq -s . .hub-links/*.json`; the record keeps them as `neighbors`, by the rules of [the record](/record/#neighbors). Empty: `neighbors: []`, a warning. Not a JSON list, a link of no form of the contract, or two links of one type into one showcase: refused |
 | `link-file` | `link` | | the file to write the link to, e.g. `.hub-links/brew.json`; no file when there is no link |
 | `service-url` | `publish`, `check` | | the address of the local service, `http://<name>.localhost:<port>/`, when the `caveats` of the Formula do not name it; it overrides the one in `caveats`. A Formula with a `service do` block only |
 | `service-open` | `publish`, `check` | | the command that opens the service when its plain address shows nothing, e.g. `maintainer service open`; a Formula with a `service do` block only |
-| `github-token` | all | `github.token` | token that reads the source repository: its metadata and topics, the release, its checksums, the commit of the tag, and `README.md` and `docs/public/` at the tag |
+| `github-token` | `publish`, `link` | `github.token` | token that reads the source repository: its metadata and topics, the release, its checksums, the commit of the tag, and `README.md` and `docs/public/` at the tag. Ignored by `check`, which makes zero network calls |
 | `dry-run` | `publish` | `false` | decide and log every change, write nothing and tag nothing |
 
 An input a command does not take is a usage error: `check` takes no
-`tag`, `links`, `link-file` or `dry-run`, `publish` no `link-file`, and
-`link` no `links`, `dry-run`, `service-url` or `service-open`. `source-tag` is no input
+`catalog-repository`, `token`, `tag`, `links`, `link-file` or `dry-run`
+(`github-token` is defaulted by `action.yml` and ignored by `check`),
+`publish` takes no `event-file`, `repository-file` or `link-file`, and
+`link` takes no `event-file`, `repository-file`, `links`, `dry-run`,
+`service-url` or `service-open`. `source-tag` is no input
 any more: the action does not read it, GitHub warns
 `Unexpected input(s) 'source-tag'`, and the skill rewrites it to `tag`.
 Nothing describes the card: no input sets the description,
@@ -63,13 +68,14 @@ the picture or the release note. They come from the repository; see
 
 | Output | Commands | |
 |:-------|:---------|:--|
-| `decision` | all | `publish`: `publish` (the run wrote, or in a dry run would write), `history` (a tag older than the tap's package: the file of its version only), `unchanged` (a publish again with nothing changed: no commit) or `skip` (a prerelease tag, or a release marked a draft or a prerelease: nothing to do). `check`: `pass` or `refuse` (a refusal fails the step). `link`: `link` or `none` |
-| `changed` | all | `true` when this run wrote a commit to the tap; `false` for `check` and `link` |
+| `decision` | all | `publish`: `publish` (the run wrote, or in a dry run would write), `history` (a tag older than the tap's package: the file of its version only), `unchanged` (a publish again with nothing changed: no commit) or `skip` (a prerelease tag, or a release marked a draft or a prerelease: nothing to do). `check` and `vet`: `pass` or `refuse` (a refusal fails the step). `link`: `link` or `none` |
+| `changed` | all | `true` when this run wrote a commit to the tap; `false` for `check`, `link` and `vet` |
 | `catalog-commit` | `publish` | the tap's commit this run wrote; empty when it wrote none (`unchanged`, `skip`, a dry run) |
 | `catalog-tag` | `publish` | the tap's tag of the release, `<name>--vX.Y.Z`; empty for `skip` and `history` |
 | `name` | `publish`, `check` | the package's name in the tap |
 | `version` | `publish` | the release tag, `vX.Y.Z` |
 | `link` | `link` | the `#BrewRef` as one line of JSON: `type`, `showcase` (the tap), `name`, `tag`, `package` and `service`; empty when there is none |
+| `package-checked` | `check` | `true` when a `formula` or `cask` file was checked, `false` when neither was supplied (package facts are `null`) |
 
 ## The decisions
 
@@ -96,7 +102,8 @@ whenever the run warned, also when the step fails or has no table:
 - **PUB_BREW**: octolab/homebrew-tap admits owner/tool by its id, but the value of its key in PUB_BREW does not name owner/tool; the owner may bring it up to date: `id="$(gh api repos/owner/tool -q .id)" && …`
 ```
 
-Then `publish` and `check` add one table under `### <tap> · <command>`:
+Then `publish` adds one table under `### <tap> · publish` and `check` adds
+one table under `### <repository> · check`:
 
 ```markdown
 ### octolab/homebrew-tap · publish
@@ -106,8 +113,9 @@ Then `publish` and `check` add one table under `### <tap> · <command>`:
 | Formula/tool.rb | v1.2.3 | publish | tool--v1.2.3 |
 ```
 
-A dry run says `publish (dry run)`; `check` gives the number of refusals
-and warnings. `link` logs the link, or `no link:` and the reason.
+A dry run says `publish (dry run)`; `check` shows the package name,
+`package-checked` (`true` or `false`), and the number of refusals and
+warnings. `link` logs the link, or `no link:` and the reason.
 
 ## Exit codes
 
@@ -224,7 +232,7 @@ of an older version, create no tag.
 | Token | Reads | Writes |
 |:--|:--|:--|
 | `token` | the tap's `main`, its files, commits and tags; the organization variables shared with the tap, `PUB_BREW` among them | the commit and the tag |
-| `github-token` | the source repository (its id, description, homepage, topics, license, flags and parent), its tags, the release, its checksums file, the commit of the tag, and `README.md`, `docs/public/thumb.png` and `docs/public/icon.svg` at it | nothing |
+| `github-token` | `publish` and `link`: the source repository (its id, description, homepage, topics, license, flags and parent), its tags, the release, its checksums file, the commit of the tag, and `README.md`, `docs/public/thumb.png` and `docs/public/icon.svg` at it. Ignored by `check` (zero network calls) | nothing |
 
 For octolab/homebrew-tap, `token` is the OctoLab Releaser App's
 installation token for `homebrew-tap`, minted with `owner: octolab` and

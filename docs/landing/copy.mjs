@@ -38,12 +38,13 @@ export const copy = {
       },
       {
         name: 'PR preflight',
-        command: 'npx --yes github:octomation/brew-action#vX.Y.Z check --dir . --catalog octolab/homebrew-tap',
+        template: true,
+        command: 'gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#vX.Y.Z check --repository-file - --name <name> --dir .',
         steps: [
-          { gate: 'card preview', note: 'reads repository description, topics, README, thumb.png, and icon.svg' },
-          { gate: 'ownership', note: 'reports whether package name is yours, free, or held in ownership.yml' },
-          { gate: 'axes check', note: 'checks kind-- / theme-- / family-- against service and cask rules' },
-          { gate: 'read-only', note: 'surfaces warnings on pull requests before any tag is cut' },
+          { gate: 'zero network', note: 'reads repository metadata from event-file or repository-file only' },
+          { gate: 'card preview', note: 'checks description, topics, README, thumb.png, icon.svg and guides' },
+          { gate: 'axes check', note: 'validates kind-- / theme-- / family-- and optional local Formula or Cask' },
+          { gate: 'package-checked', note: 'reports true or false and surfaces refusals before any tag is cut' },
         ],
       },
       {

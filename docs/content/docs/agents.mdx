@@ -21,7 +21,7 @@ Keep `skip_upload: true` in `.goreleaser.yml` so GoReleaser writes `dist/homebre
 <Pinned>
 
 ```sh
-npx --yes github:octomation/brew-action#vX.Y.Z check --dir . --catalog octolab/homebrew-tap
+gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#vX.Y.Z check --repository-file - --name <name> --dir .
 ```
 
 </Pinned>

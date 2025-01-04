@@ -262,7 +262,7 @@ jobs:
         uses: octomation/brew-action@v0.4.0 # pin: sha after release
         with:
           command: check
-          catalog-repository: acme/homebrew-tap
+          event-file: ${{ github.event_path }}
           name: maintainer
       # /hub:check:brew
       # hub:check end

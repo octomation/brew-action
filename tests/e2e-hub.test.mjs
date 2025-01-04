@@ -236,9 +236,10 @@ test('check on the working copy of maintainer prints the preliminary view and th
   mkdirSync(join(cwd, 'docs/public'), { recursive: true })
   cpSync(join(snap, 'README.md'), join(cwd, 'README.md'))
   cpSync(join(snap, 'icon.svg'), join(cwd, 'docs/public/icon.svg'))
-  const env = { PATH: process.env.PATH, BREW_ACTION_SNAPSHOTS: FIXTURES.snapshots, BREW_ACTION_TAP_DIR: FIXTURES.tap }
+  const repoFile = join(snap, 'repo.json')
+  const env = { PATH: process.env.PATH }
   const bin = join(ROOT, 'bin/brew-action.mjs')
-  let r = spawnSync(process.execPath, [bin, 'check', '--name', 'maintainer', '--repository', 'octomation/maintainer', '--dir', cwd, '--catalog', CATALOG], { env, encoding: 'utf8' })
+  let r = spawnSync(process.execPath, [bin, 'check', '--repository-file', repoFile, '--formula', here('fixtures/tap/maintainer.rb'), '--repository', 'octomation/maintainer', '--dir', cwd], { env, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   const expected = json(join(snap, 'expected.json')).core
   const { tag, sha, published_at, slogan, links, ...view } = expected
@@ -246,8 +247,6 @@ test('check on the working copy of maintainer prints the preliminary view and th
   assert.deepEqual(JSON.parse(r.stdout), { ...view, project: { name: 'maintainer', ...view.project }, package: 'formula', service: { url: null, open: null }, ...facts })
   assert.equal(r.stderr, [
     'note: axes: kind -, theme -, family -, status active',
-    // the tap's ownership.yml gives the name to octomation/maintainer
-    'note: maintainer: yours',
     'warning: project.kind: warning, no kind--… topic: add one, e.g. kind--cli, kind--app, kind--service; the field is null',
     'warning: project.theme: warning, no theme--… topic: add one, e.g. theme--agents, theme--dev-workflow; the field is null',
     'warning: project.description: warning, README.md has no paragraph of prose after its heading; the field is null',
@@ -257,14 +256,18 @@ test('check on the working copy of maintainer prints the preliminary view and th
     '',
   ].join('\n'))
   // the target: the axes declared, thumb.png there; kind--service matches the service block
+  const overlay = json(join(FIXTURES.overlay, 'overlay-target.json')).projects['octomation/maintainer']
+  const targetRepo = { ...json(repoFile), topics: [...json(repoFile).topics, ...(overlay.add_topics ?? [])] }
+  const targetRepoFile = join(cwd, 'target-repo.json')
+  writeFileSync(targetRepoFile, JSON.stringify(targetRepo))
   cpSync(join(FIXTURES.overlay, 'media/octomation__maintainer/thumb.png'), join(cwd, 'docs/public/thumb.png'))
-  r = spawnSync(process.execPath, [bin, 'check', '--formula', here('fixtures/tap/maintainer.rb'), '--repository', 'octomation/maintainer', '--dir', cwd, '--service-open', 'maintainer service open'], { env: { ...env, BREW_ACTION_OVERLAY: FIXTURES.overlay }, encoding: 'utf8' })
+  r = spawnSync(process.execPath, [bin, 'check', '--repository-file', targetRepoFile, '--formula', here('fixtures/tap/maintainer.rb'), '--repository', 'octomation/maintainer', '--dir', cwd, '--service-open', 'maintainer service open'], { env, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   const target = JSON.parse(r.stdout)
   const example = json(join(RECORDS, 'published/catalog/maintainer/index.json'))
   for (const k of ['repository_id', 'repository', 'project', 'thumb', 'icon', 'package', 'service', 'platforms', 'binaries', 'apps', 'version_command', 'macos']) assert.deepEqual(target[k], example[k], k)
   // a Cask with an app against kind--service: check refuses
-  r = spawnSync(process.execPath, [bin, 'check', '--cask', here('fixtures/tap/sushi.rb'), '--name', 'maintainer', '--repository', 'octomation/maintainer', '--dir', cwd], { env: { ...env, BREW_ACTION_OVERLAY: FIXTURES.overlay }, encoding: 'utf8' })
+  r = spawnSync(process.execPath, [bin, 'check', '--repository-file', targetRepoFile, '--cask', here('fixtures/tap/sushi.rb'), '--name', 'maintainer', '--repository', 'octomation/maintainer', '--dir', cwd], { env, encoding: 'utf8' })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /refused: the topics declare kind--service, but the Cask has no service block/)
 })

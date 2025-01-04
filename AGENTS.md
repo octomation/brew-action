@@ -19,14 +19,14 @@ Read this before changing anything.
 ```text
 action.yml                node24 action: inputs, outputs
 scripts/action.mjs        the action's entry point: the command, inputs, outputs, step summary
-bin/brew-action.mjs       the command line (npx): check, link, describe
+bin/brew-action.mjs       the command line (npx): check, verify-release, link, describe
 scripts/cli.mjs           the command line: flags and sources
 scripts/core.mjs          the core every hub shares: description, homepage, topics, README, release, thumb.png, icon.svg
 scripts/source.mjs        the source repository: what the core reads at a tag, through the API
 scripts/channel.mjs       the facts of the package file: package, service, app, license; kind against fact;
                           the facts of the card: platforms, binaries, apps, version_command, macos
 scripts/package.mjs       the Formula and the Cask: what is read, every rule a package must pass
-scripts/check.mjs         check: the preliminary view, refusals and warnings
+scripts/check.mjs         check: pure, zero-network preliminary view, refusals and warnings from local inputs
 scripts/publish.mjs       publish: tag, gate, release, package, record, neighbours, decision, history, commit, tag
 scripts/link.mjs          link and link --hub: the #BrewRef of a package for the other showcases,
                           .goreleaser.yml read at the tag, the revoke sign, the neighbours of a record
@@ -129,8 +129,7 @@ action does around it:
   commit. `catalog-check` refuses a name with records (a package file,
   revoked or not, a card, a history) and no line, a record of another id
   than its line's, and a name both a Formula and a Cask, without reading
-  any variable. `check` with the tap named says yours, free or held (a
-  refusal), and warns when it cannot read the file. The gate never reads
+  any variable. `check` makes zero network calls and does not read the tap or `ownership.yml`. The gate never reads
   it.
 - **The schema before the write.** The record is built from the
   repository (its metadata and topics), the release, `README.md`,
@@ -248,10 +247,10 @@ npm run fixtures:update
 ```
 
 `ci` runs actionlint, the tests (they download cue v0.18.0 and check its
-sha256) and, on Linux with the Homebrew of the image, the check command
-against two real releases (octomation/maintainer v0.6.2 and octopot/sushi
-v0.3.1, their assets and checksums included) and `brew install` of the
-maintainer Formula from a throwaway tap, on every push and pull request,
+sha256) and, on Linux with the Homebrew of the image, the `verify-release`
+command against two real releases (octomation/maintainer v0.6.2 and
+octopot/sushi v0.3.1, their assets and checksums included) and `brew install`
+of the maintainer Formula from a throwaway tap, on every push and pull request,
 and monthly. The same job runs on macOS only when `ci` is dispatched by
 hand with `macos`: macOS is hygiene, a hosted macOS runner may wait long
 in the queue, and no push, release or publication waits for it.

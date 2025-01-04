@@ -252,17 +252,17 @@ when the project has none, with a step per hub:
         uses: octomation/brew-action@v0.4.0
         with:
           command: check
-          catalog-repository: octolab/homebrew-tap
+          event-file: ${{ github.event_path }}
           name: tool
       # /hub:check:brew
 ```
 
-It prints the card and fails on what would be a form error of the
-record, so it is fixed before the tag. The same check runs on your
-machine:
+It makes zero network calls, prints the card, and fails on what would be a
+form error of the record, so it is fixed before the tag. The same check
+runs on your machine:
 
 ```bash
-GITHUB_TOKEN="$(gh auth token)" npx --yes github:octomation/brew-action#v0.4.0 check --name tool
+gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#v0.4.0 check --repository-file - --name tool
 ```
 
 See [Check before a tag](/check-command/). Then tag and push as usual. The

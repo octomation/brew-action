@@ -10,10 +10,13 @@ export function isOwnerName(s) {
   return typeof s === 'string' && /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s);
 }
 
+export const FILES = { readme: 'README.md', thumb: 'docs/public/thumb.png', icon: 'docs/public/icon.svg' };
+
 /** Archived, fork, upstream. */
 export function flags(repo) {
   const fork = repo?.fork === true;
-  const upstream = fork ? repo?.parent?.full_name ?? null : null;
+  const parent = repo?.parent?.full_name;
+  const upstream = fork && typeof parent === 'string' && parent ? parent : null;
   return { archived: repo?.archived === true, fork, upstream };
 }
 

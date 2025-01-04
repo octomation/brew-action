@@ -8,7 +8,7 @@ export const site = {
   legacyDocs: ['publish', 'describe', 'formula', 'record', 'migration', 'decisions', 'reference', 'check-command', 'troubleshooting'],
   wire: {
     uses: `uses: octomation/brew-action@<sha> # vX.Y.Z\nwith:\n  token: \${{ steps.tap.outputs.token }}\n  catalog-repository: octolab/homebrew-tap\n  formula: dist/homebrew/Formula/<name>.rb`,
-    command: 'npx --yes github:octomation/brew-action#vX.Y.Z check --dir . --catalog octolab/homebrew-tap',
-    note: 'Replace <sha> and <name> for your repository (check auto-detects repository from git origin). Admitting a new repository into PUB_BREW requires a tap organization owner.',
+    command: 'gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#vX.Y.Z check --repository-file - --name <name> --dir .',
+    note: 'Replace <sha>, <owner>/<repo> and <name> for your repository. check makes zero network calls from local inputs; admitting a new repository into PUB_BREW requires a tap organization owner.',
   },
 }

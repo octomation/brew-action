@@ -1,0 +1,36 @@
+{
+  "inputs": {
+    "reason": "manual check"
+  },
+  "ref": "refs/heads/main",
+  "repository": {
+    "id": 700000001,
+    "name": "tool",
+    "full_name": "acme/tool",
+    "private": false,
+    "description": "\ud83e\uddf0 Synthetic CLI tool for event fixtures.",
+    "homepage": "https://tool.acme.example/",
+    "topics": [
+      "go",
+      "kind--cli",
+      "theme--dev-workflow",
+      "family--acme"
+    ],
+    "is_template": false,
+    "archived": false,
+    "fork": false,
+    "default_branch": "main",
+    "license": {
+      "key": "mit",
+      "name": "MIT License",
+      "spdx_id": "MIT",
+      "url": "https://api.github.com/licenses/mit"
+    }
+  },
+  "sender": {
+    "login": "octocat",
+    "id": 1,
+    "type": "User"
+  },
+  "workflow": ".github/workflows/ci.hub.yml"
+}

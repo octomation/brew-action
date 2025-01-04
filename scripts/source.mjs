@@ -4,7 +4,7 @@
 // at a ref. coreAt builds the core block of a snapshot with core.mjs.
 
 import { remoteGuide } from '@octolab/hugs/project'
-import { coreOf } from './core.mjs'
+import { coreOf, FILES } from './core.mjs'
 import { encodePath } from './github.mjs'
 import { parseChecksums, RefusedError } from './package.mjs'
 
@@ -102,7 +102,7 @@ export async function checksumsOf(src, repository, release) {
 }
 
 // FILES are the paths the core reads at the tag.
-export const FILES = { readme: 'README.md', thumb: 'docs/public/thumb.png', icon: 'docs/public/icon.svg' }
+export { FILES }
 
 // coreAt builds the core block of the tap (CONTRACT.md 2): repo is the GET
 // /repos answer; tag and sha the version, both null for none; release the

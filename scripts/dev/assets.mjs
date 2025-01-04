@@ -3,7 +3,7 @@
 // (offline.mjs): <out>/<owner>__<name>/<tag>/checksums.txt with the sha256
 // of every download a package file names, as GoReleaser's checksums.txt
 // lists them. The sums come from the package file itself, so the fixture
-// proves nothing about a real release: ci's check --release does that for
+// proves nothing about a real release: ci's verify-release does that for
 // tests/fixtures/tap/maintainer.rb and sushi.rb.
 //
 //   node scripts/dev/assets.mjs <out> <package file>...

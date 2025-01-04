@@ -39,7 +39,7 @@ it again to see the key is there. Every step must succeed before the next,
 so an empty read never overwrites the registry, and the write changes the
 value alone: the taps the variable is shared with stay as they are. One
 key admits every package of the repository. Then rerun the job.
-`publish` and `check` with a `token` ask the same gate.
+`publish` asks this gate before reading the release or writing anything.
 
 ```text
 octolab/homebrew-tap has no PUB_BREW shared with it, so it admits no repository. The owner of octolab shares the variable with the tap, if the organization has one: gh api -X PUT orgs/octolab/actions/variables/PUB_BREW/repositories/$(gh api repos/octolab/homebrew-tap -q .id); or creates it with the first repository: gh api orgs/octolab/actions/variables/PUB_BREW 2>&1 >/dev/null | grep -q 'HTTP 404' && id="$(gh api repos/owner/tool -q .id)" && v="$(jq -cn --arg id "$id" --arg r owner/tool '{($id): $r}')" && gh variable set PUB_BREW --org octolab --visibility selected --repos homebrew-tap --body "$v" && gh variable get PUB_BREW --org octolab | jq -e --arg id "$id" '.[$id] != null'. Then run the job again.
@@ -144,7 +144,7 @@ dist/homebrew/Formula/tool.rb: version "1.2.4" is not the release v1.2.3; it mus
 | `sha256 :no_check: every download needs its checksum` | give every download its sha256 |
 | `the Formula is empty`, `… is larger than 1024 KiB`, `… is not text` | not a Formula |
 
-`brew-action check --release` prints the same problems on a maintainer's
+`brew-action verify-release` prints the same problems on a maintainer's
 machine: see [Check before a tag](/check-command/#a-package-against-its-release).
 
 ## The service
@@ -415,7 +415,8 @@ A rerun with an older pin of the action keeps what a newer one wrote.
 |:--|:--|
 | `command must be one of check, publish, link, not deploy` | |
 | `describe is no command of the action any more: it fills a tap once, locally (npx … describe --hub <tap>); a project publishes again by hand instead (cd.hub.yml)` | drop the step: run `cd.hub.yml` by hand to publish again |
-| `check does not take the input(s): dry-run` | each command takes its own inputs: see [the reference](/reference/#inputs) |
+| `check does not take the input(s): catalog-repository` (or `token`, `tag`, `dry-run`, `links`, `link-file`) | `check` is pure and makes zero network calls; each command takes its own inputs: see [the reference](/reference/#inputs) |
+| `one of event-file or repository-file is required`, `event-file and repository-file exclude each other` | pass exactly one of `event-file` (e.g. `${{ github.event_path }}`) or `repository-file` to `check` |
 | `the action needs the input catalog-repository` | name the tap: `catalog-repository` has no default |
 | `publish needs the input token` | pass the token of the tap |
 | `one of the inputs formula or cask is required, e.g. formula: dist/homebrew/Formula/<name>.rb` | pass the file |
@@ -429,27 +430,27 @@ A rerun with an older pin of the action keeps what a newer one wrote.
 | `catalog-repository … is not owner/name: name the tap, e.g. acme/homebrew-tap` | |
 | `link does not take the input(s): service-url` | `link` gives `service` as a fact; drop the input from the link step |
 
-## The check command
+## The check and verify-release commands
 
-`brew-action check` prints the warnings as `warning: …` and the
-refusals as `refused: …` on stderr, the verdict last, and these of its
-own:
+`brew-action check` makes zero network calls and prints the notes as
+`note: …`, the warnings as `warning: …` and the refusals as `refused: …`
+on stderr, the verdict last, and these of its own:
 
 | Message | Fix |
 |:--|:--|
-| `the repository (unknown) is not owner/name`, `--repository: unknown is not owner/name` | outside a checkout of the repository, pass `--repository` |
+| `one of event-file or repository-file is required`, `event-file and repository-file exclude each other` | pass exactly one of `--event-file` or `--repository-file` (or `-` for stdin) |
+| `event-file …: event payload has no repository object` | the event JSON has no top-level `.repository` object |
+| `repository-file …: id must be a positive safe integer` (or `full_name`, `topics`, `is_template`, `archived`, `fork`) | the repository JSON is missing a required field or has the wrong type |
+| `--release is gone from check; use brew-action verify-release instead` | use `brew-action verify-release` to check a package file against a published release |
+| `--catalog: not with check; check makes no network calls and reads no tap` | drop `--catalog` from `check`; `PUB_BREW` is checked by `publish` before any write, and `ownership.yml` by `publish` and `catalog-check` |
+| `the repository (unknown) is not owner/name`, `--repository: unknown is not owner/name` | pass a valid `owner/name` to `--repository` |
 | `name "": kebab-case, at most 100 characters, e.g. maintainer` | pass `--name`, or a package file |
 | `--formula dist/homebrew/Formula/tool.rb: no such file`, `formula …: no such file` | the path, from the current directory or `--dir` |
-| `--tag: only with --release; check runs before the tag` | `--tag` belongs to `--release` |
-| `--catalog, --service-url: not with --release` | the card's flags don't apply to the release check |
+| `--tag: only with verify-release and link; check runs before the tag` | `--tag` belongs to `verify-release` and `link` |
+| `--catalog, --service-url: not with verify-release` | the card's flags don't apply to `verify-release` |
 | `link needs --catalog OWNER/NAME, the tap the channel publishes into` | `link` and `link --hub` name the tap |
-| `one of --formula or --cask is required`, `--formula and --cask exclude each other` | `--release` checks one file |
+| `one of --formula or --cask is required`, `--formula and --cask exclude each other` | `verify-release` checks one file |
 | `--tag (none): release tags look like vX.Y.Z` | pass `--tag`, or a file with a `version` |
-| `no package file: neither the formula or cask input nor octolab/homebrew-tap has tool; the declared kind is not compared with it` | a warning: pass a snapshot build's file with `--formula`, or publish first |
-| `note: tool: yours`, `note: tool: free, claimed by the first publication; a maintainer can reserve it now` | the line of the name in the tap's `ownership.yml`: this repository's, or none yet |
-| `note: ownership.yml is not checked: no catalog-repository` | `check` ran without `--catalog`: pass the tap to see whose the name is |
-| `refused: tool: held by someone/tool (repository 123456789)` | the tap's `ownership.yml` gives the name to another repository: choose another name, or a maintainer moves the line |
-| `refused: octolab/homebrew-tap: ownership.yml:3: …` | the tap's file breaks its form: `publish` would refuse too, the tap's maintainer fixes it |
-| `warning: not checked: ownership.yml of octolab/homebrew-tap is not readable` | neither the raw file nor the API with the token read it: a private tap needs `GITHUB_TOKEN` that can read it |
-| `warning: octolab/homebrew-tap: ownership.yml is missing; every showcase holds its names in it` | the tap is readable and has no file: `publish` would refuse; the tap's maintainer adds it |
-| `Unknown option '--card'` | the `--card` of v0.1.0 is gone: the card comes from the repository and the working copy |
+| `note: package not checked: no formula or cask input; pass one to compare the declared kind and read package facts` | informational note (`package-checked: false`): pass `--formula` or `--cask` to verify package facts locally |
+| `note: project.upstream is null: repository is a fork, but parent.full_name is not in the input; publish reads it from the GitHub API` | GitHub webhook event payloads omit `.repository.parent`; `publish` reads it from the API |
+| `Unknown option '--card'` | the `--card` of v0.1.0 is gone: the card comes from `--event-file`/`--repository-file` and the working copy |

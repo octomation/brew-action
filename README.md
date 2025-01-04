@@ -135,29 +135,32 @@ checksums.
 | Input | Commands | Default | |
 |:------|:---------|:--------|:--|
 | `command` | | `publish` | `check`, `publish` or `link`. Use `vet` to check a showcase checkout |
-| `path` | | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
-| `catalog-repository` | all | | the tap, `owner/name`; required, the action names no tap of its own |
-| `token` | `publish`; `check` optionally | | token of the tap, minted without `permission-*` inputs; it writes the commit and the tag and reads `PUB_BREW`, see below |
+| `path` | `vet` | `.` | `vet` only. The root of the showcase to check. The check reads local records and writes nothing |
+| `event-file` | `check` | | path to a GitHub Actions event payload JSON file (e.g. `${{ github.event_path }}`) whose `.repository` object supplies repository metadata; mutually exclusive with `repository-file` |
+| `repository-file` | `check` | | path to a bare GitHub repository JSON object file (e.g. `gh api repos/<owner>/<repo>`); mutually exclusive with `event-file` |
+| `catalog-repository` | `publish`, `link` | | the tap, `owner/name`; required for `publish` and `link`, not accepted by `check` |
+| `token` | `publish` | | token of the tap, minted without `permission-*` inputs; it writes the commit and the tag and reads `PUB_BREW`, see below; not accepted by `check` |
 | `formula` | `publish`, `link`: one of the two; `check` optionally | | path of the Formula, e.g. `dist/homebrew/Formula/<name>.rb` |
 | `cask` | like `formula` | | path of the Cask, e.g. `dist/homebrew/Casks/<name>.rb` |
-| `name` | all | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/` |
+| `name` | `publish`, `link`, `check` | file name | the package's name: `Formula/<name>.rb` or `Casks/<name>.rb`, `catalog/<name>/`, `history/<name>/` |
 | `tag` | `publish`, `link` | | the released tag, `vX.Y.Z`; empty: the latest stable release. It was `source-tag` |
 | `links` | `publish` | | the output `links` of the job `links`, the list `jq -s . .hub-links/*.json`; kept as `neighbors`; empty: none, a warning; not a JSON list, a link of no form of the contract, or two links of one type into one showcase: refused |
 | `link-file` | `link` | | the file to write the link to |
 | `service-url` | `publish`, `check` | | the service's address when `caveats` do not name it; it overrides the one in `caveats` |
 | `service-open` | `publish`, `check` | | the command that opens the service when its address alone shows nothing |
-| `github-token` | all | `github.token` | token that reads the source repository |
+| `github-token` | `publish`, `link` | `github.token` | token that reads the source repository; ignored by `check`, which makes zero network calls |
 | `dry-run` | `publish` | `false` | decide and print, write nothing and tag nothing |
 
 | Output | |
 |:-------|:--|
-| `decision` | `publish`: `publish`, `history`, `unchanged` or `skip`; `check`: `pass` or `refuse` (a refusal fails the step); `link`: `link` or `none` |
-| `changed` | whether this run wrote a commit to the tap; `false` for `check` and `link` |
+| `decision` | `publish`: `publish`, `history`, `unchanged` or `skip`; `check` and `vet`: `pass` or `refuse` (a refusal fails the step); `link`: `link` or `none` |
+| `changed` | whether this run wrote a commit to the tap; `false` for `check`, `link` and `vet` |
 | `catalog-commit` | the tap's commit this run wrote; empty when it wrote none |
 | `catalog-tag` | `publish`: the tap's tag of the release, `<name>--vX.Y.Z` |
 | `name` | the package's name in the tap |
 | `version` | `publish`: the release tag, `vX.Y.Z` |
 | `link` | `link`: the `#BrewRef` as one line of JSON, empty when there is none |
+| `package-checked` | `check`: `true` when a `formula` or `cask` file was checked, `false` when neither was supplied |
 
 Every `uses:` is pinned by the commit SHA of a released tag,
 `@<sha> # vX.Y.Z`. The skill pins brew-action the same way: it resolves
@@ -211,16 +214,19 @@ moves, and when it names anything else the job fails before it writes.
 | a package downloading from another repository, or a record of one | failure: set `name`, or a maintainer moves it |
 | `Casks/<name>.rb` next to a Formula of the same name, or the reverse | failure: a maintainer moves it first |
 
-**`check`** reads the repository's metadata and topics through the API and
-`README.md` and `docs/public/` from the working copy, and prints the card
-as the tap would get it, without the release fields, then a note with the
-axes as read. It refuses on what `publish` would only null and warn about:
-a form error of an axis (with how many of the 20 topics are taken), a
-picture or an icon that fails its check, and a declared kind the package
-contradicts. The rest — no description, no emoji, a README without a
-heading or a paragraph — are warnings; a value of an axis outside the
-values in use is a note. The package is the `formula` or `cask` input,
-else the tap's file of the name. It takes any tap.
+**`check`** makes zero network calls: it reads the repository's metadata
+and topics from an explicit local JSON input (`event-file` for a GitHub
+Actions event payload with `.repository`, or `repository-file` for a bare
+repository object) and `README.md`, `docs/public/` and `.github/hugs.json`
+from the working copy, then prints the card as the tap would get it,
+without the release fields, followed by notes, warnings and refusals. It
+refuses on what `publish` would only null and warn about: a form error of
+an axis (with how many of the 20 topics are taken), a picture, icon or
+guide declaration that fails its check, an identity mismatch against
+`GITHUB_REPOSITORY` or `GITHUB_REPOSITORY_ID`, and a declared kind a local
+`formula` or `cask` file contradicts. Without `formula` or `cask`, package
+facts are `null`, `package-checked` is `false`, and a note says so. `check`
+rejects `catalog-repository` and `token` and ignores `github-token`.
 
 **`link`** prints one `#BrewRef` of the contract:
 
@@ -286,8 +292,7 @@ publication rewrites a stale `owner/repo` in its commit. `publish` refuses
 a name another repository's line holds, even when both repositories are
 admitted, and never claims over records of another repository; the check
 of the tap (`catalog-check`) refuses a name with records and no line,
-and a record of another id than its line's; `check` with the tap named
-says whether the name is yours, free or held
+and a record of another id than its line's
 ([ownership.yml](https://brew-action.octolab.org/docs/publish/#ownershipyml)).
 
 The token reads `GET /repos/<tap>/actions/organization-variables`. GitHub
@@ -536,24 +541,26 @@ Breaking, though v0.2.4 is a patch (AGENTS.md, Versions):
 ## 🧑‍🔧 Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.4.0 check [--name NAME] [--formula FILE | --cask FILE] \
-  [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.4.0 check --release (--formula FILE | --cask FILE) \
-  [--name NAME] [--tag TAG] [--repository OWNER/NAME]
+gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#v0.4.0 check \
+  --repository-file - [--name NAME] [--formula FILE | --cask FILE] \
+  [--repository OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
+npx --yes github:octomation/brew-action#v0.4.0 verify-release (--formula FILE | --cask FILE) \
+  [--name NAME] [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
 npx --yes github:octomation/brew-action#v0.4.0 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
   [--tag TAG] [--name NAME] [--repository OWNER/NAME] [--dir DIR]
 npx --yes github:octomation/brew-action#v0.4.0 link --hub DIR --catalog OWNER/NAME
 ```
 
-The first form is `command: check` on a working copy: the card the tap
-would get, from the repository on GitHub (`GITHUB_TOKEN`) and `README.md`
-and `docs/public/` of `--dir`, then the axes, the refusals and the
-warnings; `--catalog` names a tap to read the package file from, when no
-file is given. The second checks a package file as `publish` does, against the
-published release, its assets and checksums. `link` prints the
-`#BrewRef` of one package in the tap `--catalog`, `link --hub` the links
-of every package of a working copy of the tap, keyed by repository id,
-each with its `repository`. Exit codes: 0 done, 1 refused, 2 usage.
+The first form is `command: check` on a working copy with zero network
+calls: the card the tap would get, from `--event-file` or
+`--repository-file` (pass `-` for stdin) and `README.md`, `docs/public/`
+and `.github/hugs.json` of `--dir`, then the axes, the warnings and the
+refusals; package facts come only from `--formula` or `--cask`. The second
+(`verify-release`) checks a package file as `publish` does, against the
+published release, its assets and checksums. `link` prints the `#BrewRef`
+of one package in the tap `--catalog`, `link --hub` the links of every
+package of a working copy of the tap, keyed by repository id, each with
+its `repository`. Exit codes: 0 done, 1 refused, 2 usage.
 
 ## 🧪 Without the network
 

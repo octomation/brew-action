@@ -904,9 +904,11 @@ function projectCard(repo, { readme: input, guideFile, previewGuide } = {}) {
 }
 
 // scripts/core.mjs
+var FILES = { readme: "README.md", thumb: "docs/public/thumb.png", icon: "docs/public/icon.svg" };
 function flags(repo) {
   const fork = repo?.fork === true;
-  const upstream = fork ? repo?.parent?.full_name ?? null : null;
+  const parent = repo?.parent?.full_name;
+  const upstream = fork && typeof parent === "string" && parent ? parent : null;
   return { archived: repo?.archived === true, fork, upstream };
 }
 function slogan(tag, name) {
@@ -1296,86 +1298,6 @@ function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeF
   return { core, diagnostics };
 }
 
-// scripts/gate.mjs
-var VARIABLE = "PUB_BREW";
-var FORM = '{"<repository id>": "owner/repo"}';
-var ID = /^[1-9][0-9]*$/;
-var OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-var isId = (key) => ID.test(key) && Number.isSafeInteger(Number(key));
-function registryOf(value) {
-  let registry;
-  try {
-    registry = JSON.parse(value);
-  } catch {
-    return { error: `${VARIABLE} is not valid JSON` };
-  }
-  if (!registry || typeof registry !== "object" || Array.isArray(registry)) return { error: `${VARIABLE} is not a JSON object; the gate is ${FORM}` };
-  if (!Object.keys(registry).every(isId)) return { error: `${VARIABLE}: a key is not a repository id; the gate is ${FORM}` };
-  if (!Object.values(registry).every((v) => typeof v === "string" && OWNER_REPO.test(v))) {
-    return { error: `${VARIABLE}: a value is not an owner/repo string; the gate is ${FORM}` };
-  }
-  return { registry };
-}
-function decide(registry, { repositoryId, repository }) {
-  const key = String(repositoryId);
-  if (!Object.hasOwn(registry, key)) return { admitted: false };
-  return { admitted: true, stale: registry[key].toLowerCase() !== String(repository).toLowerCase() };
-}
-var FORM_GUARD = 'type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string")';
-var FORM_ERROR = `error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}")`;
-function registration({ catalog, repository, first = false }) {
-  const [org, repo] = catalog.split("/");
-  const id = `id="$(gh api repos/${repository} -q .id)"`;
-  const check2 = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg id "$id" '.[$id] != null'`;
-  if (first) {
-    return `gh api orgs/${org}/actions/variables/${VARIABLE} 2>&1 >/dev/null | grep -q 'HTTP 404' && ${id} && v="$(jq -cn --arg id "$id" --arg r ${repository} '{($id): $r}')" && gh variable set ${VARIABLE} --org ${org} --visibility selected --repos ${repo} --body "$v" && ${check2}`;
-  }
-  return `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r ${repository} 'if ${FORM_GUARD} then . + {($id): $r} else ${FORM_ERROR} end')" && gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" >/dev/null && ${check2}`;
-}
-function sharing({ catalog }) {
-  const org = catalog.split("/")[0];
-  return `gh api -X PUT orgs/${org}/actions/variables/${VARIABLE}/repositories/$(gh api repos/${catalog} -q .id)`;
-}
-async function admitted({ rest, catalog, repository, repositoryId }) {
-  let found = null;
-  try {
-    for (let page = 1; page <= 50 && found === null; page++) {
-      const res = await rest("GET", `/repos/${catalog}/actions/organization-variables?per_page=30&page=${page}`);
-      if (!res) return { status: "refused", reason: `${catalog}: the organization variables are not readable (404); install the App on it, then run the job again` };
-      const vars = res.variables ?? [];
-      found = vars.find((v) => v.name === VARIABLE) ?? null;
-      if (!vars.length || page * 30 >= (res.total_count ?? 0)) break;
-    }
-  } catch (err) {
-    const status = Number(err?.status ?? 0);
-    if (status === 401 || status === 403) {
-      return {
-        status: "refused",
-        reason: `${catalog}: the token cannot read the organization variables shared with it (${status}); grant the App the repository permission Variables: read and mint the token without permission-* inputs, or wait out a rate limit, then run the job again`
-      };
-    }
-    return { status: "refused", reason: `${catalog}: the organization variables could not be read (${status || "no response"}); run the job again` };
-  }
-  if (!found) {
-    return {
-      status: "refused",
-      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no repository. The owner of ${catalog.split("/")[0]} shares the variable with the tap, if the organization has one: ${sharing({ catalog })}; or creates it with the first repository: ${registration({ catalog, repository, first: true })}. Then run the job again.`
-    };
-  }
-  const parsed = registryOf(found.value);
-  if (parsed.error) return { status: "refused", reason: `${catalog}: ${parsed.error}; the owner fixes the variable` };
-  const command = registration({ catalog, repository });
-  const d = decide(parsed.registry, { repositoryId, repository });
-  if (!d.admitted) {
-    return { status: "refused", reason: `${catalog} does not admit ${repository} (repository ${repositoryId}). The owner admits it: ${command}. Then run the job again.` };
-  }
-  return {
-    status: "admitted",
-    warning: d.stale ? `${catalog} admits ${repository} by its id, but the value of its key in ${VARIABLE} does not name ${repository}; the owner may bring it up to date: ${command}` : null,
-    command: d.stale ? command : null
-  };
-}
-
 // scripts/log.mjs
 var escape = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 var escapeProperty = (s) => escape(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
@@ -1440,116 +1362,451 @@ function diagnosticText(d, { refused = false } = {}) {
   return `${d.field}: ${cls}, ${hint}${detail}${refused ? "" : "; the field is null"}`;
 }
 
-// scripts/ownership.mjs
-var FILE = "ownership.yml";
-var LABEL = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-var ID2 = /^[1-9][0-9]*$/;
-var LINE = /^([^:\s"'{}]+): \{"([^"]*)": "([^"]*)"\}$/;
-var EXPECTED = `expected <name>: {"<repository id>": "owner/repo"}`;
-var MISSING = `${FILE} is missing; every showcase holds its names in it`;
-var isId2 = (s) => ID2.test(s) && Number.isSafeInteger(Number(s));
-var before = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) < 0;
-var OwnershipError = class extends Error {
+// scripts/check.mjs
+var TOPICS = 20;
+var AXES = ["kind", "theme", "family", "status"];
+var isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+var readLocal = (cwd, path3) => {
+  const p = resolve(cwd, path3);
+  return existsSync(p) && statSync(p).isFile() ? readFileSync(p) : null;
 };
-var byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
-function parseOwnership(text, { isName = () => true } = {}) {
-  const entries = /* @__PURE__ */ new Map();
-  if (text === "") return { entries, problems: [] };
-  const lines = text.split("\n");
-  const tail = lines.pop();
-  if (tail !== "") lines.push(null);
-  let last = null;
-  for (let i = 0; i < lines.length; i++) {
-    const n = i + 1;
-    const m = lines[i] === null ? null : LINE.exec(lines[i]);
-    if (!m || !isName(m[1]) || !isId2(m[2]) || !LABEL.test(m[3])) return { entries, problems: [`${FILE}:${n}: ${EXPECTED}`] };
-    const [, name, id, label] = m;
-    if (entries.has(name)) return { entries, problems: [`${FILE}:${n}: ${name} appears twice`] };
-    if (last !== null && !before(last, name)) return { entries, problems: [`${FILE}:${n}: ${name} is out of order; lines are sorted by name`] };
-    entries.set(name, { id, label, line: n });
-    last = name;
+function validateRepository(repo, label = "repository") {
+  if (!isPlainObject(repo)) throw new UsageError(`${label}: expected a JSON object`);
+  if (typeof repo.id !== "number" || !Number.isSafeInteger(repo.id) || repo.id <= 0) {
+    throw new UsageError(`${label}: id must be a positive safe integer`);
   }
-  return { entries, problems: [] };
-}
-function readOwnership(bytes, opts) {
-  if (bytes === null || bytes === void 0) throw new OwnershipError(MISSING);
-  const { entries, problems } = parseOwnership(Buffer.isBuffer(bytes) ? bytes.toString("utf8") : bytes, opts);
-  if (problems.length) throw new OwnershipError(problems[0]);
-  return entries;
-}
-var lineOf = (name, id, label) => `${name}: {${JSON.stringify(String(id))}: ${JSON.stringify(label)}}`;
-function formatOwnership(entries) {
-  const names2 = [...entries.keys()].sort(byBytes);
-  return names2.map((n) => `${lineOf(n, entries.get(n).id, entries.get(n).label)}
-`).join("");
-}
-var heldBy = (name, e) => `${name} is held by ${e.label} (repository ${e.id}) in ${FILE}; choose another name, or a maintainer moves the line`;
-var noLine = (name) => `${name} has records but no line in ${FILE}`;
-var notHolder = (path3, id, name, e) => `${path3}: repository ${id} does not hold ${name}; ${FILE} gives it to ${e.label} (${e.id})`;
-function claim(entries, name, id, label) {
-  const e = entries.get(name);
-  if (e && e.id !== String(id)) return { status: "held", entries, entry: e };
-  if (!e) {
-    const next = new Map(entries).set(name, { id: String(id), label });
-    return { status: "claimed", entries: next, notice: `${name}: claimed in ${FILE} for ${label} (repository ${id})` };
+  if (typeof repo.full_name !== "string" || !REPOSITORY.test(repo.full_name)) {
+    throw new UsageError(`${label}: full_name must be owner/name`);
   }
-  if (e.label !== label) {
-    const next = new Map(entries).set(name, { ...e, label });
-    return { status: "relabelled", entries: next, notice: `${name}: the line of ${FILE} named ${e.label}, now ${label} (repository ${id}); rewritten` };
+  if (!Array.isArray(repo.topics) || !repo.topics.every((t) => typeof t === "string")) {
+    throw new UsageError(`${label}: topics must be an array of strings`);
   }
-  return { status: "yours", entries };
-}
-function checkRecords(entries, names2) {
-  const problems = [];
-  for (const name of [...names2.keys()].sort(byBytes)) {
-    const e = entries.get(name);
-    if (!e) {
-      problems.push(noLine(name));
-      continue;
-    }
-    for (const r of names2.get(name)) {
-      if (r.id !== void 0 && String(r.id) !== e.id) problems.push(notHolder(r.path, r.id, name, e));
+  for (const flag of ["is_template", "archived", "fork"]) {
+    if (typeof repo[flag] !== "boolean") {
+      throw new UsageError(`${label}: ${flag} must be a boolean`);
     }
   }
-  return problems;
+  for (const field of ["description", "homepage"]) {
+    if (repo[field] !== void 0 && repo[field] !== null && typeof repo[field] !== "string") {
+      throw new UsageError(`${label}: ${field} must be a string or null`);
+    }
+  }
+  if (repo.license !== void 0 && repo.license !== null) {
+    if (!isPlainObject(repo.license)) throw new UsageError(`${label}: license must be an object or null`);
+    if (repo.license.spdx_id !== void 0 && repo.license.spdx_id !== null && typeof repo.license.spdx_id !== "string") {
+      throw new UsageError(`${label}: license.spdx_id must be a string or null`);
+    }
+  }
+  if (repo.parent !== void 0 && repo.parent !== null) {
+    if (!isPlainObject(repo.parent)) throw new UsageError(`${label}: parent must be an object or null`);
+    if (repo.parent.full_name !== void 0 && repo.parent.full_name !== null && typeof repo.parent.full_name !== "string") {
+      throw new UsageError(`${label}: parent.full_name must be a string or null`);
+    }
+  }
+  return repo;
 }
-var UNCHECKED = `${FILE} is not checked: no catalog-repository`;
-var UNREADABLE = (showcase) => `not checked: ${FILE} of ${showcase} is not readable`;
-var yours = (name) => `${name}: yours`;
-var free = (name) => `${name}: free, claimed by the first publication; a maintainer can reserve it now`;
-var held = (name, e) => `${name}: held by ${e.label} (repository ${e.id})`;
-async function rawOwnership(showcase) {
+function readJsonInput(path3, label, { cwd, allowStdin = false, stdin }) {
+  let raw;
+  if (allowStdin && path3 === "-") {
+    try {
+      raw = stdin !== void 0 ? String(stdin) : readFileSync(0, "utf8");
+    } catch (err) {
+      throw new UsageError(`${label} -: ${err.message}`);
+    }
+  } else {
+    const resolved = resolve(cwd, path3);
+    try {
+      if (!statSync(resolved).isFile()) throw new UsageError(`${label} ${path3}: not a file`);
+      raw = readFileSync(resolved, "utf8");
+    } catch (err) {
+      if (err instanceof UsageError) throw err;
+      throw new UsageError(`${label} ${path3}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+    }
+  }
+  let parsed;
   try {
-    const res = await fetch(`https://raw.githubusercontent.com/${showcase}/HEAD/${FILE}`, { signal: AbortSignal.timeout(3e4) });
-    return res.ok ? await res.text() : null;
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new UsageError(`${label} ${path3}: not valid JSON`);
+  }
+  if (!isPlainObject(parsed)) throw new UsageError(`${label} ${path3}: expected a JSON object`);
+  return parsed;
+}
+function loadRepository({ eventFile = "", repositoryFile = "", cwd = process.cwd(), allowStdin = false, stdin } = {}) {
+  const hasEvent = Boolean(eventFile);
+  const hasRepo = Boolean(repositoryFile);
+  if (hasEvent && hasRepo) throw new UsageError("event-file and repository-file exclude each other");
+  if (!hasEvent && !hasRepo) throw new UsageError("one of event-file or repository-file is required");
+  if (hasEvent) {
+    const payload2 = readJsonInput(eventFile, "event-file", { cwd, allowStdin, stdin });
+    if (!isPlainObject(payload2.repository)) {
+      throw new UsageError(`event-file ${eventFile}: event payload has no repository object`);
+    }
+    return validateRepository(payload2.repository, `event-file ${eventFile} (.repository)`);
+  }
+  const payload = readJsonInput(repositoryFile, "repository-file", { cwd, allowStdin, stdin });
+  return validateRepository(payload, `repository-file ${repositoryFile}`);
+}
+function occupancy(topics, isTemplate) {
+  const used = topics.length;
+  const declared = (axis) => topics.filter((t) => t.startsWith(`${axis}--`)).length;
+  const missing = (declared("kind") === 0 && !isTemplate ? 1 : 0) + (declared("theme") === 0 ? 1 : 0);
+  const surplus = AXES.reduce((n, a) => n + Math.max(0, declared(a) - 1), 0);
+  const extra = missing - surplus;
+  const short = Math.max(0, used + extra - TOPICS);
+  return { used, free: TOPICS - used, short, text: `topics: ${used} of ${TOPICS} places taken; ${short ? `${short} short of what the axes need` : "room for the axes"}` };
+}
+function check(opts = {}) {
+  const cwd = opts.cwd || process.cwd();
+  if (opts.repository && !REPOSITORY.test(opts.repository)) {
+    throw new UsageError(`the repository ${opts.repository} is not owner/name`);
+  }
+  if (opts.serviceUrl && !SERVICE_URL.test(opts.serviceUrl)) {
+    throw new UsageError(`service-url ${opts.serviceUrl} is not http://<name>.localhost:<port>/`);
+  }
+  if (opts.serviceOpen && (opts.serviceOpen !== opts.serviceOpen.trim() || /\s{2}|[\p{Cc}]/u.test(opts.serviceOpen))) {
+    throw new UsageError("service-open: one line of text with single spaces");
+  }
+  const given = ["formula", "cask"].filter((k) => opts[k]);
+  if (given.length > 1) throw new UsageError("formula and cask exclude each other");
+  const kindGiven = given[0] ?? null;
+  const name = checkName(opts.name || (kindGiven ? basename(opts[kindGiven], ".rb") : ""));
+  let repo;
+  if (opts.repo !== void 0) {
+    if (opts.eventFile || opts.repositoryFile) {
+      throw new UsageError("repo cannot be combined with event-file or repository-file");
+    }
+    repo = validateRepository(opts.repo, "repository");
+  } else {
+    repo = loadRepository({
+      eventFile: opts.eventFile,
+      repositoryFile: opts.repositoryFile,
+      cwd,
+      allowStdin: opts.allowStdin === true,
+      stdin: opts.stdin
+    });
+  }
+  const refusals = [];
+  const warnings = [];
+  const notes = [];
+  if (opts.repository && opts.repository.toLowerCase() !== repo.full_name.toLowerCase()) {
+    refusals.push(`${repo.full_name} does not match repository ${opts.repository}`);
+  }
+  if (opts.repositoryId !== void 0 && opts.repositoryId !== "" && Number(opts.repositoryId) !== repo.id) {
+    refusals.push(`${repo.full_name} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
+  }
+  const { core, diagnostics } = coreOf({
+    repo,
+    previewGuide: () => workingGuide(cwd),
+    readme: readLocal(cwd, FILES.readme),
+    thumb: readLocal(cwd, FILES.thumb),
+    icon: readLocal(cwd, FILES.icon)
+  });
+  let facts = null;
+  let text = null;
+  let kindMatches = false;
+  if (kindGiven) {
+    const p2 = resolve(cwd, opts[kindGiven]);
+    try {
+      if (!statSync(p2).isFile()) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: not a file`);
+      text = readFileSync(p2, "utf8");
+    } catch (err) {
+      if (err instanceof UsageError) throw err;
+      throw new UsageError(`${kindGiven} ${opts[kindGiven]}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+    }
+    const parsed = readPackage(text);
+    kindMatches = parsed.kind === kindGiven;
+    if (!kindMatches) {
+      refusals.push(
+        parsed.kind ? `it is a ${KINDS2[parsed.kind].label}, not a ${KINDS2[kindGiven].label}; pass it as ${parsed.kind}` : kindGiven === "formula" ? 'no "class <Name> < Formula" line: not a Formula' : 'no "cask "<token>" do" line: not a Cask'
+      );
+    }
+    facts = factsOf(text, kindGiven, name);
+  }
+  const packageChecked = facts !== null;
+  const service = facts ? serviceOf(facts, opts) : null;
+  const card = facts ? cardFacts(text, facts.package) : { platforms: null, binaries: null, apps: null, version_command: null, macos: null };
+  if (facts && kindMatches && !card.platforms.length) refusals.push(`the ${facts.package} of ${name}: ${NO_PLATFORMS}`);
+  const preview = {
+    repository_id: core.repository_id,
+    repository: core.repository,
+    project: { name, ...core.project },
+    thumb: core.thumb,
+    icon: core.icon,
+    package: facts ? facts.package : null,
+    service,
+    ...card
+  };
+  const formErrors = diagnostics.filter((d) => d.class === "form-error");
+  if (formErrors.some((d) => d.field === "project.series" || AXES.some((a) => d.field === `project.${a}`))) {
+    refusals.push(occupancy(repo.topics, repo.is_template).text);
+  }
+  for (const d of formErrors) refusals.push(diagnosticText(d, { refused: true }));
+  if (facts) {
+    const mismatch = kindAgainstFact(core.project.kind, facts);
+    if (mismatch) refusals.push(mismatch);
+    const why = inapplicable(facts, opts);
+    if (why) refusals.push(why);
+  } else if (opts.serviceUrl || opts.serviceOpen) {
+    warnings.push("service-url and service-open are not checked against a package file: there is none");
+  }
+  for (const d of diagnostics.filter((x) => x.class === "warning")) warnings.push(diagnosticText(d));
+  if (facts) warnings.push(...channelWarnings(core.project, facts, service));
+  const p = core.project;
+  notes.push(`axes: kind ${p.kind ?? "-"}, theme ${p.theme ?? "-"}, family ${p.family ?? "-"}, status ${p.status ?? "-"}`);
+  for (const u of unknownAxes(p)) {
+    notes.push(`${u.axis}--${u.value}: not among the values in use (${DICTIONARIES[u.axis].join(", ")}); the catalog shows it as it is`);
+  }
+  if (repo.fork && !p.upstream) {
+    notes.push("project.upstream is null: repository is a fork, but parent.full_name is not in the input; publish reads it from the GitHub API");
+  }
+  if (!packageChecked) {
+    notes.push("package not checked: no formula or cask input; pass one to compare the declared kind and read package facts");
+  }
+  return { name, preview, diagnostics, warnings, refusals, notes, packageChecked };
+}
+
+// scripts/describe.mjs
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { cpSync, existsSync as existsSync3, lstatSync as lstatSync3, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync3, readdirSync as readdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { tmpdir as tmpdir3 } from "node:os";
+import { dirname as dirname2, join as join5 } from "node:path";
+
+// scripts/catalog.mjs
+import fs from "node:fs";
+import path2 from "node:path";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+
+// node_modules/@octolab/hugs/record-core/cue.mjs
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstatSync as lstatSync2, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join as join2 } from "node:path";
+import { fileURLToPath } from "node:url";
+var CUE_VERSION = "v0.18.0";
+var CUE_SHA256 = {
+  "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
+  "darwin-arm64": "9f8959a8a8bee82db08facd890b138f285c0b850b8b18125086761c0fded58a5",
+  "linux-amd64": "6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81",
+  "linux-arm64": "20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451"
+};
+var CueError = class extends Error {
+};
+function cuePlatform(platform = process.platform, arch = process.arch) {
+  const os = { darwin: "darwin", linux: "linux" }[platform];
+  const cpu = { x64: "amd64", arm64: "arm64" }[arch];
+  return os && cpu ? `${os}-${cpu}` : null;
+}
+function onPath(env) {
+  try {
+    const out = execFileSync("cue", ["version"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return out.split("\n")[0].trim() === `cue version ${CUE_VERSION}` ? "cue" : null;
   } catch {
     return null;
   }
 }
-async function fetchOwnership(showcase, { raw = rawOwnership, rest = null } = {}) {
-  const text = raw ? await raw(showcase).catch(() => null) : null;
-  if (typeof text === "string") return { text };
-  if (rest) {
-    try {
-      const f = await rest("GET", `/repos/${showcase}/contents/${FILE}`);
-      if (f && f.type === "file" && typeof f.content === "string") return { text: Buffer.from(f.content, "base64").toString("utf8") };
-      if (f === null && await rest("GET", `/repos/${showcase}`)) return { missing: `${showcase}: ${MISSING}` };
-    } catch {
-    }
+function trusted(path3, kind) {
+  let st;
+  try {
+    st = lstatSync2(path3);
+  } catch {
+    return false;
   }
-  return { unreadable: UNREADABLE(showcase) };
+  if (kind === "dir" ? !st.isDirectory() : !st.isFile()) return false;
+  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return false;
+  return (st.mode & 18) === 0;
 }
-async function earlyCheck({ showcase, name, repositoryId, isName, raw, rest }) {
-  const read = await fetchOwnership(showcase, { raw, rest });
-  if (read.missing) return { status: "missing", message: read.missing };
-  if (read.unreadable) return { status: "unreadable", message: read.unreadable };
-  const { entries, problems } = parseOwnership(read.text, { isName });
-  if (problems.length) return { status: "invalid", message: `${showcase}: ${problems[0]}` };
-  const e = entries.get(name);
-  if (!e) return { status: "free", message: free(name) };
-  if (e.id === String(repositoryId)) return { status: "yours", message: yours(name) };
-  return { status: "held", message: held(name, e) };
+async function step(what, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof CueError) throw err;
+    throw new CueError(`${what}: ${String(err.stderr || err.message).trim()}`);
+  }
 }
+async function ensureCue({ env = process.env, fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
+  if (env.CUE_BIN) return env.CUE_BIN;
+  const local = onPath(env);
+  if (local) return local;
+  const p = cuePlatform(platform, arch);
+  if (!p) throw new CueError(`cue ${CUE_VERSION} has no pinned build for ${platform}/${arch}; run the job on Linux or macOS`);
+  const base2 = env.RUNNER_TEMP || tmpdir();
+  const cache = join2(base2, `octolab-cue-${CUE_VERSION}-${p}`);
+  const bin = join2(cache, "cue");
+  try {
+    mkdirSync(cache, { recursive: true, mode: 448 });
+  } catch {
+  }
+  const ours = trusted(cache, "dir");
+  if (ours && trusted(bin, "file")) return bin;
+  const [os, cpu] = p.split("-");
+  const name = `cue_${CUE_VERSION}_${os}_${cpu}.tar.gz`;
+  const res = await step(`downloading ${name}`, () => fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(12e4) }));
+  if (!res.ok) throw new CueError(`downloading ${name}: ${res.status}`);
+  const bytes = await step(`downloading ${name}`, async () => Buffer.from(await res.arrayBuffer()));
+  const sum = createHash("sha256").update(bytes).digest("hex");
+  if (sum !== CUE_SHA256[p]) throw new CueError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`);
+  const own = await step(`unpacking ${name}`, () => mkdtempSync(join2(ours ? cache : base2, "octolab-cue-")));
+  let keep = false;
+  try {
+    await step(`unpacking ${name}`, () => {
+      const archive = join2(own, name);
+      writeFileSync(archive, bytes);
+      execFileSync("tar", ["-xzf", archive, "-C", own, "cue"], { stdio: ["ignore", "ignore", "pipe"] });
+      rmSync(archive, { force: true });
+    });
+    if (!ours) {
+      keep = true;
+      return join2(own, "cue");
+    }
+    await step(`caching ${name}`, () => renameSync(join2(own, "cue"), bin));
+  } finally {
+    if (!keep) rmSync(own, { recursive: true, force: true });
+  }
+  return bin;
+}
+function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
+  try {
+    execFileSync(cue, ["vet", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer });
+    return [];
+  } catch (err) {
+    if (err.status === void 0 || err.status === null) throw new CueError(`running ${cue} vet: ${err.message}`);
+    const text = `${err.stderr || ""}${err.stdout || ""}`.trim();
+    return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
+  }
+}
+function schemaDirectory(caller = import.meta.url) {
+  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
+  return dirname(fileURLToPath(new URL("core.cue", url)));
+}
+function schemaFiles(directory2) {
+  return readdirSync(directory2).filter((name) => name.endsWith(".cue")).sort().map((name) => join2(directory2, name));
+}
+function vetFiles(cue, definition, schemas, files, options) {
+  if (files.length === 0) return [];
+  const positional = [...schemas, ...files].map((file2) => file2.startsWith("-") ? `./${file2}` : file2);
+  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
+}
+
+// scripts/record.mjs
+import { isDeepStrictEqual } from "node:util";
+
+// scripts/schema.mjs
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { join as join3 } from "node:path";
+
+// node_modules/@octolab/hugs/record-core/contract.mjs
+var CONTRACT = 1;
+
+// scripts/schema.mjs
+var SCHEMA = schemaDirectory(import.meta.url);
+var PACKAGE = schemaFiles(SCHEMA);
+async function requireCue(options) {
+  try {
+    return await ensureCue(options);
+  } catch (err) {
+    if (err instanceof CueError) throw new RefusedError(err.message);
+    throw err;
+  }
+}
+var named = (line) => line.replace(/(?:\.\.\/)+\S*?(?:schema\/hugs|@octolab\/hugs\/schema)\//g, "schema/hugs/");
+function vet(cue, value, definition = "#BrewRecord") {
+  const dir = mkdtempSync2(join3(tmpdir2(), "brew-record-"));
+  try {
+    writeFileSync2(join3(dir, "value.json"), value);
+    return vetFiles(cue, definition, PACKAGE, ["value.json"], { cwd: dir }).map(named);
+  } finally {
+    rmSync2(dir, { recursive: true, force: true });
+  }
+}
+function vetFiles2(cue, files, definition = "#BrewRecord") {
+  return vetFiles(cue, definition, PACKAGE, files).map(named);
+}
+
+// scripts/record.mjs
+var ROOT = "catalog";
+var RECORD_FILE = "index.json";
+var MEDIA = ["thumb.png", "icon.svg"];
+var TYPE = "brew";
+var SCHEMA_VERSION = CONTRACT;
+var isFormer = (record) => record !== null && typeof record === "object" && !Array.isArray(record) && (Object.hasOwn(record, "publisher") || Object.hasOwn(record, "link") || !Object.hasOwn(record, "type"));
+var isNewer = (record) => !isFormer(record) && Number.isInteger(record?.schema) && record.schema > SCHEMA_VERSION;
+var isCard = (record) => !isFormer(record) && record?.schema === SCHEMA_VERSION && record?.type === TYPE && record?.project !== null && typeof record?.project === "object";
+var recordDir = (name) => `${ROOT}/${name}`;
+var recordPath = (name) => `${recordDir(name)}/${RECORD_FILE}`;
+var PUBLISHER = "octomation/brew-action";
+var publisherOf = (version) => `${PUBLISHER}@v${version}`;
+function recordOf({ profile, writtenBy, name, core, pkg, service, facts, neighbors = [] }) {
+  const { title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions } = core.project;
+  return {
+    schema: SCHEMA_VERSION,
+    type: TYPE,
+    profile,
+    repository_id: core.repository_id,
+    repository: core.repository,
+    tag: core.tag,
+    sha: core.sha,
+    published_at: core.published_at,
+    slogan: core.slogan,
+    links: { release: core.links.release },
+    written_by: writtenBy,
+    project: { name, title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions },
+    neighbors,
+    package: pkg,
+    service: service ? { url: service.url ?? null, open: service.open ?? null } : null,
+    platforms: facts.platforms,
+    binaries: facts.binaries,
+    apps: facts.apps,
+    version_command: facts.version_command,
+    macos: facts.macos,
+    icon: core.icon,
+    thumb: core.thumb
+  };
+}
+var asciiJSON = (value) => JSON.stringify(value, null, 2).replace(/[\u0080-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) + "\n";
+var canonical = asciiJSON;
+function parseRecord(bytes) {
+  if (!bytes) return null;
+  try {
+    return JSON.parse(Buffer.from(bytes).toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+var sameRecord = (a, b) => a !== null && b !== null && isDeepStrictEqual(a, b);
+
+// scripts/history.mjs
+var HISTORY = "history";
+var historyDir = (name) => `${HISTORY}/${name}`;
+var historyPath = (name, tag) => `${historyDir(name)}/${tag}.json`;
+var utc = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
+function versionOf({ repositoryId, tag, sha = null, publishedAt = null, slogan: slogan2 = null, release = null, listedAt = null, notes = null, profile, writtenBy, pkg }) {
+  return {
+    schema: SCHEMA_VERSION,
+    type: TYPE,
+    profile,
+    repository_id: repositoryId,
+    tag,
+    sha: sha ?? null,
+    published_at: publishedAt ?? null,
+    listed_at: listedAt ?? null,
+    slogan: slogan2 ?? null,
+    links: { release: release ?? null },
+    notes: notes ?? null,
+    written_by: writtenBy,
+    package: pkg
+  };
+}
+function notesOf(neighbors) {
+  const n = (Array.isArray(neighbors) ? neighbors : []).find((x) => x?.type === "changelog" && typeof x.notes === "string");
+  return n ? { url: n.notes, slogan: n.slogan ?? null } : null;
+}
+
+// scripts/link.mjs
+import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
+import { join as join4 } from "node:path";
 
 // scripts/github.mjs
 var APIError = class extends Error {
@@ -1703,7 +1960,6 @@ async function checksumsOf(src, repository, release) {
   }
   return checksums;
 }
-var FILES = { readme: "README.md", thumb: "docs/public/thumb.png", icon: "docs/public/icon.svg" };
 async function coreAt(rest, repo, { tag = null, sha = null, release = null } = {}) {
   if (tag !== null && sha === null) {
     sha = await tagCommit(rest, repo.full_name, tag);
@@ -1735,357 +1991,7 @@ async function latestStable(rest, repository) {
   }).at(-1) ?? null;
 }
 
-// scripts/record.mjs
-import { isDeepStrictEqual } from "node:util";
-
-// scripts/schema.mjs
-import { mkdtempSync as mkdtempSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { join as join3 } from "node:path";
-
-// node_modules/@octolab/hugs/record-core/cue.mjs
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { lstatSync as lstatSync2, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join as join2 } from "node:path";
-import { fileURLToPath } from "node:url";
-var CUE_VERSION = "v0.18.0";
-var CUE_SHA256 = {
-  "darwin-amd64": "d122cb6717bc6b80240882a3a85ae5d364e5483e57829c185d58214bd93206e9",
-  "darwin-arm64": "9f8959a8a8bee82db08facd890b138f285c0b850b8b18125086761c0fded58a5",
-  "linux-amd64": "6f763cc20c42174344fbead70737714d63a50c3fa7ec71179e67974c4f9c5f81",
-  "linux-arm64": "20b99a70821f358413318d80c956d36214aa98f61307af19130d31c3490b8451"
-};
-var CueError = class extends Error {
-};
-function cuePlatform(platform = process.platform, arch = process.arch) {
-  const os = { darwin: "darwin", linux: "linux" }[platform];
-  const cpu = { x64: "amd64", arm64: "arm64" }[arch];
-  return os && cpu ? `${os}-${cpu}` : null;
-}
-function onPath(env) {
-  try {
-    const out = execFileSync("cue", ["version"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    return out.split("\n")[0].trim() === `cue version ${CUE_VERSION}` ? "cue" : null;
-  } catch {
-    return null;
-  }
-}
-function trusted(path3, kind) {
-  let st;
-  try {
-    st = lstatSync2(path3);
-  } catch {
-    return false;
-  }
-  if (kind === "dir" ? !st.isDirectory() : !st.isFile()) return false;
-  if (typeof process.getuid === "function" && st.uid !== process.getuid()) return false;
-  return (st.mode & 18) === 0;
-}
-async function step(what, fn) {
-  try {
-    return await fn();
-  } catch (err) {
-    if (err instanceof CueError) throw err;
-    throw new CueError(`${what}: ${String(err.stderr || err.message).trim()}`);
-  }
-}
-async function ensureCue({ env = process.env, fetcher = fetch, platform = process.platform, arch = process.arch } = {}) {
-  if (env.CUE_BIN) return env.CUE_BIN;
-  const local = onPath(env);
-  if (local) return local;
-  const p = cuePlatform(platform, arch);
-  if (!p) throw new CueError(`cue ${CUE_VERSION} has no pinned build for ${platform}/${arch}; run the job on Linux or macOS`);
-  const base2 = env.RUNNER_TEMP || tmpdir();
-  const cache = join2(base2, `octolab-cue-${CUE_VERSION}-${p}`);
-  const bin = join2(cache, "cue");
-  try {
-    mkdirSync(cache, { recursive: true, mode: 448 });
-  } catch {
-  }
-  const ours = trusted(cache, "dir");
-  if (ours && trusted(bin, "file")) return bin;
-  const [os, cpu] = p.split("-");
-  const name = `cue_${CUE_VERSION}_${os}_${cpu}.tar.gz`;
-  const res = await step(`downloading ${name}`, () => fetcher(`https://github.com/cue-lang/cue/releases/download/${CUE_VERSION}/${name}`, { signal: AbortSignal.timeout(12e4) }));
-  if (!res.ok) throw new CueError(`downloading ${name}: ${res.status}`);
-  const bytes = await step(`downloading ${name}`, async () => Buffer.from(await res.arrayBuffer()));
-  const sum = createHash("sha256").update(bytes).digest("hex");
-  if (sum !== CUE_SHA256[p]) throw new CueError(`${name}: sha256 ${sum} is not the pinned ${CUE_SHA256[p]}`);
-  const own = await step(`unpacking ${name}`, () => mkdtempSync(join2(ours ? cache : base2, "octolab-cue-")));
-  let keep = false;
-  try {
-    await step(`unpacking ${name}`, () => {
-      const archive = join2(own, name);
-      writeFileSync(archive, bytes);
-      execFileSync("tar", ["-xzf", archive, "-C", own, "cue"], { stdio: ["ignore", "ignore", "pipe"] });
-      rmSync(archive, { force: true });
-    });
-    if (!ours) {
-      keep = true;
-      return join2(own, "cue");
-    }
-    await step(`caching ${name}`, () => renameSync(join2(own, "cue"), bin));
-  } finally {
-    if (!keep) rmSync(own, { recursive: true, force: true });
-  }
-  return bin;
-}
-function cueVet(cue, args, { cwd, maxBuffer = 64 << 20 } = {}) {
-  try {
-    execFileSync(cue, ["vet", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer });
-    return [];
-  } catch (err) {
-    if (err.status === void 0 || err.status === null) throw new CueError(`running ${cue} vet: ${err.message}`);
-    const text = `${err.stderr || ""}${err.stdout || ""}`.trim();
-    return text ? text.split("\n") : [`cue vet exited with ${err.status}`];
-  }
-}
-function schemaDirectory(caller = import.meta.url) {
-  const url = true ? new URL("../schema/hugs/", caller) : new URL("../schema/", import.meta.url);
-  return dirname(fileURLToPath(new URL("core.cue", url)));
-}
-function schemaFiles(directory2) {
-  return readdirSync(directory2).filter((name) => name.endsWith(".cue")).sort().map((name) => join2(directory2, name));
-}
-function vetFiles(cue, definition, schemas, files, options) {
-  if (files.length === 0) return [];
-  const positional = [...schemas, ...files].map((file2) => file2.startsWith("-") ? `./${file2}` : file2);
-  return cueVet(cue, ["-c", "-d", definition, ...positional], options);
-}
-
-// node_modules/@octolab/hugs/record-core/contract.mjs
-var CONTRACT = 1;
-
-// scripts/schema.mjs
-var SCHEMA = schemaDirectory(import.meta.url);
-var PACKAGE = schemaFiles(SCHEMA);
-async function requireCue(options) {
-  try {
-    return await ensureCue(options);
-  } catch (err) {
-    if (err instanceof CueError) throw new RefusedError(err.message);
-    throw err;
-  }
-}
-var named = (line) => line.replace(/(?:\.\.\/)+\S*?(?:schema\/hugs|@octolab\/hugs\/schema)\//g, "schema/hugs/");
-function vet(cue, value, definition = "#BrewRecord") {
-  const dir = mkdtempSync2(join3(tmpdir2(), "brew-record-"));
-  try {
-    writeFileSync2(join3(dir, "value.json"), value);
-    return vetFiles(cue, definition, PACKAGE, ["value.json"], { cwd: dir }).map(named);
-  } finally {
-    rmSync2(dir, { recursive: true, force: true });
-  }
-}
-function vetFiles2(cue, files, definition = "#BrewRecord") {
-  return vetFiles(cue, definition, PACKAGE, files).map(named);
-}
-
-// scripts/record.mjs
-var ROOT = "catalog";
-var RECORD_FILE = "index.json";
-var MEDIA = ["thumb.png", "icon.svg"];
-var TYPE = "brew";
-var SCHEMA_VERSION = CONTRACT;
-var isFormer = (record) => record !== null && typeof record === "object" && !Array.isArray(record) && (Object.hasOwn(record, "publisher") || Object.hasOwn(record, "link") || !Object.hasOwn(record, "type"));
-var isNewer = (record) => !isFormer(record) && Number.isInteger(record?.schema) && record.schema > SCHEMA_VERSION;
-var isCard = (record) => !isFormer(record) && record?.schema === SCHEMA_VERSION && record?.type === TYPE && record?.project !== null && typeof record?.project === "object";
-var recordDir = (name) => `${ROOT}/${name}`;
-var recordPath = (name) => `${recordDir(name)}/${RECORD_FILE}`;
-var PUBLISHER = "octomation/brew-action";
-var publisherOf = (version) => `${PUBLISHER}@v${version}`;
-function recordOf({ profile, writtenBy, name, core, pkg, service, facts, neighbors = [] }) {
-  const { title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions } = core.project;
-  return {
-    schema: SCHEMA_VERSION,
-    type: TYPE,
-    profile,
-    repository_id: core.repository_id,
-    repository: core.repository,
-    tag: core.tag,
-    sha: core.sha,
-    published_at: core.published_at,
-    slogan: core.slogan,
-    links: { release: core.links.release },
-    written_by: writtenBy,
-    project: { name, title, about, description, emoji, url, kind, theme, family, status, archived, fork, upstream, license, ...extensions },
-    neighbors,
-    package: pkg,
-    service: service ? { url: service.url ?? null, open: service.open ?? null } : null,
-    platforms: facts.platforms,
-    binaries: facts.binaries,
-    apps: facts.apps,
-    version_command: facts.version_command,
-    macos: facts.macos,
-    icon: core.icon,
-    thumb: core.thumb
-  };
-}
-var asciiJSON = (value) => JSON.stringify(value, null, 2).replace(/[\u0080-￿]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`) + "\n";
-var canonical = asciiJSON;
-function parseRecord(bytes) {
-  if (!bytes) return null;
-  try {
-    return JSON.parse(Buffer.from(bytes).toString("utf8"));
-  } catch {
-    return null;
-  }
-}
-var sameRecord = (a, b) => a !== null && b !== null && isDeepStrictEqual(a, b);
-
-// scripts/tap.mjs
-var refuse4 = (message) => {
-  throw new RefusedError(message);
-};
-async function tapFile(rest, catalog, path3, ref) {
-  const f = await fileAt(rest, catalog, path3, ref);
-  if (f && f.type !== "file") refuse4(`${catalog}: ${path3} is not a file; a maintainer has to look at it`);
-  return f?.bytes ?? null;
-}
-
-// scripts/check.mjs
-var TOPICS = 20;
-var AXES = ["kind", "theme", "family", "status"];
-var readLocal = (cwd, path3) => {
-  const p = resolve(cwd, path3);
-  return existsSync(p) && statSync(p).isFile() ? readFileSync(p) : null;
-};
-function occupancy(topics, isTemplate) {
-  const used = topics.length;
-  const declared = (axis) => topics.filter((t) => t.startsWith(`${axis}--`)).length;
-  const missing = (declared("kind") === 0 && !isTemplate ? 1 : 0) + (declared("theme") === 0 ? 1 : 0);
-  const surplus = AXES.reduce((n, a) => n + Math.max(0, declared(a) - 1), 0);
-  const extra = missing - surplus;
-  const short = Math.max(0, used + extra - TOPICS);
-  return { used, free: TOPICS - used, short, text: `topics: ${used} of ${TOPICS} places taken; ${short ? `${short} short of what the axes need` : "room for the axes"}` };
-}
-async function check(opts, deps = {}) {
-  const cwd = opts.cwd || process.cwd();
-  const repository = opts.repository;
-  if (!REPOSITORY.test(repository || "")) throw new UsageError(`the repository ${repository || "(unknown)"} is not owner/name`);
-  if (opts.catalog && !REPOSITORY.test(opts.catalog)) throw new UsageError(`catalog-repository ${opts.catalog} is not owner/name`);
-  if (opts.serviceUrl && !SERVICE_URL.test(opts.serviceUrl)) throw new UsageError(`service-url ${opts.serviceUrl} is not http://<name>.localhost:<port>/`);
-  const given = ["formula", "cask"].filter((k) => opts[k]);
-  if (given.length > 1) throw new UsageError("formula and cask exclude each other");
-  const kindGiven = given[0] ?? null;
-  const name = checkName(opts.name || (kindGiven ? basename(opts[kindGiven], ".rb") : ""));
-  const refusals = [];
-  const warnings = [];
-  let gateWarning = null;
-  let ownership = null;
-  const repo = await deps.sourceClient.rest("GET", `/repos/${repository}`);
-  if (!repo) throw new UsageError(`${repository}: the repository is not readable with the github-token`);
-  if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) refusals.push(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
-  const { core, diagnostics } = coreOf({
-    repo,
-    previewGuide: () => workingGuide(cwd),
-    readme: readLocal(cwd, FILES.readme),
-    thumb: readLocal(cwd, FILES.thumb),
-    icon: readLocal(cwd, FILES.icon)
-  });
-  let facts = null;
-  let text = null;
-  if (kindGiven) {
-    const p2 = resolve(cwd, opts[kindGiven]);
-    if (!existsSync(p2)) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: no such file`);
-    text = readFileSync(p2, "utf8");
-    facts = factsOf(text, kindGiven, name);
-  } else if (opts.catalog && deps.catalogClient) {
-    for (const kind of Object.keys(KINDS2)) {
-      const bytes = await tapFile(deps.catalogClient.rest, opts.catalog, packagePath(kind, name), void 0);
-      if (bytes) {
-        text = bytes.toString("utf8");
-        facts = factsOf(text, kind, name);
-        break;
-      }
-    }
-  }
-  if (!facts) warnings.push(`no package file: neither the formula or cask input nor ${opts.catalog || "the tap"} has ${name}; the declared kind is not compared with it`);
-  const service = facts ? serviceOf(facts, opts) : null;
-  const card = facts ? cardFacts(text, facts.package) : { platforms: null, binaries: null, apps: null, version_command: null, macos: null };
-  if (facts && !card.platforms.length) refusals.push(`the ${facts.package} of ${name}: ${NO_PLATFORMS}`);
-  const preview = {
-    repository_id: core.repository_id,
-    repository: core.repository,
-    project: { name, ...core.project },
-    thumb: core.thumb,
-    icon: core.icon,
-    package: facts ? facts.package : null,
-    service,
-    ...card
-  };
-  const formErrors = diagnostics.filter((d) => d.class === "form-error");
-  if (formErrors.some((d) => d.field === "project.series" || AXES.some((a) => d.field === `project.${a}`))) refusals.push(occupancy(repo.topics ?? [], repo.is_template === true).text);
-  for (const d of formErrors) refusals.push(diagnosticText(d, { refused: true }));
-  if (facts) {
-    const mismatch = kindAgainstFact(core.project.kind, facts);
-    if (mismatch) refusals.push(mismatch);
-    const why = inapplicable(facts, opts);
-    if (why) refusals.push(why);
-  } else if (opts.serviceUrl || opts.serviceOpen) {
-    warnings.push("service-url and service-open are not checked against a package file: there is none");
-  }
-  if (opts.token && opts.catalog && deps.catalogClient) {
-    const g = await admitted({ rest: deps.catalogClient.rest, catalog: opts.catalog, repository: repo.full_name, repositoryId: repo.id });
-    if (g.status !== "admitted") refusals.push(g.reason);
-    else if (g.warning) gateWarning = { message: g.warning, title: VARIABLE, command: g.command };
-  }
-  if (opts.catalog) {
-    ownership = await earlyCheck({ showcase: opts.catalog, name, repositoryId: repo.id, isName: isPackageName, raw: deps.raw ?? null, rest: deps.catalogClient?.rest ?? deps.sourceClient?.rest ?? null });
-    if (ownership.status === "held" || ownership.status === "invalid") refusals.push(ownership.message);
-    else if (ownership.status === "unreadable" || ownership.status === "missing") warnings.push(ownership.message);
-  } else ownership = { status: "unchecked", message: UNCHECKED };
-  for (const d of diagnostics.filter((x) => x.class === "warning")) warnings.push(diagnosticText(d));
-  if (facts) warnings.push(...channelWarnings(core.project, facts, service));
-  const p = core.project;
-  const notes = [`axes: kind ${p.kind ?? "-"}, theme ${p.theme ?? "-"}, family ${p.family ?? "-"}, status ${p.status ?? "-"}`];
-  for (const u of unknownAxes(p)) notes.push(`${u.axis}--${u.value}: not among the values in use (${DICTIONARIES[u.axis].join(", ")}); the catalog shows it as it is`);
-  return { name, preview, diagnostics, warnings, refusals, notes, gateWarning, ownership };
-}
-
-// scripts/describe.mjs
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { cpSync, existsSync as existsSync3, lstatSync as lstatSync3, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync3, readdirSync as readdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
-import { tmpdir as tmpdir3 } from "node:os";
-import { dirname as dirname2, join as join5 } from "node:path";
-
-// scripts/catalog.mjs
-import fs from "node:fs";
-import path2 from "node:path";
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
-
-// scripts/history.mjs
-var HISTORY = "history";
-var historyDir = (name) => `${HISTORY}/${name}`;
-var historyPath = (name, tag) => `${historyDir(name)}/${tag}.json`;
-var utc = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
-function versionOf({ repositoryId, tag, sha = null, publishedAt = null, slogan: slogan2 = null, release = null, listedAt = null, notes = null, profile, writtenBy, pkg }) {
-  return {
-    schema: SCHEMA_VERSION,
-    type: TYPE,
-    profile,
-    repository_id: repositoryId,
-    tag,
-    sha: sha ?? null,
-    published_at: publishedAt ?? null,
-    listed_at: listedAt ?? null,
-    slogan: slogan2 ?? null,
-    links: { release: release ?? null },
-    notes: notes ?? null,
-    written_by: writtenBy,
-    package: pkg
-  };
-}
-function notesOf(neighbors) {
-  const n = (Array.isArray(neighbors) ? neighbors : []).find((x) => x?.type === "changelog" && typeof x.notes === "string");
-  return n ? { url: n.notes, slogan: n.slogan ?? null } : null;
-}
-
 // scripts/link.mjs
-import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
-import { join as join4 } from "node:path";
 var CHANNEL = TYPE;
 var TYPES = ["install", "brew", "vanity", "skills", "changelog"];
 var indentOf = (l) => /^ */.exec(l)[0].length;
@@ -2287,6 +2193,89 @@ function neighborsOf(input, { catalog } = {}) {
   return { neighbors: kept, warnings, errors };
 }
 
+// scripts/ownership.mjs
+var FILE = "ownership.yml";
+var LABEL = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+var ID = /^[1-9][0-9]*$/;
+var LINE = /^([^:\s"'{}]+): \{"([^"]*)": "([^"]*)"\}$/;
+var EXPECTED = `expected <name>: {"<repository id>": "owner/repo"}`;
+var MISSING = `${FILE} is missing; every showcase holds its names in it`;
+var isId = (s) => ID.test(s) && Number.isSafeInteger(Number(s));
+var before = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)) < 0;
+var OwnershipError = class extends Error {
+};
+var byBytes = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+function parseOwnership(text, { isName = () => true } = {}) {
+  const entries = /* @__PURE__ */ new Map();
+  if (text === "") return { entries, problems: [] };
+  const lines = text.split("\n");
+  const tail = lines.pop();
+  if (tail !== "") lines.push(null);
+  let last = null;
+  for (let i = 0; i < lines.length; i++) {
+    const n = i + 1;
+    const m = lines[i] === null ? null : LINE.exec(lines[i]);
+    if (!m || !isName(m[1]) || !isId(m[2]) || !LABEL.test(m[3])) return { entries, problems: [`${FILE}:${n}: ${EXPECTED}`] };
+    const [, name, id, label] = m;
+    if (entries.has(name)) return { entries, problems: [`${FILE}:${n}: ${name} appears twice`] };
+    if (last !== null && !before(last, name)) return { entries, problems: [`${FILE}:${n}: ${name} is out of order; lines are sorted by name`] };
+    entries.set(name, { id, label, line: n });
+    last = name;
+  }
+  return { entries, problems: [] };
+}
+function readOwnership(bytes, opts) {
+  if (bytes === null || bytes === void 0) throw new OwnershipError(MISSING);
+  const { entries, problems } = parseOwnership(Buffer.isBuffer(bytes) ? bytes.toString("utf8") : bytes, opts);
+  if (problems.length) throw new OwnershipError(problems[0]);
+  return entries;
+}
+var lineOf = (name, id, label) => `${name}: {${JSON.stringify(String(id))}: ${JSON.stringify(label)}}`;
+function formatOwnership(entries) {
+  const names2 = [...entries.keys()].sort(byBytes);
+  return names2.map((n) => `${lineOf(n, entries.get(n).id, entries.get(n).label)}
+`).join("");
+}
+var heldBy = (name, e) => `${name} is held by ${e.label} (repository ${e.id}) in ${FILE}; choose another name, or a maintainer moves the line`;
+var noLine = (name) => `${name} has records but no line in ${FILE}`;
+var notHolder = (path3, id, name, e) => `${path3}: repository ${id} does not hold ${name}; ${FILE} gives it to ${e.label} (${e.id})`;
+function claim(entries, name, id, label) {
+  const e = entries.get(name);
+  if (e && e.id !== String(id)) return { status: "held", entries, entry: e };
+  if (!e) {
+    const next = new Map(entries).set(name, { id: String(id), label });
+    return { status: "claimed", entries: next, notice: `${name}: claimed in ${FILE} for ${label} (repository ${id})` };
+  }
+  if (e.label !== label) {
+    const next = new Map(entries).set(name, { ...e, label });
+    return { status: "relabelled", entries: next, notice: `${name}: the line of ${FILE} named ${e.label}, now ${label} (repository ${id}); rewritten` };
+  }
+  return { status: "yours", entries };
+}
+function checkRecords(entries, names2) {
+  const problems = [];
+  for (const name of [...names2.keys()].sort(byBytes)) {
+    const e = entries.get(name);
+    if (!e) {
+      problems.push(noLine(name));
+      continue;
+    }
+    for (const r of names2.get(name)) {
+      if (r.id !== void 0 && String(r.id) !== e.id) problems.push(notHolder(r.path, r.id, name, e));
+    }
+  }
+  return problems;
+}
+var UNCHECKED = `${FILE} is not checked: no catalog-repository`;
+async function rawOwnership(showcase) {
+  try {
+    const res = await fetch(`https://raw.githubusercontent.com/${showcase}/HEAD/${FILE}`, { signal: AbortSignal.timeout(3e4) });
+    return res.ok ? await res.text() : null;
+  } catch {
+    return null;
+  }
+}
+
 // scripts/catalog.mjs
 var FACTS = ["platforms", "binaries", "apps", "version_command", "macos"];
 var isDir = (p) => {
@@ -2355,14 +2344,14 @@ async function checkCatalog(root, { cue, lenient = false }) {
     if (!isPackageName(name)) problems.push(`${rel}: the directory ${JSON.stringify(name)} is not a package name, kebab-case of at most 100 characters`);
   }
   const tap = Object.values(KINDS2).some((k) => isDir(path2.join(root, k.dir)));
-  const held2 = /* @__PURE__ */ new Map();
+  const held = /* @__PURE__ */ new Map();
   for (const kind of Object.keys(KINDS2)) {
     const kdir = path2.join(root, KINDS2[kind].dir);
     for (const f of fs.existsSync(kdir) ? fs.readdirSync(kdir).filter((x) => x.endsWith(".rb")).sort() : []) {
       const text = fs.readFileSync(path2.join(kdir, f), "utf8");
-      const was = held2.get(f.slice(0, -3));
+      const was = held.get(f.slice(0, -3));
       if (was) problems.push(`${KINDS2[kind].dir}/${f}: ${KINDS2[was.kind].dir}/${was.f} holds the name too; a name is either a Formula or a Cask`);
-      held2.set(f.slice(0, -3), { kind, f, text, version: packageVersion(text) });
+      held.set(f.slice(0, -3), { kind, f, text, version: packageVersion(text) });
       own(f.slice(0, -3), `${KINDS2[kind].dir}/${f}`, void 0);
     }
   }
@@ -2409,12 +2398,12 @@ async function checkCatalog(root, { cue, lenient = false }) {
     }
   }
   for (const [name, record] of records) {
-    if (tap && !held2.has(name)) problems.push(`catalog/${name}/index.json: no Formula/${name}.rb or Casks/${name}.rb; a card goes with its package file, and a revocation keeps the file with the sign`);
+    if (tap && !held.has(name)) problems.push(`catalog/${name}/index.json: no Formula/${name}.rb or Casks/${name}.rb; a card goes with its package file, and a revocation keeps the file with the sign`);
     if (record.profile === "published" && typeof record.tag === "string" && !fs.existsSync(path2.join(hroot, name, `${record.tag}.json`))) {
       warnings.push(`catalog/${name}/index.json: version ${record.tag} has no file ${HISTORY}/${name}/${record.tag}.json; the next publication writes it`);
     }
   }
-  for (const [name, { kind, f, text, version }] of held2) {
+  for (const [name, { kind, f, text, version }] of held) {
     const at = `${KINDS2[kind].dir}/${f}`;
     const record = records.get(name);
     if (isRevoked(text)) {
@@ -2600,22 +2589,22 @@ function versionsHeld(dir, name, kind) {
 }
 async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, warnings = [] }) {
   const out = /* @__PURE__ */ new Map();
-  const held2 = versionsHeld(dir, name, kind);
+  const held = versionsHeld(dir, name, kind);
   const hdir = join5(dir, dirname2(historyPath(name, "v0.0.0")));
   for (const f of existsSync3(hdir) ? readdirSync3(hdir).sort() : []) {
     const tag = f.replace(/\.json$/, "");
-    if (f === tag || held2.has(tag) || !/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag)) continue;
+    if (f === tag || held.has(tag) || !/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag)) continue;
     const v = parseRecord(readFileSync3(join5(hdir, f)));
-    if (v && isFormer(v)) held2.set(tag, null);
+    if (v && isFormer(v)) held.set(tag, null);
   }
-  for (let [tag, listedAt] of held2) {
+  for (let [tag, listedAt] of held) {
     const path3 = historyPath(name, tag);
     if (tag === skip) continue;
     const there = existsSync3(join5(dir, path3));
     if (record && tag === record.tag) {
-      const held3 = there ? parseRecord(readFileSync3(join5(dir, path3))) : null;
-      const v2 = versionOf({ repositoryId: repo.id, tag, sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links?.release ?? null, listedAt: held3?.listed_at ?? listedAt, notes: notesOf(record.neighbors), profile: "derived", writtenBy: publisher, pkg: kind });
-      if (!held3 || !sameRecord(held3, v2)) out.set(path3, Buffer.from(canonical(v2)));
+      const held2 = there ? parseRecord(readFileSync3(join5(dir, path3))) : null;
+      const v2 = versionOf({ repositoryId: repo.id, tag, sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links?.release ?? null, listedAt: held2?.listed_at ?? listedAt, notes: notesOf(record.neighbors), profile: "derived", writtenBy: publisher, pkg: kind });
+      if (!held2 || !sameRecord(held2, v2)) out.set(path3, Buffer.from(canonical(v2)));
       continue;
     }
     const former = there ? parseRecord(readFileSync3(join5(dir, path3))) : null;
@@ -3096,44 +3085,51 @@ function clientsFromEnv(env, { token = "", githubToken = "", catalog = "" } = {}
   return { source, tap, offline, raw: offline || !github ? null : rawOwnership };
 }
 
+// scripts/gate.mjs
+var VARIABLE = "PUB_BREW";
+var FORM_ERROR = `error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}")`;
+
 // scripts/publish.mjs
-var refuse5 = (message) => {
+var refuse4 = (message) => {
   throw new RefusedError(message);
 };
 async function sourceRelease(src, repository, tag, sha = "") {
   const release = await releaseOf(src.rest, repository, tag);
-  if (!release) refuse5(`${repository}: no published release ${tag}; run the brew job after the release is published`);
-  if (release.prerelease) refuse5(`${repository} ${tag}: GitHub marks the release as a prerelease; the tap takes stable releases only`);
+  if (!release) refuse4(`${repository}: no published release ${tag}; run the brew job after the release is published`);
+  if (release.prerelease) refuse4(`${repository} ${tag}: GitHub marks the release as a prerelease; the tap takes stable releases only`);
   const commit = await tagCommit(src.rest, repository, tag);
-  if (!commit) refuse5(`${repository}: no tag ${tag}, or it names no commit`);
-  if (sha && sha !== commit) refuse5(`${repository} ${tag} points at ${commit}, but the workflow runs on ${sha}`);
+  if (!commit) refuse4(`${repository}: no tag ${tag}, or it names no commit`);
+  if (sha && sha !== commit) refuse4(`${repository} ${tag} points at ${commit}, but the workflow runs on ${sha}`);
   const checksums = await checksumsOf(src, repository, release);
   return { release, assets: new Set((release.assets || []).map((a) => a.name)), sha: commit, checksums };
 }
 
 // scripts/cli.mjs
-var USAGE = `usage: brew-action check [--name NAME] [--formula FILE | --cask FILE]
-                         [--repository OWNER/NAME] [--catalog OWNER/NAME]
+var USAGE = `usage: brew-action check (--event-file FILE|- | --repository-file FILE|-)
+                         [--name NAME] [--formula FILE | --cask FILE]
+                         [--repository OWNER/NAME]
                          [--service-url URL] [--service-open CMD] [--dir DIR]
-       brew-action check --release (--formula FILE | --cask FILE) [--name NAME]
-                         [--tag TAG] [--repository OWNER/NAME]
+       brew-action verify-release (--formula FILE | --cask FILE) [--name NAME]
+                         [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
        brew-action link --catalog OWNER/NAME (--formula FILE | --cask FILE)
                          [--name NAME] [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
        brew-action link --hub DIR --catalog OWNER/NAME
        brew-action describe --hub DIR --catalog OWNER/NAME [--name NAME]
                          [--links FILE]... [--dry-run]
 
-check prints the card the tap would get before the release:
-repository_id, repository, project.*, thumb, icon, package, service and the
-facts of the package file, from the repository's metadata and topics on
-GitHub and README.md and docs/public/ of the working copy (--dir, the
-current directory by default); then the refusals and the warnings. The
-package and the service come from --formula or --cask (a snapshot build's
-file), else from the tap's file of the name when --catalog names the tap.
---name defaults to the file name; --repository to GITHUB_REPOSITORY, then
-to the origin remote. GITHUB_TOKEN reads the API. Exit 1 on a refusal.
+check makes zero network calls and prints the card the tap would get before
+the release: repository_id, repository, project.*, thumb, icon, package,
+service and the facts of the package file, from an explicit local JSON input
+(--event-file for a GitHub Actions event payload with .repository, or
+--repository-file for a bare GitHub repository object; pass - for stdin) and
+README.md, docs/public/ and .github/hugs.json of the working copy (--dir,
+the current directory by default); then the notes, warnings and refusals.
+Package facts come only from --formula or --cask; without either they are
+null. --name defaults to the file name. --repository (or GITHUB_REPOSITORY)
+and GITHUB_REPOSITORY_ID are optional identity cross-checks against the JSON
+input. Exit 1 on a refusal.
 
-check --release checks the package file as publish does: the class or the
+verify-release checks the package file as publish does: the class or the
 cask token against the name, the version against the tag (--tag,
 GITHUB_REF_NAME, then the version of the file) and every download against
 the published release of the repository, its assets and checksums.
@@ -3201,7 +3197,7 @@ async function cli(argv, io = {}) {
 `);
     return command ? 0 : 2;
   }
-  if (!["check", "link", "describe"].includes(command)) {
+  if (!["check", "verify-release", "link", "describe"].includes(command)) {
     err.write(`unknown command ${command}
 ${USAGE}
 `);
@@ -3219,6 +3215,8 @@ ${USAGE}
         tag: { type: "string" },
         repository: { type: "string" },
         catalog: { type: "string" },
+        "event-file": { type: "string" },
+        "repository-file": { type: "string" },
         release: { type: "boolean" },
         hub: { type: "string" },
         links: { type: "string", multiple: true },
@@ -3244,45 +3242,35 @@ ${USAGE}
   try {
     if (command === "link") return await linkCommand(values, { out, err, env, deps: io.deps });
     if (command === "describe") return await describeCommand(values, { out, err, env, deps: io.deps });
+    if (command === "verify-release") return await verifyReleaseCommand(values, { err, env, deps: io.deps });
+    if (values.release) throw new UsageError("--release is gone from check; use brew-action verify-release instead");
+    if (values.catalog !== void 0) throw new UsageError("--catalog: not with check; check makes no network calls and reads no tap");
     for (const k of ["links", "dry-run"]) if (values[k] !== void 0) throw new UsageError(`--${k}: only with describe`);
-    if (values.hub !== void 0) throw new UsageError("--hub: only with link");
-    if (values.release) {
-      const loose = ["catalog", "service-url", "service-open"].filter((k) => values[k] !== void 0);
-      if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(", ")}: not with --release`);
-      err.write(`${await releaseCommand(values, { ...io.deps, env })}
-`);
-      return 0;
-    }
-    if (values.tag !== void 0) throw new UsageError("--tag: only with --release; check runs before the tag");
+    if (values.hub !== void 0) throw new UsageError("--hub: only with link and describe");
+    if (values.tag !== void 0) throw new UsageError("--tag: only with verify-release and link; check runs before the tag");
     const cwd = resolve3(values.dir || process.cwd());
-    const catalog = values.catalog;
-    if (catalog !== void 0 && !REPOSITORY.test(catalog)) throw new UsageError(`--catalog ${catalog}: owner/name of the tap`);
-    const clients = io.deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, token: env.GITHUB_TOKEN, catalog: catalog ?? "" });
-    const result = await check(
-      {
-        cwd,
-        repository: values.repository || env.GITHUB_REPOSITORY || originRepository(cwd),
-        catalog,
-        name: values.name,
-        formula: values.formula && resolve3(cwd, values.formula),
-        cask: values.cask && resolve3(cwd, values.cask),
-        serviceUrl: values["service-url"],
-        serviceOpen: values["service-open"]
-      },
-      { sourceClient: clients.source, catalogClient: clients.tap, raw: clients.raw ?? null }
-    );
+    const result = check({
+      cwd,
+      eventFile: values["event-file"],
+      repositoryFile: values["repository-file"],
+      allowStdin: true,
+      stdin: io.stdin,
+      repository: values.repository || env.GITHUB_REPOSITORY || void 0,
+      repositoryId: env.GITHUB_REPOSITORY_ID || void 0,
+      name: values.name,
+      formula: values.formula,
+      cask: values.cask,
+      serviceUrl: values["service-url"],
+      serviceOpen: values["service-open"]
+    });
     out.write(asciiJSON(result.preview));
     for (const n of result.notes ?? []) err.write(`note: ${n}
 `);
-    if (result.ownership && ["yours", "free", "unchecked"].includes(result.ownership.status)) err.write(`note: ${result.ownership.message}
-`);
     for (const w of result.warnings) err.write(`warning: ${w}
-`);
-    if (result.gateWarning) err.write(`warning: ${result.gateWarning.message}
 `);
     for (const r of result.refusals) err.write(`refused: ${r}
 `);
-    err.write(`${result.refusals.length ? "refused" : "passed"}: ${result.refusals.length} refusal(s), ${result.warnings.length + (result.gateWarning ? 1 : 0)} warning(s)
+    err.write(`${result.refusals.length ? "refused" : "passed"}: ${result.refusals.length} refusal(s), ${result.warnings.length} warning(s)
 `);
     return result.refusals.length ? 1 : 0;
   } catch (e) {
@@ -3291,9 +3279,17 @@ ${USAGE}
     return e instanceof UsageError ? 2 : 1;
   }
 }
+async function verifyReleaseCommand(values, { err, env, deps }) {
+  const loose = ["catalog", "service-url", "service-open", "event-file", "repository-file", "release", "hub", "links", "dry-run"].filter((k) => values[k] !== void 0);
+  if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(", ")}: not with verify-release`);
+  err.write(`${await releaseCommand(values, { ...deps, env })}
+`);
+  return 0;
+}
 async function linkCommand(values, { out, err, env, deps }) {
   const catalog = values.catalog;
   if (values.release) throw new UsageError("--release: not with link");
+  for (const k of ["event-file", "repository-file"]) if (values[k] !== void 0) throw new UsageError(`--${k}: not with link`);
   if (!catalog) throw new UsageError("link needs --catalog OWNER/NAME, the tap the channel publishes into");
   if (values.hub !== void 0) {
     const loose = ["formula", "cask", "name", "tag", "repository", "service-url", "service-open", "dir", "links", "dry-run"].filter((k) => values[k] !== void 0);
@@ -3332,7 +3328,7 @@ async function linkCommand(values, { out, err, env, deps }) {
 }
 async function describeCommand(values, { out, err, env, deps }) {
   if (values.hub === void 0) throw new UsageError("describe needs --hub DIR, a working copy of the tap");
-  const loose = ["formula", "cask", "tag", "repository", "service-url", "service-open", "dir", "release"].filter((k) => values[k] !== void 0);
+  const loose = ["formula", "cask", "tag", "repository", "service-url", "service-open", "dir", "release", "event-file", "repository-file"].filter((k) => values[k] !== void 0);
   if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(", ")}: not with describe`);
   const catalog = values.catalog;
   if (!catalog) throw new UsageError("describe needs --catalog OWNER/NAME, the tap the working copy is of");

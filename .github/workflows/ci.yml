@@ -98,9 +98,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          node action/bin/brew-action.mjs check --release \
+          node action/bin/brew-action.mjs verify-release \
             --formula action/tests/fixtures/tap/maintainer.rb --repository octomation/maintainer --tag v0.6.2
-          node action/bin/brew-action.mjs check --release \
+          node action/bin/brew-action.mjs verify-release \
             --cask action/tests/fixtures/tap/sushi.rb --repository octopot/sushi --tag v0.3.1
       - name: Install the Formula from a throwaway tap
         env:

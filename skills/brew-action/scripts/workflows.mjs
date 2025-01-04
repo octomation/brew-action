@@ -106,13 +106,12 @@ const template = (f) => readFileSync(join(TEMPLATES, f), 'utf8')
 // REPOSITORY_NAME is owner/name of a repository on GitHub.
 const REPOSITORY_NAME = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/
 
-// inputs are the lines of the inputs a step of the tap needs: the tap, the
-// name, the package file, and for publish the service address.
-function inputs(p, indent, { forCheck = false, service = false } = {}) {
+// inputs are the lines of the inputs a publish or link step of the tap
+// needs: the tap, the name, the package file, and for publish the service
+// address.
+function inputs(p, indent, { service = false } = {}) {
   const pad = ' '.repeat(indent)
-  const out = [`${pad}catalog-repository: ${p.catalog}`, `${pad}name: ${p.name}`]
-  if (forCheck) return out
-  out.push(`${pad}${p.kind}: ${p.package}`)
+  const out = [`${pad}catalog-repository: ${p.catalog}`, `${pad}name: ${p.name}`, `${pad}${p.kind}: ${p.package}`]
   if (service && p.serviceUrl) out.push(`${pad}service-url: ${p.serviceUrl}`)
   return out
 }
@@ -180,19 +179,25 @@ export function areas(p) {
     `        uses: ${p.uses ?? PIN}`,
     '        with:',
     '          command: check',
-    ...inputs(p, 10, { forCheck: true }),
+    '          event-file: ${{ github.event_path }}',
+    `          name: ${p.name}`,
     `      # /hub:check:${CHANNEL}`,
   ]
   return { link, publish, check }
 }
 
-// fromAreas reads the project's values back from areas already in a file.
+// fromAreas reads the project's values back from areas already in a file
+// (cd.hub.yml's publish region, falling back to its link region).
 export function fromAreas(text) {
   const lines = text.split('\n')
-  const at = lines.findIndex((l) => l.trim() === `# hub:publish:${CHANNEL} v${AREA_VERSION}` || /^\s*# hub:publish:brew v\d+$/.test(l))
-  if (at < 0) return {}
-  const end = lines.findIndex((l, i) => i > at && l.trim() === `# /hub:publish:${CHANNEL}`)
-  const body = lines.slice(at, end < 0 ? undefined : end)
+  const readRegion = (kind) => {
+    const at = lines.findIndex((l) => l.trim() === `# hub:${kind}:${CHANNEL} v${AREA_VERSION}` || new RegExp(`^\\s*# hub:${kind}:${CHANNEL} v\\d+$`).test(l))
+    if (at < 0) return null
+    const end = lines.findIndex((l, i) => i > at && l.trim() === `# /hub:${kind}:${CHANNEL}`)
+    return lines.slice(at, end < 0 ? undefined : end)
+  }
+  const body = readRegion('publish') ?? readRegion('link')
+  if (!body) return {}
   const val = (k) => body.map((l) => new RegExp(`^\\s+${k}: (.+)$`).exec(l)?.[1]).filter(Boolean).at(-1)
   const kind = val('cask') ? 'cask' : 'formula'
   return { catalog: val('catalog-repository'), name: val('name'), kind, package: val(kind), serviceUrl: val('service-url'), serviceOpen: val('service-open') }

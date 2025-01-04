@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// brew-action check: the check of the action on a working copy, before the
-// tag; with --release, a Formula or a Cask against its published release.
-// For maintainers. See scripts/cli.mjs.
+// brew-action CLI: pure zero-network check on a working copy before the tag,
+// verify-release of a Formula or a Cask against its published release, link,
+// and describe. For maintainers. See scripts/cli.mjs.
 //
-//   npx --yes github:octomation/brew-action#vX.Y.Z check --name <name>
+//   gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#vX.Y.Z check --repository-file - --name <name>
 
 import { cli } from './cli.mjs'
 

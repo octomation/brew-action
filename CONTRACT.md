@@ -65,17 +65,20 @@ Only what is specific to the channel.
 
 | Input | Commands | What it is |
 | --- | --- | --- |
-| `command` | all | `check`, `publish` (the default), `link` |
-| `catalog-repository` | all | the tap, `owner/name`: where `publish` writes, what `check` reads, the `showcase` of the link |
-| `token` | `publish`; `check` optionally | the tap token: writes the commit and the tag, reads `PUB_BREW` |
-| `formula`, `cask` | `publish`, `link`: one of the two; `check` optionally | the path of the package file in the working copy; for `link`, only the kind and the name |
-| `name` | all | the name in the tap; the file's name by default |
+| `command` | all | `check`, `publish` (the default), `link`, `vet` |
+| `path` | `vet` | root of the showcase checkout to validate (`.` by default) |
+| `event-file` | `check` | path to a GitHub Actions event payload JSON file (e.g. `${{ github.event_path }}`) whose top-level `.repository` object supplies repository metadata; mutually exclusive with `repository-file` (one of the two is required) |
+| `repository-file` | `check` | path to a bare GitHub repository JSON object file (e.g. `gh api repos/<owner>/<repo>`); mutually exclusive with `event-file` (one of the two is required) |
+| `catalog-repository` | `publish`, `link` | the tap, `owner/name`: where `publish` writes, the `showcase` of the link; not accepted by `check` |
+| `token` | `publish` | the tap token: writes the commit and the tag, reads `PUB_BREW`; not accepted by `check` |
+| `formula`, `cask` | `publish`, `link`: one of the two; `check` optionally | the path of the package file in the working copy; for `link`, only the kind and the name; for `check`, optional local file whose presence sets `package-checked: true` |
+| `name` | `publish`, `link`, `check` | the name in the tap; takes precedence over the file name, defaults to the file's name without `.rb` |
 | `tag` | `publish`, `link` | the release tag; empty, the latest stable release of the repository (§4) |
 | `links` | `publish` | the output of the `links` job of the `cd.hub.yml` skeleton: the list `jq -s . .hub-links/*.json` (§12) |
 | `link-file` | `link` | where to write the link |
 | `service-url` | `publish`, `check` | the service URL, when `caveats` doesn't name it |
-| `service-open` | `publish` | the command that opens the service; only a Formula with a service block |
-| `github-token` | all | reads the source repository |
+| `service-open` | `publish`, `check` | the command that opens the service; only a Formula with a service block |
+| `github-token` | `publish`, `link` | reads the source repository; ignored by `check`, which makes zero network calls |
 | `dry-run` | `publish` | decide and print, write nothing |
 
 **A breaking change from v0.1.x.** The input `source-tag` is renamed to `tag`. A workflow with `source-tag` on a pin of v0.2.0 or later gets the runner's warning about an unknown input and an empty `tag`: `publish` then takes the latest stable release, not the tag of the run. The v0.2.0 skill (`workflows.mjs`), once the `hub` job is in place, rewrites `source-tag:` to `tag:` in the brew-action steps, moves such a step to the v0.2.0 pin, and removes the old `brew.yml` together with the job that calls it (`needs:` names `hub` in both forms). When the job that makes the release can't be found unambiguously, the old layout stays as it is and keeps publishing. The input `gate` and the output `skipped` went away with `describe` from the action.
@@ -86,11 +89,12 @@ The behaviour common to the hub actions follows the core. What is specific to th
 
 ### `check`: at the publisher, before the tag, on the working copy; in CI, the job `hub-check`
 
-- Reads the repository metadata and topics through the API, `README.md` and `docs/public/` from the working copy as they are, and prints a preview: `repository_id`, `repository`, `project.*`, `thumb`, `icon`, `package`, `service` and the facts of the package file. It has no `profile`, `written_by`, `tag`, `sha`, `published_at`, `slogan`, `links.release` or `neighbors`; without a package file the facts are `null`.
-- Prints the axes it read (`note: axes: kind service, theme dev-workflow, …`) and the values outside the tap's vocabularies (not a refusal: the values are open).
-- Refuses on: a form error of the core rules or of the axes (below); a declared kind against the fact of the channel; an invalid `thumb.png` or `icon.svg`; a repository `PUB_BREW` doesn't admit by its id (when a token is given: the publisher's own question, whether its publication would be admitted; a key whose value no longer names the repository is a warning); a `repository_id` other than `GITHUB_REPOSITORY_ID`; with the tap named, a name its `ownership.yml` gives to another repository (`<name>: held by <owner/repo> (repository <id>)`) or a file that breaks its form. It does not read the tap's `hugs.json`: that refusal is `publish`'s.
-- **The early check of the name** (with the tap named): `ownership.yml` of the tap, the raw file of a public tap (`https://raw.githubusercontent.com/<tap>/HEAD/ownership.yml`, no token), else through the contents API with the token the command has. A plain line `<name>: yours` or `<name>: free, claimed by the first publication; a maintainer can reserve it now`; a refusal when held; without the tap named, the plain line `ownership.yml is not checked: no catalog-repository`; a file it cannot read is a warning, `not checked: ownership.yml of <tap> is not readable`, never a pass; a tap it can read without the file is the warning `<tap>: ownership.yml is missing; every showcase holds its names in it`. Before a refusal for the topics it prints how many of the 20 places are taken.
-- The fact of the channel comes from the package file of the input `formula` or `cask` (the build snapshot), else from the tap's file of this name; with neither, the check of the kind is skipped with a warning.
+- Pure, zero-network command: makes no HTTP requests, reads no tap, and rejects `catalog-repository` and `token` as usage errors. `github-token` (defaulted by `action.yml`) is ignored.
+- Reads repository metadata strictly from exactly one explicit local JSON input (`event-file` for a GitHub Actions event payload with `.repository`, or `repository-file` for a bare repository JSON object; passing neither or both is a usage error, with no implicit fallback to `GITHUB_EVENT_PATH`). Required fields on the repository object (no silent defaults): `id` (positive safe integer), `full_name` (`owner/name`), `topics` (array of strings), `is_template` (boolean), `archived` (boolean), `fork` (boolean). Optional nullable fields: `description`, `homepage`, `license` (`{ spdx_id }`), `parent` (`{ full_name }`). When `fork` is `true` and `parent.full_name` is absent or empty, `project.upstream` is `null` with a note.
+- Identity cross-checks and field precedence: repository `id` and `full_name` come from the input file; if `GITHUB_REPOSITORY_ID` is set and differs from `repo.id`, or if `GITHUB_REPOSITORY` (or CLI `--repository`) is set and differs from `repo.full_name` (ASCII case-insensitive), `check` refuses. Package `name` comes from `name` / `--name` first, else `basename(formula|cask, '.rb')` (neither is a usage error). Working-copy files (`README.md`, `docs/public/thumb.png`, `docs/public/icon.svg`, `.github/hugs.json`) come from `cwd` (`GITHUB_WORKSPACE` or `--dir`).
+- Package facts come only from the local `formula` or `cask` input (mutually exclusive; a missing named file is a usage error). When supplied, `package-checked` is `'true'` and `check` validates the file kind, platforms, declared kind against the package, and service inputs. When neither is supplied, `package`, `service`, `platforms`, `binaries`, `apps`, `version_command`, and `macos` are `null`, `package-checked` is `'false'`, and a note says the package was not checked (if `service-url` or `service-open` is passed without a package file, a warning says they were not checked).
+- Prints a preview (`repository_id`, `repository`, `project.*`, `thumb`, `icon`, `package`, `service` and the facts of the package file; no `profile`, `written_by`, `tag`, `sha`, `published_at`, `slogan`, `links.release` or `neighbors`), the axes it read (`note: axes: kind service, theme dev-workflow, …`), and any values outside the dictionaries in use.
+- Refuses on: a form error of the core rules or of the axes (below, preceded by topic occupancy out of 20); an identity mismatch (`GITHUB_REPOSITORY` or `GITHUB_REPOSITORY_ID`); a package file of the wrong kind or with no readable platforms; a declared kind against the fact of the channel; an inapplicable `service-url` or `service-open`; an invalid `thumb.png`, `icon.svg`, or `.github/hugs.json`. Gate admission (`PUB_BREW`) is enforced fail-closed by `publish` before any write; tap ownership (`ownership.yml`) is enforced by `publish` and by `catalog-check`/`vet`.
 
 ### Axes
 

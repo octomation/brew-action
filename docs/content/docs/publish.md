@@ -142,14 +142,6 @@ maintainer: {"325270885": "octomation/maintainer"}
   package file, revoked or not, a card, a file of its history) and the
   line's id in every card and file of a version; a line without records
   is a reservation.
-- **The early check.** `check` with the tap named reads its `ownership.yml`,
-  the raw file of a public tap without a token, else through the API with
-  the token it has, and says `<name>: yours`, `<name>: free, claimed by the
-  first publication; a maintainer can reserve it now`, or refuses
-  `<name>: held by <owner/repo> (repository <id>)`. A file it cannot read
-  is a warning, `not checked: ownership.yml of <tap> is not readable`,
-  never a pass; a readable tap without the file, the warning
-  `<tap>: ownership.yml is missing; every showcase holds its names in it`.
 
 The gate never reads the file, and the file admits no one: being in
 `ownership.yml` and being admitted by `PUB_BREW` are two questions.

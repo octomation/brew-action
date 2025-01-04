@@ -322,7 +322,7 @@ export function Lab() {
               {!shaValid
                 ? `✕ ::error::Formula/rocket.rb: the sha256 "${trimmedSha}" is not 64 hex digits`
                 : shaMatches
-                  ? `✓ check --release passed: archive URL exists on release v1.2.0 and normalized sha256 matches checksums.txt (${RELEASE_SUM.slice(0, 16)}…)`
+                  ? `✓ verify-release passed: archive URL exists on release v1.2.0 and normalized sha256 matches checksums.txt (${RELEASE_SUM.slice(0, 16)}…)`
                   : `✕ ::error::Formula/rocket.rb: sha256 ${trimmedSha.toLowerCase().slice(0, 16)}… is not the checksum of rocket_1.2.0_darwin_arm64.tar.gz in release v1.2.0 (${RELEASE_SUM.slice(0, 16)}…)`}
             </code>
           </div>

@@ -1,40 +1,62 @@
 ---
 title: Check before a tag
-description: The command line of brew-action — check prints the card the tap would get from a working copy, the axes, what refuses it and the warnings, before the tag; check --release checks a package file against its published release; link prints the #BrewRef the other showcases keep.
+description: The command line of brew-action — pure zero-network check prints the card the tap would get from a working copy and local JSON input; verify-release checks a package file against its published release; link prints the #BrewRef the other showcases keep.
 ---
 
 # Check before a tag
 
 ```bash
-npx --yes github:octomation/brew-action#v0.4.0 check [--name NAME] [--formula FILE | --cask FILE] \
-  [--repository OWNER/NAME] [--catalog OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.4.0 check --release (--formula FILE | --cask FILE) \
-  [--name NAME] [--tag TAG] [--repository OWNER/NAME]
+gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#v0.4.0 check \
+  --repository-file - [--name NAME] [--formula FILE | --cask FILE] \
+  [--repository OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
+npx --yes github:octomation/brew-action#v0.4.0 verify-release (--formula FILE | --cask FILE) \
+  [--name NAME] [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
 ```
 
-The first form is `command: check` of the CI on a maintainer's machine:
-before the tag, it prints the card the tap would get, from the repository on GitHub
-and the working copy as it is, then what refuses it and the warnings. The
-second checks a package file by [the rules](/formula/) `publish` applies,
-against the published release. Neither writes anything anywhere.
+The first form is `command: check` of CI on a maintainer's machine: before
+the tag, it makes **zero network calls** and prints the card the tap would
+get, from an explicit local JSON file (`--event-file` or
+`--repository-file`) and the working copy as it is, then the notes,
+warnings and refusals. The second (`verify-release`) checks a package file
+by [the rules](/formula/) `publish` applies, against the published release.
+Neither writes anything anywhere.
 
 ## The card
 
 | Flag | Default | |
 |:-----|:--------|:--|
-| `--name` | the file name | the package's name in the tap; without `--formula` or `--cask` it is required |
-| `--formula`, `--cask` | | a snapshot build's package file, e.g. from `goreleaser release --snapshot`, to compare the declared kind with and take the service from; without it, the tap's file of the name |
-| `--repository` | `GITHUB_REPOSITORY`, then the `origin` remote | the repository on GitHub |
-| `--catalog` | none | the tap whose file of the name is read without `--formula` or `--cask`; without it no tap is read |
+| `--event-file` | | path to a GitHub Actions event payload JSON file (e.g. `${{ github.event_path }}`) whose `.repository` object carries repository metadata; pass `-` for stdin; mutually exclusive with `--repository-file` |
+| `--repository-file` | | path to a bare GitHub repository JSON object (e.g. `gh api repos/<owner>/<repo>`); pass `-` for stdin; mutually exclusive with `--event-file` |
+| `--name` | the file name | the package's name in the tap; takes precedence over `--formula`/`--cask`; without either package file it is required |
+| `--formula`, `--cask` | | optional local package file, e.g. from `goreleaser release --snapshot`, to check its kind, platforms, declared kind and service inputs; without either, package facts are `null` and `package-checked` is `false` |
+| `--repository` | `GITHUB_REPOSITORY` (optional) | optional `owner/name` identity cross-check against `repo.full_name` (case-insensitive) |
 | `--service-url`, `--service-open` | | as the inputs `service-url` and `service-open` of `publish` |
-| `--dir` | the current directory | the working copy: `README.md`, `docs/public/thumb.png` and `docs/public/icon.svg` |
+| `--dir` | the current directory | the working copy: `README.md`, `docs/public/thumb.png`, `docs/public/icon.svg` and `.github/hugs.json` |
 
-It reads the repository's metadata and topics through the API with
-`GITHUB_TOKEN` (`GITHUB_TOKEN="$(gh auth token)"`), and the files from
-the disk, so a new README, picture or icon can be checked before they are
-committed. It prints the part of [the record](/record/) that does not
-depend on the release: `repository_id`, `repository`, `project`, `thumb`,
-`icon`, `package`, `service`, the facts of the package file (`platforms`,
+Exactly one of `--event-file` or `--repository-file` is required (passing
+both or neither is a usage error; there is no implicit fallback to
+`GITHUB_EVENT_PATH`). The repository object must provide the required
+fields strictly with no silent defaults: `id` (positive safe integer),
+`full_name` (`owner/name`), `topics` (array of strings), `is_template`
+(boolean), `archived` (boolean), and `fork` (boolean). Optional nullable
+fields are `description`, `homepage`, `license` (`{ spdx_id }`), and
+`parent` (`{ full_name }`). When `fork` is `true` and `parent.full_name` is
+absent or empty (as in GitHub webhook event payloads), `project.upstream`
+is `null` with an explanatory note.
+
+Repository `id` and `full_name` come from the JSON input. When
+`GITHUB_REPOSITORY_ID` is set and differs from `repo.id`, or when
+`--repository` / `GITHUB_REPOSITORY` is set and differs from
+`repo.full_name` (ASCII case-insensitive), `check` refuses. Working-copy
+files (`README.md`, `docs/public/thumb.png`, `docs/public/icon.svg`,
+`.github/hugs.json`) come from `--dir` (`GITHUB_WORKSPACE` in Actions).
+Package facts come only from `--formula` or `--cask`: `check` never reads a
+tap or calls the GitHub API, rejects `--catalog` / `catalog-repository` and
+`token`, and ignores `github-token`.
+
+It prints the part of [the record](/record/) that does not depend on the
+release: `repository_id`, `repository`, `project`, `thumb`, `icon`,
+`package`, `service`, and the facts of the package file (`platforms`,
 `binaries`, `apps`, `version_command`, `macos`); without a package file
 they are `null`. `schema`, `type`, `profile`, `written_by`, `tag`, `sha`,
 `published_at`, `slogan`, `links.release` and `neighbors` come with the
@@ -45,42 +67,35 @@ the tag:
 
 - a form error of the card: two values of a topic axis, an empty value, a
   value of another form than `[a-z0-9]+(-[a-z0-9]+)*`, `status--archived`,
-  `kind--template` against the template flag, a picture or an icon that
-  fails its check. Before a refusal for the topics, it says how many of
-  GitHub's 20 places are taken;
-- a declared kind the package contradicts: a `service do` block without
-  `kind--service`, a Cask with an `app` without `kind--app`, or the
-  reverse;
-- `--service-url` or `--service-open` for a package without a service;
-- a package file that gives no platform: the card names one at least;
-- with `--catalog`, a name the tap's [`ownership.yml`](/publish/#ownershipyml)
-  gives to another repository, `<name>: held by <owner/repo> (repository
-  <id>)`, and a file there that breaks its form. A name that is this
-  repository's, or free, is a note: `<name>: yours`, `<name>: free,
-  claimed by the first publication; a maintainer can reserve it now`. A
-  file it cannot read, the raw file of a public tap without a token or
-  through the API with `GITHUB_TOKEN`, is a warning, `not checked:
-  ownership.yml of <tap> is not readable`, never a pass. Without
-  `--catalog` the name is not checked, and a note says so:
-  `ownership.yml is not checked: no catalog-repository`.
+  `kind--template` against the template flag, an invalid `.github/hugs.json`
+  guide declaration or orphan `series--`, a picture or an icon that fails
+  its check. Before a refusal for the topics, it says how many of GitHub's
+  20 places are taken;
+- a repository identity mismatch against `GITHUB_REPOSITORY` / `--repository`
+  or `GITHUB_REPOSITORY_ID`;
+- when `--formula` or `--cask` is given: a file of the wrong kind, a
+  package file that gives no readable platforms, a declared kind the
+  package contradicts (a `service do` block without `kind--service`, a Cask
+  with an `app` without `kind--app`, or the reverse), or `--service-url` /
+  `--service-open` for a package without a service.
 
-Everything else is a warning: a missing description or emoji, a homepage
-that is not https, no `kind--…` or `theme--…` topic, a README without a
-heading or a paragraph, a missing picture or icon; a Formula license
-other than the repository's; a service without an address; no package
-file to compare the kind with. In the action, `command: check` with a
-`token` also asks the tap's gate, the publisher's own question: would
-the tap admit my publication? It refuses a repository whose id is not a
-key of `PUB_BREW`, and a `note:` names a key whose value no longer names
-the repository. It refuses a repository whose id is not the workflow's
-too.
+Everything else is a warning or a note: a missing description or emoji, a
+homepage that is not https, no `kind--…` or `theme--…` topic, a README
+without a heading or a paragraph, a missing picture or icon, a Formula
+license other than the repository's, a service without an address, or
+`service-url`/`service-open` passed without a package file are warnings.
+When neither `--formula` nor `--cask` is supplied, a `note:` says the
+package was not checked (and the action output `package-checked` is
+`false`). Gate admission (`PUB_BREW`) is enforced fail-closed by
+`publish` before any write; tap name ownership (`ownership.yml`) is
+enforced by `publish` and by `catalog-check`/`vet`.
 
 A `note:` line prints the axes as read, and one more names each value
 outside the values in use: no refusal and no warning, since the values are
 open, but a typo such as `kind--clii` shows.
 
 ```console
-$ GITHUB_TOKEN="$(gh auth token)" brew-action check --name maintainer \
+$ gh api repos/octomation/maintainer | brew-action check --repository-file - \
     --formula dist/homebrew/Formula/maintainer.rb --service-open 'maintainer service open'
 {
   "repository_id": 325270885,
@@ -120,13 +135,16 @@ warnings, the refusals (`refused: …`) and the verdict go to stderr.
 
 ## A package against its release
 
+`brew-action verify-release` checks a Formula or Cask against its published
+GitHub release:
+
 | Flag | Default | |
 |:-----|:--------|:--|
-| `--release` | | this form |
 | `--formula`, `--cask` | | the file; one of them |
 | `--name` | the file name | the package's name |
 | `--tag` | `GITHUB_REF_NAME`, then the file's version | the release tag, `vX.Y.Z` |
 | `--repository` | `GITHUB_REPOSITORY`, then the `origin` remote | the repository of the release |
+| `--dir` | the current directory | base directory for relative package paths and `origin` |
 
 It reads the published release (with `GITHUB_TOKEN`, if set) and checks
 the class or the cask token against the name, every `version` against the
@@ -134,11 +152,12 @@ tag, and that every download is one of the release's assets and its
 sha256 the checksum of that file:
 
 ```console
-$ brew-action check --release --formula dist/homebrew/Formula/maintainer.rb --tag v0.6.2
+$ brew-action verify-release --formula dist/homebrew/Formula/maintainer.rb --tag v0.6.2
 Formula/maintainer.rb: Formula maintainer v0.6.2, 4 download(s) from octomation/maintainer, every one an asset of the release with its checksum
 ```
 
-`--tag` belongs to this form only: the card is checked before the tag.
+`verify-release` replaces `check --release` from v0.4.0 and earlier; passing
+`--release` to `check` exits 2 with a pointer to `verify-release`.
 
 ## The link
 

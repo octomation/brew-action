@@ -158,13 +158,14 @@ for (const c of preview.cases) {
     if (existsSync(join(snap, 'README.md'))) cpSync(join(snap, 'README.md'), join(cwd, 'README.md'))
     for (const f of ['thumb.png', 'icon.svg']) if (existsSync(join(snap, f))) cpSync(join(snap, f), join(cwd, 'docs', 'public', f))
     const repo = json(join(snap, 'repo.json'))
-    const out = await check({ cwd, repository: repo.full_name, name: c.input.name }, { sourceClient: replayClient(snapshots) })
+    const out = check({ cwd, repo, name: c.input.name })
     const { package: pkg, service, platforms, binaries, apps, version_command: vc, macos, ...view } = out.preview
     assert.deepEqual(view, c.expected.preview)
     assert.deepEqual(Object.keys(view), Object.keys(c.expected.preview))
     assert.deepEqual([platforms, binaries, apps, vc, macos], [null, null, null, null, null], 'no package file, no facts')
     assert.deepEqual(pairs(out.diagnostics), pairs(c.expected.diagnostics))
-    assert.equal(pkg, null, 'no package file given and no tap')
+    assert.equal(pkg, null, 'no package file given')
+    assert.equal(out.packageChecked, false)
     assert.deepEqual(out.refusals, [])
   }))
 }

@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // The action's entry point: maps the inputs from action.yml to one of the
-// commands check, link and publish, writes the outputs and the step
-// summary, which opens with every warning of the run. Exit codes: 0 success or nothing to do, 1 refused or an API
-// failure, 2 usage. The API clients are GitHub's, or their local stand-ins
-// when BREW_ACTION_SNAPSHOTS or BREW_ACTION_TAP_DIR are set (offline.mjs).
+// commands check, link, publish and vet, writes the outputs and the step
+// summary, which opens with every warning of the run. Exit codes: 0 success
+// or nothing to do, 1 refused or an API failure, 2 usage. check is pure and
+// makes zero network calls; publish and link use GitHub API clients, or
+// their local stand-ins when BREW_ACTION_SNAPSHOTS or BREW_ACTION_TAP_DIR
+// are set (offline.mjs).
 
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
@@ -28,7 +30,7 @@ export const VERSION = JSON.parse(readFileSync(new URL('../package.json', import
 // input reads an action input the way @actions/core does.
 const input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, '_').toUpperCase()}`] || '').trim()
 
-const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'version', 'link']
+const OUTPUTS = ['decision', 'changed', 'catalog-commit', 'catalog-tag', 'name', 'version', 'link', 'package-checked']
 
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return
@@ -47,7 +49,7 @@ const cell = (s) => String(s ?? '').replace(/[|\r\n<>`]/g, ' ')
 
 // summaryOf is the usual summary of a command; main writes it after the
 // warnings of the run (attention).
-function summaryOf(command, out, catalog, dryRun) {
+function summaryOf(command, out, subject, dryRun) {
   let rows
   if (command === 'publish') {
     rows = [
@@ -56,9 +58,13 @@ function summaryOf(command, out, catalog, dryRun) {
       `| ${cell(out.path)} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? ' (dry run)' : ''} | ${cell(out['catalog-tag'])} |`,
     ]
   } else {
-    rows = ['| Package | Refusals | Warnings |', '|:--|:--|:--|', `| ${cell(out.name)} | ${out.refusals.length} | ${out.warnings.length} |`]
+    rows = [
+      '| Package | Package checked | Refusals | Warnings |',
+      '|:--|:--|:--|:--|',
+      `| ${cell(out.name)} | ${out.packageChecked ? 'true' : 'false'} | ${out.refusals.length} | ${out.warnings.length} |`,
+    ]
   }
-  return `### ${cell(catalog)} · ${command}\n\n${rows.join('\n')}\n`
+  return `### ${cell(subject)} · ${command}\n\n${rows.join('\n')}\n`
 }
 
 const boolean = (name, env) => {
@@ -89,22 +95,20 @@ function packageFile(env, at) {
 }
 
 const COMMANDS = ['check', 'publish', 'link', 'vet']
-// the inputs a command does not take: given, they are a usage error
+// the inputs a command does not take: given, they are a usage error.
+// github-token is omitted from check because action.yml defaults it to
+// github.token; check ignores it and makes zero network calls.
 const FOREIGN = {
-  check: ['tag', 'dry-run', 'links', 'link-file'],
-  publish: ['link-file'],
-  link: ['dry-run', 'links', 'service-url', 'service-open'],
+  check: ['catalog-repository', 'token', 'tag', 'dry-run', 'links', 'link-file'],
+  publish: ['event-file', 'repository-file', 'link-file'],
+  link: ['event-file', 'repository-file', 'dry-run', 'links', 'service-url', 'service-open'],
 }
 
-// printCheck prints the preliminary view, the refusals and the warnings.
+// printCheck prints the preliminary view, the notes, the warnings and the refusals.
 export function printCheck(out, log, warn) {
   log(`the record the catalog would get, before the release:\n${asciiJSON(out.preview).trimEnd()}`)
   for (const n of out.notes ?? []) log(`${out.name}: ${n}`)
-  if (out.ownership && ['yours', 'free', 'unchecked'].includes(out.ownership.status)) log(out.ownership.message)
   for (const w of out.warnings) warn(`${out.name}: ${w}`)
-  if (out.gateWarning) warn(`${out.name}: ${out.gateWarning.message}`, out.gateWarning)
-  // a refusal that names the package already (the early check of
-  // ownership.yml) is not named twice
   for (const r of out.refusals) log(annotation('error', r.startsWith(`${out.name}: `) ? r : `${out.name}: ${r}`))
 }
 
@@ -140,6 +144,33 @@ export async function main(env = process.env, deps = {}) {
     }
     const foreign = FOREIGN[command].filter((n) => input(n, env) && !(n === 'dry-run' && input(n, env) === 'false'))
     if (foreign.length) throw new UsageError(`${command} does not take the input(s): ${foreign.join(', ')}`)
+    if (command === 'check') {
+      const given = ['formula', 'cask'].filter((k) => input(k, env))
+      const out = check({
+        cwd: workspace,
+        eventFile: input('event-file', env),
+        repositoryFile: input('repository-file', env),
+        repository: env.GITHUB_REPOSITORY || undefined,
+        repositoryId: env.GITHUB_REPOSITORY_ID || undefined,
+        name: input('name', env),
+        ...Object.fromEntries(given.map((k) => [k, input(k, env)])),
+        serviceUrl: input('service-url', env),
+        serviceOpen: input('service-open', env),
+      })
+      printCheck(out, log, warning)
+      // a refusal fails the step, with the decision refuse (action.yml)
+      writeOutputs(
+        {
+          decision: out.refusals.length ? 'refuse' : 'pass',
+          changed: false,
+          name: out.name,
+          'package-checked': out.packageChecked,
+        },
+        env,
+      )
+      summary = summaryOf(command, out, out.preview.repository, false)
+      return out.refusals.length ? 1 : 0
+    }
     const catalog = input('catalog-repository', env)
     if (!catalog) throw new UsageError('the action needs the input catalog-repository')
     const clients = deps.clients || clientsFromEnv(env, { token: input('token', env), githubToken: input('github-token', env), catalog })
@@ -177,53 +208,30 @@ export async function main(env = process.env, deps = {}) {
       }
       return 0
     }
-    if (command === 'publish') {
-      if (!input('token', env) && !clients.offline) throw new UsageError('publish needs the input token')
-      const { kind, file, text } = packageFile(env, at)
-      out = await publish(
-        {
-          kind,
-          file,
-          text,
-          name: input('name', env) || basename(file, '.rb'),
-          // empty: the latest stable vX.Y.Z of the repository
-          sourceTag: input('tag', env),
-          // the released commit is the one the workflow runs on only when it
-          // runs on the tag; a run from a branch publishes the tag as it is
-          sourceSha: input('tag', env) && env.GITHUB_REF === `refs/tags/${input('tag', env)}` ? env.GITHUB_SHA : '',
-          links: input('links', env),
-          callerRepository: env.GITHUB_REPOSITORY,
-          repositoryId: env.GITHUB_REPOSITORY_ID,
-          catalog,
-          serviceUrl: input('service-url', env),
-          serviceOpen: input('service-open', env),
-          dryRun: boolean('dry-run', env),
-          publisher,
-        },
-        common,
-      )
-    } else {
-      const given = ['formula', 'cask'].filter((k) => input(k, env))
-      out = await check(
-        {
-          cwd: workspace,
-          repository: env.GITHUB_REPOSITORY,
-          repositoryId: env.GITHUB_REPOSITORY_ID,
-          catalog,
-          name: input('name', env),
-          ...Object.fromEntries(given.map((k) => [k, at(input(k, env))])),
-          serviceUrl: input('service-url', env),
-          serviceOpen: input('service-open', env),
-          token: input('token', env),
-        },
-        common,
-      )
-      printCheck(out, log, warning)
-      // a refusal fails the step, with the decision refuse (action.yml)
-      writeOutputs({ decision: out.refusals.length ? 'refuse' : 'pass', changed: false, name: out.name }, env)
-      summary = summaryOf(command, out, catalog, false)
-      return out.refusals.length ? 1 : 0
-    }
+    if (!input('token', env) && !clients.offline) throw new UsageError('publish needs the input token')
+    const { kind, file, text } = packageFile(env, at)
+    out = await publish(
+      {
+        kind,
+        file,
+        text,
+        name: input('name', env) || basename(file, '.rb'),
+        // empty: the latest stable vX.Y.Z of the repository
+        sourceTag: input('tag', env),
+        // the released commit is the one the workflow runs on only when it
+        // runs on the tag; a run from a branch publishes the tag as it is
+        sourceSha: input('tag', env) && env.GITHUB_REF === `refs/tags/${input('tag', env)}` ? env.GITHUB_SHA : '',
+        links: input('links', env),
+        callerRepository: env.GITHUB_REPOSITORY,
+        repositoryId: env.GITHUB_REPOSITORY_ID,
+        catalog,
+        serviceUrl: input('service-url', env),
+        serviceOpen: input('service-open', env),
+        dryRun: boolean('dry-run', env),
+        publisher,
+      },
+      common,
+    )
     writeOutputs(out, env)
     summary = summaryOf(command, out, catalog, boolean('dry-run', env))
     return 0

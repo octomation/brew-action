@@ -1,0 +1,56 @@
+{
+  "action": "opened",
+  "number": 43,
+  "pull_request": {
+    "number": 43,
+    "state": "open",
+    "title": "Contribute fix from fork",
+    "head": {
+      "ref": "fix/example",
+      "sha": "3333333333333333333333333333333333333333",
+      "repo": {
+        "id": 700000099,
+        "full_name": "contributor/tool",
+        "fork": true
+      }
+    },
+    "base": {
+      "ref": "main",
+      "sha": "1111111111111111111111111111111111111111",
+      "repo": {
+        "id": 700000002,
+        "full_name": "acme/tool",
+        "fork": true
+      }
+    }
+  },
+  "repository": {
+    "id": 700000002,
+    "name": "tool",
+    "full_name": "acme/tool",
+    "private": false,
+    "description": "\ud83e\uddf0 Synthetic CLI tool for event fixtures.",
+    "homepage": "https://tool.acme.example/",
+    "topics": [
+      "go",
+      "kind--cli",
+      "theme--dev-workflow",
+      "family--acme"
+    ],
+    "is_template": false,
+    "archived": false,
+    "fork": true,
+    "default_branch": "main",
+    "license": {
+      "key": "mit",
+      "name": "MIT License",
+      "spdx_id": "MIT",
+      "url": "https://api.github.com/licenses/mit"
+    }
+  },
+  "sender": {
+    "login": "contributor",
+    "id": 2,
+    "type": "User"
+  }
+}

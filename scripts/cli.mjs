@@ -1,7 +1,7 @@
-// The check command for maintainers, bin/brew-action.mjs: the check of the
-// action (CONTRACT.md 4) on the working copy, or, with --release, the
-// package file against a published release (docs/content/formula.md). It
-// writes nothing.
+// The command line for maintainers, bin/brew-action.mjs: pure zero-network
+// check on a working copy (CONTRACT.md 4), verify-release of a package file
+// against a published release (docs/content/docs/formula.md), link, and
+// describe. None of check, verify-release or link writes to the tap.
 
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -11,34 +11,36 @@ import { parseArgs } from 'node:util'
 import { check } from './check.mjs'
 import { describe } from './describe.mjs'
 import { hubLinks, link } from './link.mjs'
-import { publisherOf } from './record.mjs'
 import { clientsFromEnv } from './offline.mjs'
 import { checkName, checkPackage, KINDS, packagePath, packageVersion, parseVersion, readPackage, RefusedError, REPOSITORY, UsageError } from './package.mjs'
 import { sourceRelease } from './publish.mjs'
-import { asciiJSON } from './record.mjs'
+import { asciiJSON, publisherOf } from './record.mjs'
 
-export const USAGE = `usage: brew-action check [--name NAME] [--formula FILE | --cask FILE]
-                         [--repository OWNER/NAME] [--catalog OWNER/NAME]
+export const USAGE = `usage: brew-action check (--event-file FILE|- | --repository-file FILE|-)
+                         [--name NAME] [--formula FILE | --cask FILE]
+                         [--repository OWNER/NAME]
                          [--service-url URL] [--service-open CMD] [--dir DIR]
-       brew-action check --release (--formula FILE | --cask FILE) [--name NAME]
-                         [--tag TAG] [--repository OWNER/NAME]
+       brew-action verify-release (--formula FILE | --cask FILE) [--name NAME]
+                         [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
        brew-action link --catalog OWNER/NAME (--formula FILE | --cask FILE)
                          [--name NAME] [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
        brew-action link --hub DIR --catalog OWNER/NAME
        brew-action describe --hub DIR --catalog OWNER/NAME [--name NAME]
                          [--links FILE]... [--dry-run]
 
-check prints the card the tap would get before the release:
-repository_id, repository, project.*, thumb, icon, package, service and the
-facts of the package file, from the repository's metadata and topics on
-GitHub and README.md and docs/public/ of the working copy (--dir, the
-current directory by default); then the refusals and the warnings. The
-package and the service come from --formula or --cask (a snapshot build's
-file), else from the tap's file of the name when --catalog names the tap.
---name defaults to the file name; --repository to GITHUB_REPOSITORY, then
-to the origin remote. GITHUB_TOKEN reads the API. Exit 1 on a refusal.
+check makes zero network calls and prints the card the tap would get before
+the release: repository_id, repository, project.*, thumb, icon, package,
+service and the facts of the package file, from an explicit local JSON input
+(--event-file for a GitHub Actions event payload with .repository, or
+--repository-file for a bare GitHub repository object; pass - for stdin) and
+README.md, docs/public/ and .github/hugs.json of the working copy (--dir,
+the current directory by default); then the notes, warnings and refusals.
+Package facts come only from --formula or --cask; without either they are
+null. --name defaults to the file name. --repository (or GITHUB_REPOSITORY)
+and GITHUB_REPOSITORY_ID are optional identity cross-checks against the JSON
+input. Exit 1 on a refusal.
 
-check --release checks the package file as publish does: the class or the
+verify-release checks the package file as publish does: the class or the
 cask token against the name, the version against the tag (--tag,
 GITHUB_REF_NAME, then the version of the file) and every download against
 the published release of the repository, its assets and checksums.
@@ -112,7 +114,7 @@ export async function cli(argv, io = {}) {
     out.write(`${USAGE}\n`)
     return command ? 0 : 2
   }
-  if (!['check', 'link', 'describe'].includes(command)) {
+  if (!['check', 'verify-release', 'link', 'describe'].includes(command)) {
     err.write(`unknown command ${command}\n${USAGE}\n`)
     return 2
   }
@@ -127,6 +129,8 @@ export async function cli(argv, io = {}) {
         tag: { type: 'string' },
         repository: { type: 'string' },
         catalog: { type: 'string' },
+        'event-file': { type: 'string' },
+        'repository-file': { type: 'string' },
         release: { type: 'boolean' },
         hub: { type: 'string' },
         links: { type: 'string', multiple: true },
@@ -149,39 +153,32 @@ export async function cli(argv, io = {}) {
   try {
     if (command === 'link') return await linkCommand(values, { out, err, env, deps: io.deps })
     if (command === 'describe') return await describeCommand(values, { out, err, env, deps: io.deps })
+    if (command === 'verify-release') return await verifyReleaseCommand(values, { err, env, deps: io.deps })
+    if (values.release) throw new UsageError('--release is gone from check; use brew-action verify-release instead')
+    if (values.catalog !== undefined) throw new UsageError('--catalog: not with check; check makes no network calls and reads no tap')
     for (const k of ['links', 'dry-run']) if (values[k] !== undefined) throw new UsageError(`--${k}: only with describe`)
-    if (values.hub !== undefined) throw new UsageError('--hub: only with link')
-    if (values.release) {
-      const loose = ['catalog', 'service-url', 'service-open'].filter((k) => values[k] !== undefined)
-      if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with --release`)
-      err.write(`${await releaseCommand(values, { ...io.deps, env })}\n`)
-      return 0
-    }
-    if (values.tag !== undefined) throw new UsageError('--tag: only with --release; check runs before the tag')
+    if (values.hub !== undefined) throw new UsageError('--hub: only with link and describe')
+    if (values.tag !== undefined) throw new UsageError('--tag: only with verify-release and link; check runs before the tag')
     const cwd = resolve(values.dir || process.cwd())
-    const catalog = values.catalog
-    if (catalog !== undefined && !REPOSITORY.test(catalog)) throw new UsageError(`--catalog ${catalog}: owner/name of the tap`)
-    const clients = io.deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, token: env.GITHUB_TOKEN, catalog: catalog ?? '' })
-    const result = await check(
-      {
-        cwd,
-        repository: values.repository || env.GITHUB_REPOSITORY || originRepository(cwd),
-        catalog,
-        name: values.name,
-        formula: values.formula && resolve(cwd, values.formula),
-        cask: values.cask && resolve(cwd, values.cask),
-        serviceUrl: values['service-url'],
-        serviceOpen: values['service-open'],
-      },
-      { sourceClient: clients.source, catalogClient: clients.tap, raw: clients.raw ?? null },
-    )
+    const result = check({
+      cwd,
+      eventFile: values['event-file'],
+      repositoryFile: values['repository-file'],
+      allowStdin: true,
+      stdin: io.stdin,
+      repository: values.repository || env.GITHUB_REPOSITORY || undefined,
+      repositoryId: env.GITHUB_REPOSITORY_ID || undefined,
+      name: values.name,
+      formula: values.formula,
+      cask: values.cask,
+      serviceUrl: values['service-url'],
+      serviceOpen: values['service-open'],
+    })
     out.write(asciiJSON(result.preview))
     for (const n of result.notes ?? []) err.write(`note: ${n}\n`)
-    if (result.ownership && ['yours', 'free', 'unchecked'].includes(result.ownership.status)) err.write(`note: ${result.ownership.message}\n`)
     for (const w of result.warnings) err.write(`warning: ${w}\n`)
-    if (result.gateWarning) err.write(`warning: ${result.gateWarning.message}\n`)
     for (const r of result.refusals) err.write(`refused: ${r}\n`)
-    err.write(`${result.refusals.length ? 'refused' : 'passed'}: ${result.refusals.length} refusal(s), ${result.warnings.length + (result.gateWarning ? 1 : 0)} warning(s)\n`)
+    err.write(`${result.refusals.length ? 'refused' : 'passed'}: ${result.refusals.length} refusal(s), ${result.warnings.length} warning(s)\n`)
     return result.refusals.length ? 1 : 0
   } catch (e) {
     err.write(`${e.message}\n`)
@@ -189,10 +186,19 @@ export async function cli(argv, io = {}) {
   }
 }
 
+// verifyReleaseCommand checks a package file against its published release.
+async function verifyReleaseCommand(values, { err, env, deps }) {
+  const loose = ['catalog', 'service-url', 'service-open', 'event-file', 'repository-file', 'release', 'hub', 'links', 'dry-run'].filter((k) => values[k] !== undefined)
+  if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with verify-release`)
+  err.write(`${await releaseCommand(values, { ...deps, env })}\n`)
+  return 0
+}
+
 // linkCommand runs link and link --hub.
 async function linkCommand(values, { out, err, env, deps }) {
   const catalog = values.catalog
   if (values.release) throw new UsageError('--release: not with link')
+  for (const k of ['event-file', 'repository-file']) if (values[k] !== undefined) throw new UsageError(`--${k}: not with link`)
   if (!catalog) throw new UsageError('link needs --catalog OWNER/NAME, the tap the channel publishes into')
   if (values.hub !== undefined) {
     const loose = ['formula', 'cask', 'name', 'tag', 'repository', 'service-url', 'service-open', 'dir', 'links', 'dry-run'].filter((k) => values[k] !== undefined)
@@ -228,7 +234,7 @@ async function linkCommand(values, { out, err, env, deps }) {
 // describeCommand runs describe on a working copy of the tap.
 async function describeCommand(values, { out, err, env, deps }) {
   if (values.hub === undefined) throw new UsageError('describe needs --hub DIR, a working copy of the tap')
-  const loose = ['formula', 'cask', 'tag', 'repository', 'service-url', 'service-open', 'dir', 'release'].filter((k) => values[k] !== undefined)
+  const loose = ['formula', 'cask', 'tag', 'repository', 'service-url', 'service-open', 'dir', 'release', 'event-file', 'repository-file'].filter((k) => values[k] !== undefined)
   if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(', ')}: not with describe`)
   const catalog = values.catalog
   if (!catalog) throw new UsageError('describe needs --catalog OWNER/NAME, the tap the working copy is of')

@@ -413,16 +413,18 @@ test('the file of a derived record\'s tag agrees with it field by field; an olde
   assert.ok(problems.some((p) => p.startsWith('history/maintainer/v0.6.2.json: sha ')), problems.join('\n'))
 })
 
-test('check takes any tap, and refuses a package file whose platforms are not said', async () => {
+test('check refuses a package file whose platforms are not said', () => {
   const cwd = scratch('working-copy-')
   const formula = readFileSync(join(TAP, 'Formula/maintainer.rb'), 'utf8')
+  const repo = json(join(SNAPSHOTS, 'octomation__maintainer/repo.json'))
   writeFileSync(join(cwd, 'maintainer.rb'), formula)
-  const run = (o) => check({ cwd, repository: 'octomation/maintainer', name: 'maintainer', formula: 'maintainer.rb', ...o }, { sourceClient: replayClient(SNAPSHOTS) })
-  let out = await run({ catalog: 'someone/homebrew-tap' })
-  assert.ok(!out.refusals.some((r) => /platforms|catalog/.test(r)), out.refusals.join('\n'))
+  const run = () => check({ cwd, repo, name: 'maintainer', formula: 'maintainer.rb' })
+  let out = run()
+  assert.ok(!out.refusals.some((r) => /platforms/.test(r)), out.refusals.join('\n'))
   assert.ok(!('link' in out.preview), 'no address, no command: Hugs makes them')
+  assert.equal(out.packageChecked, true)
   writeFileSync(join(cwd, 'maintainer.rb'), formula.replace(/^\s*url\s.*$/gm, ''))
-  out = await run({ catalog: CATALOG })
+  out = run()
   assert.ok(out.refusals.some((r) => r.startsWith('the formula of maintainer: its platforms are not said clearly')), out.refusals.join('\n'))
 })
 
@@ -526,10 +528,12 @@ test('place: an area between its markers, by channel; replaced when changed, kep
   assert.deepEqual(fromAreas(place(readFileSync(join(ROOT, 'skills/brew-action/templates/cd.hub.yml'), 'utf8'), 'publish', 'publish', areas({ ...p, serviceOpen: 'hello open' }).publish).text), { catalog: CATALOG, name: 'hello', kind: 'formula', package: 'dist/homebrew/Formula/hello.rb', serviceUrl: undefined, serviceOpen: 'hello open' })
 })
 
-test('the areas name the tap given, nowhere one of their own; link takes no address; the job links merges a list', () => {
+test('the areas name the tap given in link and publish, check uses event-file with no catalog; link takes no address; the job links merges a list', () => {
   const a = areas({ catalog: 'acme/homebrew-tap', name: 'hello', kind: 'formula', package: 'dist/homebrew/Formula/hello.rb', serviceUrl: 'http://hello.localhost:17999/' })
   const all = [...a.link, ...a.publish, ...a.check].join('\n')
-  assert.equal((all.match(/catalog-repository: acme\/homebrew-tap$/gm) ?? []).length, 3)
+  assert.equal((all.match(/catalog-repository: acme\/homebrew-tap$/gm) ?? []).length, 2)
+  assert.match(a.check.join('\n'), /event-file: \$\{\{ github\.event_path \}\}/)
+  assert.doesNotMatch(a.check.join('\n'), /catalog-repository/)
   assert.match(a.publish.join('\n'), /owner: acme\n {10}repositories: homebrew-tap/)
   assert.doesNotMatch(all, /octolab/)
   assert.doesNotMatch(a.link.join('\n'), /service-url/, 'link gives facts, not the address')

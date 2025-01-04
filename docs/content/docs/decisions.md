@@ -172,6 +172,26 @@ release, the package file. Anything wrong in the card is `null` and a
 warning, and `check` refuses on the same form errors earlier, on the pull
 request, when fixing them costs nothing.
 
+## Zero network calls in `check`
+
+Before v0.4.1, `check` made up to six HTTP requests per run — reading the
+repository from the GitHub API, fetching the previous release's Formula or
+Cask from the tap anonymously (hitting shared runner IP rate limits), and
+probing `ownership.yml` and `PUB_BREW`. Reading the previous release's
+Formula also produced false refusals whenever a pull request introduced a
+`service do` block before the next release existed in the tap.
+
+From v0.4.1 onward, `check` is a pure function of explicit local inputs:
+`event-file` (such as `${{ github.event_path }}`) or `repository-file`,
+the working copy (`README.md`, `docs/public/`, `.github/hugs.json`), and
+an optional local `formula` or `cask` file. It makes zero HTTP requests,
+needs no tap or token, reports whether a package file was checked through
+the `package-checked` output, and is completely deterministic. Tap write
+guarantees are unchanged: `publish` still enforces `PUB_BREW` fail-closed
+and `ownership.yml` before any write, and `catalog-check`/`vet` checks the
+tap checkout. Release asset verification moved to the dedicated CLI
+command `verify-release`.
+
 ## The promises of the catalog
 
 The catalog states its contract, and the publisher decides how to meet

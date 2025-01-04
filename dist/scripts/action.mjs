@@ -1149,9 +1149,11 @@ function projectCard(repo, { readme: input2, guideFile, previewGuide } = {}) {
 }
 
 // scripts/core.mjs
+var FILES = { readme: "README.md", thumb: "docs/public/thumb.png", icon: "docs/public/icon.svg" };
 function flags(repo) {
   const fork = repo?.fork === true;
-  const upstream = fork ? repo?.parent?.full_name ?? null : null;
+  const parent = repo?.parent?.full_name;
+  const upstream = fork && typeof parent === "string" && parent ? parent : null;
   return { archived: repo?.archived === true, fork, upstream };
 }
 function slogan(tag, name) {
@@ -1693,7 +1695,6 @@ async function checksumsOf(src, repository, release) {
   }
   return checksums;
 }
-var FILES = { readme: "README.md", thumb: "docs/public/thumb.png", icon: "docs/public/icon.svg" };
 async function coreAt(rest, repo, { tag = null, sha = null, release = null } = {}) {
   if (tag !== null && sha === null) {
     sha = await tagCommit(rest, repo.full_name, tag);
@@ -1951,10 +1952,6 @@ function checkRecords(entries, names2) {
   return problems;
 }
 var UNCHECKED = `${FILE} is not checked: no catalog-repository`;
-var UNREADABLE = (showcase) => `not checked: ${FILE} of ${showcase} is not readable`;
-var yours = (name) => `${name}: yours`;
-var free = (name) => `${name}: free, claimed by the first publication; a maintainer can reserve it now`;
-var held = (name, e) => `${name}: held by ${e.label} (repository ${e.id})`;
 async function rawOwnership(showcase) {
   try {
     const res = await fetch(`https://raw.githubusercontent.com/${showcase}/HEAD/${FILE}`, { signal: AbortSignal.timeout(3e4) });
@@ -1962,30 +1959,6 @@ async function rawOwnership(showcase) {
   } catch {
     return null;
   }
-}
-async function fetchOwnership(showcase, { raw = rawOwnership, rest = null } = {}) {
-  const text = raw ? await raw(showcase).catch(() => null) : null;
-  if (typeof text === "string") return { text };
-  if (rest) {
-    try {
-      const f = await rest("GET", `/repos/${showcase}/contents/${FILE}`);
-      if (f && f.type === "file" && typeof f.content === "string") return { text: Buffer.from(f.content, "base64").toString("utf8") };
-      if (f === null && await rest("GET", `/repos/${showcase}`)) return { missing: `${showcase}: ${MISSING}` };
-    } catch {
-    }
-  }
-  return { unreadable: UNREADABLE(showcase) };
-}
-async function earlyCheck({ showcase, name, repositoryId, isName, raw, rest }) {
-  const read = await fetchOwnership(showcase, { raw, rest });
-  if (read.missing) return { status: "missing", message: read.missing };
-  if (read.unreadable) return { status: "unreadable", message: read.unreadable };
-  const { entries, problems } = parseOwnership(read.text, { isName });
-  if (problems.length) return { status: "invalid", message: `${showcase}: ${problems[0]}` };
-  const e = entries.get(name);
-  if (!e) return { status: "free", message: free(name) };
-  if (e.id === String(repositoryId)) return { status: "yours", message: yours(name) };
-  return { status: "held", message: held(name, e) };
 }
 
 // scripts/catalog.mjs
@@ -2056,14 +2029,14 @@ async function checkCatalog(root, { cue, lenient = false }) {
     if (!isPackageName(name)) problems.push(`${rel}: the directory ${JSON.stringify(name)} is not a package name, kebab-case of at most 100 characters`);
   }
   const tap = Object.values(KINDS).some((k) => isDir(path2.join(root, k.dir)));
-  const held2 = /* @__PURE__ */ new Map();
+  const held = /* @__PURE__ */ new Map();
   for (const kind of Object.keys(KINDS)) {
     const kdir = path2.join(root, KINDS[kind].dir);
     for (const f of fs.existsSync(kdir) ? fs.readdirSync(kdir).filter((x) => x.endsWith(".rb")).sort() : []) {
       const text = fs.readFileSync(path2.join(kdir, f), "utf8");
-      const was = held2.get(f.slice(0, -3));
+      const was = held.get(f.slice(0, -3));
       if (was) problems.push(`${KINDS[kind].dir}/${f}: ${KINDS[was.kind].dir}/${was.f} holds the name too; a name is either a Formula or a Cask`);
-      held2.set(f.slice(0, -3), { kind, f, text, version: packageVersion(text) });
+      held.set(f.slice(0, -3), { kind, f, text, version: packageVersion(text) });
       own(f.slice(0, -3), `${KINDS[kind].dir}/${f}`, void 0);
     }
   }
@@ -2110,12 +2083,12 @@ async function checkCatalog(root, { cue, lenient = false }) {
     }
   }
   for (const [name, record] of records) {
-    if (tap && !held2.has(name)) problems.push(`catalog/${name}/index.json: no Formula/${name}.rb or Casks/${name}.rb; a card goes with its package file, and a revocation keeps the file with the sign`);
+    if (tap && !held.has(name)) problems.push(`catalog/${name}/index.json: no Formula/${name}.rb or Casks/${name}.rb; a card goes with its package file, and a revocation keeps the file with the sign`);
     if (record.profile === "published" && typeof record.tag === "string" && !fs.existsSync(path2.join(hroot, name, `${record.tag}.json`))) {
       warnings.push(`catalog/${name}/index.json: version ${record.tag} has no file ${HISTORY}/${name}/${record.tag}.json; the next publication writes it`);
     }
   }
-  for (const [name, { kind, f, text, version }] of held2) {
+  for (const [name, { kind, f, text, version }] of held) {
     const at = `${KINDS[kind].dir}/${f}`;
     const record = records.get(name);
     if (isRevoked(text)) {
@@ -2177,86 +2150,6 @@ async function checkCatalog(root, { cue, lenient = false }) {
 // scripts/check.mjs
 import { existsSync as existsSync2, readFileSync as readFileSync2, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
-
-// scripts/gate.mjs
-var VARIABLE = "PUB_BREW";
-var FORM = '{"<repository id>": "owner/repo"}';
-var ID2 = /^[1-9][0-9]*$/;
-var OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-var isId2 = (key) => ID2.test(key) && Number.isSafeInteger(Number(key));
-function registryOf(value) {
-  let registry;
-  try {
-    registry = JSON.parse(value);
-  } catch {
-    return { error: `${VARIABLE} is not valid JSON` };
-  }
-  if (!registry || typeof registry !== "object" || Array.isArray(registry)) return { error: `${VARIABLE} is not a JSON object; the gate is ${FORM}` };
-  if (!Object.keys(registry).every(isId2)) return { error: `${VARIABLE}: a key is not a repository id; the gate is ${FORM}` };
-  if (!Object.values(registry).every((v) => typeof v === "string" && OWNER_REPO.test(v))) {
-    return { error: `${VARIABLE}: a value is not an owner/repo string; the gate is ${FORM}` };
-  }
-  return { registry };
-}
-function decide(registry, { repositoryId, repository }) {
-  const key = String(repositoryId);
-  if (!Object.hasOwn(registry, key)) return { admitted: false };
-  return { admitted: true, stale: registry[key].toLowerCase() !== String(repository).toLowerCase() };
-}
-var FORM_GUARD = 'type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string")';
-var FORM_ERROR = `error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}")`;
-function registration({ catalog, repository, first = false }) {
-  const [org, repo] = catalog.split("/");
-  const id = `id="$(gh api repos/${repository} -q .id)"`;
-  const check2 = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg id "$id" '.[$id] != null'`;
-  if (first) {
-    return `gh api orgs/${org}/actions/variables/${VARIABLE} 2>&1 >/dev/null | grep -q 'HTTP 404' && ${id} && v="$(jq -cn --arg id "$id" --arg r ${repository} '{($id): $r}')" && gh variable set ${VARIABLE} --org ${org} --visibility selected --repos ${repo} --body "$v" && ${check2}`;
-  }
-  return `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r ${repository} 'if ${FORM_GUARD} then . + {($id): $r} else ${FORM_ERROR} end')" && gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" >/dev/null && ${check2}`;
-}
-function sharing({ catalog }) {
-  const org = catalog.split("/")[0];
-  return `gh api -X PUT orgs/${org}/actions/variables/${VARIABLE}/repositories/$(gh api repos/${catalog} -q .id)`;
-}
-async function admitted({ rest, catalog, repository, repositoryId }) {
-  let found = null;
-  try {
-    for (let page = 1; page <= 50 && found === null; page++) {
-      const res = await rest("GET", `/repos/${catalog}/actions/organization-variables?per_page=30&page=${page}`);
-      if (!res) return { status: "refused", reason: `${catalog}: the organization variables are not readable (404); install the App on it, then run the job again` };
-      const vars = res.variables ?? [];
-      found = vars.find((v) => v.name === VARIABLE) ?? null;
-      if (!vars.length || page * 30 >= (res.total_count ?? 0)) break;
-    }
-  } catch (err) {
-    const status = Number(err?.status ?? 0);
-    if (status === 401 || status === 403) {
-      return {
-        status: "refused",
-        reason: `${catalog}: the token cannot read the organization variables shared with it (${status}); grant the App the repository permission Variables: read and mint the token without permission-* inputs, or wait out a rate limit, then run the job again`
-      };
-    }
-    return { status: "refused", reason: `${catalog}: the organization variables could not be read (${status || "no response"}); run the job again` };
-  }
-  if (!found) {
-    return {
-      status: "refused",
-      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no repository. The owner of ${catalog.split("/")[0]} shares the variable with the tap, if the organization has one: ${sharing({ catalog })}; or creates it with the first repository: ${registration({ catalog, repository, first: true })}. Then run the job again.`
-    };
-  }
-  const parsed = registryOf(found.value);
-  if (parsed.error) return { status: "refused", reason: `${catalog}: ${parsed.error}; the owner fixes the variable` };
-  const command = registration({ catalog, repository });
-  const d = decide(parsed.registry, { repositoryId, repository });
-  if (!d.admitted) {
-    return { status: "refused", reason: `${catalog} does not admit ${repository} (repository ${repositoryId}). The owner admits it: ${command}. Then run the job again.` };
-  }
-  return {
-    status: "admitted",
-    warning: d.stale ? `${catalog} admits ${repository} by its id, but the value of its key in ${VARIABLE} does not name ${repository}; the owner may bring it up to date: ${command}` : null,
-    command: d.stale ? command : null
-  };
-}
 
 // scripts/log.mjs
 var escape = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
@@ -2342,132 +2235,91 @@ function diagnosticText(d, { refused = false } = {}) {
   return `${d.field}: ${cls}, ${hint}${detail}${refused ? "" : "; the field is null"}`;
 }
 
-// scripts/tap.mjs
-var ATTEMPTS = 5;
-var refuse4 = (message) => {
-  throw new RefusedError(message);
-};
-var isStale = (err) => (err.graphql || []).some((e) => e.type === "STALE_DATA" || /expected branch to point to/i.test(e.message || ""));
-var backoff = (attempt) => 1e3 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
-var CREATE_COMMIT = `
-mutation ($input: CreateCommitOnBranchInput!) {
-  createCommitOnBranch(input: $input) {
-    commit { oid url }
-  }
-}`;
-async function headOf(rest, catalog) {
-  const ref = await rest("GET", `/repos/${catalog}/git/ref/heads/main`);
-  if (!ref) refuse4(`${catalog}: no main branch, or the token can't read it`);
-  return ref.object.sha;
-}
-async function tapFile(rest, catalog, path3, ref) {
-  const f = await fileAt(rest, catalog, path3, ref);
-  if (f && f.type !== "file") refuse4(`${catalog}: ${path3} is not a file; a maintainer has to look at it`);
-  return f?.bytes ?? null;
-}
-async function tapList(rest, catalog, path3, ref) {
-  const f = await fileAt(rest, catalog, path3, ref);
-  if (!f) return [];
-  if (f.type !== "dir") refuse4(`${catalog}: ${path3} is not a directory; a maintainer has to look at it`);
-  return f.entries.map((e) => ({ type: e.type, name: e.name ?? e.path.split("/").at(-1), path: e.path }));
-}
-async function commitOn(graphql, catalog, { head, headline, body, additions: additions2, deletions }) {
-  try {
-    const data = await graphql(CREATE_COMMIT, {
-      input: {
-        branch: { repositoryNameWithOwner: catalog, branchName: "main" },
-        message: { headline, body },
-        expectedHeadOid: head,
-        fileChanges: { additions: additions2, deletions }
-      }
-    });
-    return data.createCommitOnBranch.commit;
-  } catch (err) {
-    if (isStale(err)) return null;
-    throw err;
-  }
-}
-async function lastCommit(rest, catalog, path3, head) {
-  const commits = await rest("GET", `/repos/${catalog}/commits?sha=${head}&path=${encodeURIComponent(path3)}&per_page=1`);
-  return commits?.[0]?.sha ?? null;
-}
-async function notPublication(rest, catalog, sha, { name, tag, caller, sources = [caller], publishers = [PUBLISHER] }) {
-  const c = await rest("GET", `/repos/${catalog}/commits/${sha}`);
-  if (!c) return `${sha} is not a commit of ${catalog}`;
-  const message = c.commit?.message ?? "";
-  const headline = message.split("\n")[0];
-  const t = parseTrailers(message);
-  const why = [];
-  if (headline !== `chore(${name}): publish ${tag}`) why.push(`its headline is "${headline}"`);
-  if (!publishers.some((p) => t.publisher?.startsWith(`${p}@`))) why.push(`it has no Publisher trailer of ${publishers.join(" or ")}`);
-  if (!sources.some((s) => t.repository?.toLowerCase() === s.toLowerCase())) why.push(`its Source is ${t.repository ?? "missing"}, not ${caller}`);
-  if (!c.commit?.verification?.verified) why.push("GitHub does not verify it");
-  return why.length ? `${sha.slice(0, 12)}: ${why.join(", ")}` : null;
-}
-async function existingTag(rest, catalog, ctag, who) {
-  const ref = await rest("GET", `/repos/${catalog}/git/ref/tags/${encodePath(ctag)}`);
-  if (!ref) return null;
-  let sha = ref.object.sha;
-  if (ref.object.type === "tag") sha = (await rest("GET", `/repos/${catalog}/git/tags/${sha}`))?.object?.sha ?? sha;
-  const why = await notPublication(rest, catalog, sha, who);
-  if (why) {
-    refuse4(`${catalog}: ${ctag} already tags a commit that is not a publication of ${who.name} ${who.tag} by brew-action (${why}); a tag never moves, a maintainer has to look at it`);
-  }
-  return sha;
-}
-async function createTag(rest, catalog, ctag, sha, who, log) {
-  try {
-    await rest("POST", `/repos/${catalog}/git/refs`, { ref: `refs/tags/${ctag}`, sha });
-  } catch (err) {
-    if (err.status !== 422) throw err;
-    const again = await existingTag(rest, catalog, ctag, who);
-    if (!again) throw err;
-    log(`${ctag} was created meanwhile at ${again}`);
-    return again;
-  }
-  log(`tagged ${sha} ${ctag}`);
-  return sha;
-}
-async function tagHeld(rest, catalog, ctag, paths, head, who, { log, warn }) {
-  const reasons = [];
-  for (const sha of new Set(await Promise.all(paths.map((p) => lastCommit(rest, catalog, p, head))))) {
-    if (!sha) continue;
-    const why = await notPublication(rest, catalog, sha, who);
-    if (!why) return createTag(rest, catalog, ctag, sha, who, log);
-    reasons.push(why);
-  }
-  warn(`${catalog} holds ${who.name} ${who.tag}, but no publication commit of brew-action wrote it (${reasons.join("; ") || "no commit found"}); ${ctag} is not created: it tags publications only`);
-  return "";
-}
-function diff(before2, after) {
-  const a = before2 ? before2.split("\n") : [];
-  const b = after.split("\n");
-  if (a.length * b.length > 4e6) return [...a.map((l) => `- ${l}`), ...b.map((l) => `+ ${l}`)].join("\n");
-  const n = a.length;
-  const m = b.length;
-  const lcs = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
-  for (let i2 = n - 1; i2 >= 0; i2--) for (let j2 = m - 1; j2 >= 0; j2--) lcs[i2][j2] = a[i2] === b[j2] ? lcs[i2 + 1][j2 + 1] + 1 : Math.max(lcs[i2 + 1][j2], lcs[i2][j2 + 1]);
-  const out = [];
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && a[i] === b[j]) {
-      out.push(`  ${a[i]}`);
-      i++;
-      j++;
-    } else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) out.push(`+ ${b[j++]}`);
-    else out.push(`- ${a[i++]}`);
-  }
-  return out.join("\n");
-}
-
 // scripts/check.mjs
 var TOPICS = 20;
 var AXES = ["kind", "theme", "family", "status"];
+var isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var readLocal = (cwd, path3) => {
   const p = resolve(cwd, path3);
   return existsSync2(p) && statSync(p).isFile() ? readFileSync2(p) : null;
 };
+function validateRepository(repo, label = "repository") {
+  if (!isPlainObject(repo)) throw new UsageError(`${label}: expected a JSON object`);
+  if (typeof repo.id !== "number" || !Number.isSafeInteger(repo.id) || repo.id <= 0) {
+    throw new UsageError(`${label}: id must be a positive safe integer`);
+  }
+  if (typeof repo.full_name !== "string" || !REPOSITORY.test(repo.full_name)) {
+    throw new UsageError(`${label}: full_name must be owner/name`);
+  }
+  if (!Array.isArray(repo.topics) || !repo.topics.every((t) => typeof t === "string")) {
+    throw new UsageError(`${label}: topics must be an array of strings`);
+  }
+  for (const flag of ["is_template", "archived", "fork"]) {
+    if (typeof repo[flag] !== "boolean") {
+      throw new UsageError(`${label}: ${flag} must be a boolean`);
+    }
+  }
+  for (const field of ["description", "homepage"]) {
+    if (repo[field] !== void 0 && repo[field] !== null && typeof repo[field] !== "string") {
+      throw new UsageError(`${label}: ${field} must be a string or null`);
+    }
+  }
+  if (repo.license !== void 0 && repo.license !== null) {
+    if (!isPlainObject(repo.license)) throw new UsageError(`${label}: license must be an object or null`);
+    if (repo.license.spdx_id !== void 0 && repo.license.spdx_id !== null && typeof repo.license.spdx_id !== "string") {
+      throw new UsageError(`${label}: license.spdx_id must be a string or null`);
+    }
+  }
+  if (repo.parent !== void 0 && repo.parent !== null) {
+    if (!isPlainObject(repo.parent)) throw new UsageError(`${label}: parent must be an object or null`);
+    if (repo.parent.full_name !== void 0 && repo.parent.full_name !== null && typeof repo.parent.full_name !== "string") {
+      throw new UsageError(`${label}: parent.full_name must be a string or null`);
+    }
+  }
+  return repo;
+}
+function readJsonInput(path3, label, { cwd, allowStdin = false, stdin }) {
+  let raw;
+  if (allowStdin && path3 === "-") {
+    try {
+      raw = stdin !== void 0 ? String(stdin) : readFileSync2(0, "utf8");
+    } catch (err) {
+      throw new UsageError(`${label} -: ${err.message}`);
+    }
+  } else {
+    const resolved = resolve(cwd, path3);
+    try {
+      if (!statSync(resolved).isFile()) throw new UsageError(`${label} ${path3}: not a file`);
+      raw = readFileSync2(resolved, "utf8");
+    } catch (err) {
+      if (err instanceof UsageError) throw err;
+      throw new UsageError(`${label} ${path3}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new UsageError(`${label} ${path3}: not valid JSON`);
+  }
+  if (!isPlainObject(parsed)) throw new UsageError(`${label} ${path3}: expected a JSON object`);
+  return parsed;
+}
+function loadRepository({ eventFile = "", repositoryFile = "", cwd = process.cwd(), allowStdin = false, stdin } = {}) {
+  const hasEvent = Boolean(eventFile);
+  const hasRepo = Boolean(repositoryFile);
+  if (hasEvent && hasRepo) throw new UsageError("event-file and repository-file exclude each other");
+  if (!hasEvent && !hasRepo) throw new UsageError("one of event-file or repository-file is required");
+  if (hasEvent) {
+    const payload2 = readJsonInput(eventFile, "event-file", { cwd, allowStdin, stdin });
+    if (!isPlainObject(payload2.repository)) {
+      throw new UsageError(`event-file ${eventFile}: event payload has no repository object`);
+    }
+    return validateRepository(payload2.repository, `event-file ${eventFile} (.repository)`);
+  }
+  const payload = readJsonInput(repositoryFile, "repository-file", { cwd, allowStdin, stdin });
+  return validateRepository(payload, `repository-file ${repositoryFile}`);
+}
 function occupancy(topics, isTemplate) {
   const used = topics.length;
   const declared = (axis) => topics.filter((t) => t.startsWith(`${axis}--`)).length;
@@ -2477,23 +2329,45 @@ function occupancy(topics, isTemplate) {
   const short = Math.max(0, used + extra - TOPICS);
   return { used, free: TOPICS - used, short, text: `topics: ${used} of ${TOPICS} places taken; ${short ? `${short} short of what the axes need` : "room for the axes"}` };
 }
-async function check(opts, deps = {}) {
+function check(opts = {}) {
   const cwd = opts.cwd || process.cwd();
-  const repository = opts.repository;
-  if (!REPOSITORY.test(repository || "")) throw new UsageError(`the repository ${repository || "(unknown)"} is not owner/name`);
-  if (opts.catalog && !REPOSITORY.test(opts.catalog)) throw new UsageError(`catalog-repository ${opts.catalog} is not owner/name`);
-  if (opts.serviceUrl && !SERVICE_URL.test(opts.serviceUrl)) throw new UsageError(`service-url ${opts.serviceUrl} is not http://<name>.localhost:<port>/`);
+  if (opts.repository && !REPOSITORY.test(opts.repository)) {
+    throw new UsageError(`the repository ${opts.repository} is not owner/name`);
+  }
+  if (opts.serviceUrl && !SERVICE_URL.test(opts.serviceUrl)) {
+    throw new UsageError(`service-url ${opts.serviceUrl} is not http://<name>.localhost:<port>/`);
+  }
+  if (opts.serviceOpen && (opts.serviceOpen !== opts.serviceOpen.trim() || /\s{2}|[\p{Cc}]/u.test(opts.serviceOpen))) {
+    throw new UsageError("service-open: one line of text with single spaces");
+  }
   const given = ["formula", "cask"].filter((k) => opts[k]);
   if (given.length > 1) throw new UsageError("formula and cask exclude each other");
   const kindGiven = given[0] ?? null;
   const name = checkName(opts.name || (kindGiven ? basename(opts[kindGiven], ".rb") : ""));
+  let repo;
+  if (opts.repo !== void 0) {
+    if (opts.eventFile || opts.repositoryFile) {
+      throw new UsageError("repo cannot be combined with event-file or repository-file");
+    }
+    repo = validateRepository(opts.repo, "repository");
+  } else {
+    repo = loadRepository({
+      eventFile: opts.eventFile,
+      repositoryFile: opts.repositoryFile,
+      cwd,
+      allowStdin: opts.allowStdin === true,
+      stdin: opts.stdin
+    });
+  }
   const refusals = [];
   const warnings = [];
-  let gateWarning = null;
-  let ownership = null;
-  const repo = await deps.sourceClient.rest("GET", `/repos/${repository}`);
-  if (!repo) throw new UsageError(`${repository}: the repository is not readable with the github-token`);
-  if (opts.repositoryId && Number(opts.repositoryId) !== repo.id) refusals.push(`${repository} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
+  const notes = [];
+  if (opts.repository && opts.repository.toLowerCase() !== repo.full_name.toLowerCase()) {
+    refusals.push(`${repo.full_name} does not match repository ${opts.repository}`);
+  }
+  if (opts.repositoryId !== void 0 && opts.repositoryId !== "" && Number(opts.repositoryId) !== repo.id) {
+    refusals.push(`${repo.full_name} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
+  }
   const { core, diagnostics } = coreOf({
     repo,
     previewGuide: () => workingGuide(cwd),
@@ -2503,25 +2377,29 @@ async function check(opts, deps = {}) {
   });
   let facts = null;
   let text = null;
+  let kindMatches = false;
   if (kindGiven) {
     const p2 = resolve(cwd, opts[kindGiven]);
-    if (!existsSync2(p2)) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: no such file`);
-    text = readFileSync2(p2, "utf8");
-    facts = factsOf(text, kindGiven, name);
-  } else if (opts.catalog && deps.catalogClient) {
-    for (const kind of Object.keys(KINDS)) {
-      const bytes = await tapFile(deps.catalogClient.rest, opts.catalog, packagePath(kind, name), void 0);
-      if (bytes) {
-        text = bytes.toString("utf8");
-        facts = factsOf(text, kind, name);
-        break;
-      }
+    try {
+      if (!statSync(p2).isFile()) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: not a file`);
+      text = readFileSync2(p2, "utf8");
+    } catch (err) {
+      if (err instanceof UsageError) throw err;
+      throw new UsageError(`${kindGiven} ${opts[kindGiven]}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
     }
+    const parsed = readPackage(text);
+    kindMatches = parsed.kind === kindGiven;
+    if (!kindMatches) {
+      refusals.push(
+        parsed.kind ? `it is a ${KINDS[parsed.kind].label}, not a ${KINDS[kindGiven].label}; pass it as ${parsed.kind}` : kindGiven === "formula" ? 'no "class <Name> < Formula" line: not a Formula' : 'no "cask "<token>" do" line: not a Cask'
+      );
+    }
+    facts = factsOf(text, kindGiven, name);
   }
-  if (!facts) warnings.push(`no package file: neither the formula or cask input nor ${opts.catalog || "the tap"} has ${name}; the declared kind is not compared with it`);
+  const packageChecked = facts !== null;
   const service = facts ? serviceOf(facts, opts) : null;
   const card = facts ? cardFacts(text, facts.package) : { platforms: null, binaries: null, apps: null, version_command: null, macos: null };
-  if (facts && !card.platforms.length) refusals.push(`the ${facts.package} of ${name}: ${NO_PLATFORMS}`);
+  if (facts && kindMatches && !card.platforms.length) refusals.push(`the ${facts.package} of ${name}: ${NO_PLATFORMS}`);
   const preview = {
     repository_id: core.repository_id,
     repository: core.repository,
@@ -2533,7 +2411,9 @@ async function check(opts, deps = {}) {
     ...card
   };
   const formErrors = diagnostics.filter((d) => d.class === "form-error");
-  if (formErrors.some((d) => d.field === "project.series" || AXES.some((a) => d.field === `project.${a}`))) refusals.push(occupancy(repo.topics ?? [], repo.is_template === true).text);
+  if (formErrors.some((d) => d.field === "project.series" || AXES.some((a) => d.field === `project.${a}`))) {
+    refusals.push(occupancy(repo.topics, repo.is_template).text);
+  }
   for (const d of formErrors) refusals.push(diagnosticText(d, { refused: true }));
   if (facts) {
     const mismatch = kindAgainstFact(core.project.kind, facts);
@@ -2543,22 +2423,20 @@ async function check(opts, deps = {}) {
   } else if (opts.serviceUrl || opts.serviceOpen) {
     warnings.push("service-url and service-open are not checked against a package file: there is none");
   }
-  if (opts.token && opts.catalog && deps.catalogClient) {
-    const g = await admitted({ rest: deps.catalogClient.rest, catalog: opts.catalog, repository: repo.full_name, repositoryId: repo.id });
-    if (g.status !== "admitted") refusals.push(g.reason);
-    else if (g.warning) gateWarning = { message: g.warning, title: VARIABLE, command: g.command };
-  }
-  if (opts.catalog) {
-    ownership = await earlyCheck({ showcase: opts.catalog, name, repositoryId: repo.id, isName: isPackageName, raw: deps.raw ?? null, rest: deps.catalogClient?.rest ?? deps.sourceClient?.rest ?? null });
-    if (ownership.status === "held" || ownership.status === "invalid") refusals.push(ownership.message);
-    else if (ownership.status === "unreadable" || ownership.status === "missing") warnings.push(ownership.message);
-  } else ownership = { status: "unchecked", message: UNCHECKED };
   for (const d of diagnostics.filter((x) => x.class === "warning")) warnings.push(diagnosticText(d));
   if (facts) warnings.push(...channelWarnings(core.project, facts, service));
   const p = core.project;
-  const notes = [`axes: kind ${p.kind ?? "-"}, theme ${p.theme ?? "-"}, family ${p.family ?? "-"}, status ${p.status ?? "-"}`];
-  for (const u of unknownAxes(p)) notes.push(`${u.axis}--${u.value}: not among the values in use (${DICTIONARIES[u.axis].join(", ")}); the catalog shows it as it is`);
-  return { name, preview, diagnostics, warnings, refusals, notes, gateWarning, ownership };
+  notes.push(`axes: kind ${p.kind ?? "-"}, theme ${p.theme ?? "-"}, family ${p.family ?? "-"}, status ${p.status ?? "-"}`);
+  for (const u of unknownAxes(p)) {
+    notes.push(`${u.axis}--${u.value}: not among the values in use (${DICTIONARIES[u.axis].join(", ")}); the catalog shows it as it is`);
+  }
+  if (repo.fork && !p.upstream) {
+    notes.push("project.upstream is null: repository is a fork, but parent.full_name is not in the input; publish reads it from the GitHub API");
+  }
+  if (!packageChecked) {
+    notes.push("package not checked: no formula or cask input; pass one to compare the declared kind and read package facts");
+  }
+  return { name, preview, diagnostics, warnings, refusals, notes, packageChecked };
 }
 
 // scripts/offline.mjs
@@ -2841,6 +2719,205 @@ function clientsFromEnv(env, { token = "", githubToken = "", catalog = "" } = {}
   return { source, tap, offline, raw: offline || !github ? null : rawOwnership };
 }
 
+// scripts/gate.mjs
+var VARIABLE = "PUB_BREW";
+var FORM = '{"<repository id>": "owner/repo"}';
+var ID2 = /^[1-9][0-9]*$/;
+var OWNER_REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+var isId2 = (key) => ID2.test(key) && Number.isSafeInteger(Number(key));
+function registryOf(value) {
+  let registry;
+  try {
+    registry = JSON.parse(value);
+  } catch {
+    return { error: `${VARIABLE} is not valid JSON` };
+  }
+  if (!registry || typeof registry !== "object" || Array.isArray(registry)) return { error: `${VARIABLE} is not a JSON object; the gate is ${FORM}` };
+  if (!Object.keys(registry).every(isId2)) return { error: `${VARIABLE}: a key is not a repository id; the gate is ${FORM}` };
+  if (!Object.values(registry).every((v) => typeof v === "string" && OWNER_REPO.test(v))) {
+    return { error: `${VARIABLE}: a value is not an owner/repo string; the gate is ${FORM}` };
+  }
+  return { registry };
+}
+function decide(registry, { repositoryId, repository }) {
+  const key = String(repositoryId);
+  if (!Object.hasOwn(registry, key)) return { admitted: false };
+  return { admitted: true, stale: registry[key].toLowerCase() !== String(repository).toLowerCase() };
+}
+var FORM_GUARD = 'type == "object" and (keys | all(test("^[1-9][0-9]*$"))) and all(.[]; type == "string")';
+var FORM_ERROR = `error("${VARIABLE} is not in the form {\\"<repository id>\\": \\"owner/repo\\"}")`;
+function registration({ catalog, repository, first = false }) {
+  const [org, repo] = catalog.split("/");
+  const id = `id="$(gh api repos/${repository} -q .id)"`;
+  const check2 = `gh variable get ${VARIABLE} --org ${org} | jq -e --arg id "$id" '.[$id] != null'`;
+  if (first) {
+    return `gh api orgs/${org}/actions/variables/${VARIABLE} 2>&1 >/dev/null | grep -q 'HTTP 404' && ${id} && v="$(jq -cn --arg id "$id" --arg r ${repository} '{($id): $r}')" && gh variable set ${VARIABLE} --org ${org} --visibility selected --repos ${repo} --body "$v" && ${check2}`;
+  }
+  return `${id} && v="$(gh variable get ${VARIABLE} --org ${org})" && v="$(printf '%s' "$v" | jq -ce --arg id "$id" --arg r ${repository} 'if ${FORM_GUARD} then . + {($id): $r} else ${FORM_ERROR} end')" && gh api -X PATCH orgs/${org}/actions/variables/${VARIABLE} -f value="$v" >/dev/null && ${check2}`;
+}
+function sharing({ catalog }) {
+  const org = catalog.split("/")[0];
+  return `gh api -X PUT orgs/${org}/actions/variables/${VARIABLE}/repositories/$(gh api repos/${catalog} -q .id)`;
+}
+async function admitted({ rest, catalog, repository, repositoryId }) {
+  let found = null;
+  try {
+    for (let page = 1; page <= 50 && found === null; page++) {
+      const res = await rest("GET", `/repos/${catalog}/actions/organization-variables?per_page=30&page=${page}`);
+      if (!res) return { status: "refused", reason: `${catalog}: the organization variables are not readable (404); install the App on it, then run the job again` };
+      const vars = res.variables ?? [];
+      found = vars.find((v) => v.name === VARIABLE) ?? null;
+      if (!vars.length || page * 30 >= (res.total_count ?? 0)) break;
+    }
+  } catch (err) {
+    const status = Number(err?.status ?? 0);
+    if (status === 401 || status === 403) {
+      return {
+        status: "refused",
+        reason: `${catalog}: the token cannot read the organization variables shared with it (${status}); grant the App the repository permission Variables: read and mint the token without permission-* inputs, or wait out a rate limit, then run the job again`
+      };
+    }
+    return { status: "refused", reason: `${catalog}: the organization variables could not be read (${status || "no response"}); run the job again` };
+  }
+  if (!found) {
+    return {
+      status: "refused",
+      reason: `${catalog} has no ${VARIABLE} shared with it, so it admits no repository. The owner of ${catalog.split("/")[0]} shares the variable with the tap, if the organization has one: ${sharing({ catalog })}; or creates it with the first repository: ${registration({ catalog, repository, first: true })}. Then run the job again.`
+    };
+  }
+  const parsed = registryOf(found.value);
+  if (parsed.error) return { status: "refused", reason: `${catalog}: ${parsed.error}; the owner fixes the variable` };
+  const command = registration({ catalog, repository });
+  const d = decide(parsed.registry, { repositoryId, repository });
+  if (!d.admitted) {
+    return { status: "refused", reason: `${catalog} does not admit ${repository} (repository ${repositoryId}). The owner admits it: ${command}. Then run the job again.` };
+  }
+  return {
+    status: "admitted",
+    warning: d.stale ? `${catalog} admits ${repository} by its id, but the value of its key in ${VARIABLE} does not name ${repository}; the owner may bring it up to date: ${command}` : null,
+    command: d.stale ? command : null
+  };
+}
+
+// scripts/tap.mjs
+var ATTEMPTS = 5;
+var refuse4 = (message) => {
+  throw new RefusedError(message);
+};
+var isStale = (err) => (err.graphql || []).some((e) => e.type === "STALE_DATA" || /expected branch to point to/i.test(e.message || ""));
+var backoff = (attempt) => 1e3 * 2 ** (attempt - 1) + Math.floor(Math.random() * 500);
+var CREATE_COMMIT = `
+mutation ($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) {
+    commit { oid url }
+  }
+}`;
+async function headOf(rest, catalog) {
+  const ref = await rest("GET", `/repos/${catalog}/git/ref/heads/main`);
+  if (!ref) refuse4(`${catalog}: no main branch, or the token can't read it`);
+  return ref.object.sha;
+}
+async function tapFile(rest, catalog, path3, ref) {
+  const f = await fileAt(rest, catalog, path3, ref);
+  if (f && f.type !== "file") refuse4(`${catalog}: ${path3} is not a file; a maintainer has to look at it`);
+  return f?.bytes ?? null;
+}
+async function tapList(rest, catalog, path3, ref) {
+  const f = await fileAt(rest, catalog, path3, ref);
+  if (!f) return [];
+  if (f.type !== "dir") refuse4(`${catalog}: ${path3} is not a directory; a maintainer has to look at it`);
+  return f.entries.map((e) => ({ type: e.type, name: e.name ?? e.path.split("/").at(-1), path: e.path }));
+}
+async function commitOn(graphql, catalog, { head, headline, body, additions: additions2, deletions }) {
+  try {
+    const data = await graphql(CREATE_COMMIT, {
+      input: {
+        branch: { repositoryNameWithOwner: catalog, branchName: "main" },
+        message: { headline, body },
+        expectedHeadOid: head,
+        fileChanges: { additions: additions2, deletions }
+      }
+    });
+    return data.createCommitOnBranch.commit;
+  } catch (err) {
+    if (isStale(err)) return null;
+    throw err;
+  }
+}
+async function lastCommit(rest, catalog, path3, head) {
+  const commits = await rest("GET", `/repos/${catalog}/commits?sha=${head}&path=${encodeURIComponent(path3)}&per_page=1`);
+  return commits?.[0]?.sha ?? null;
+}
+async function notPublication(rest, catalog, sha, { name, tag, caller, sources = [caller], publishers = [PUBLISHER] }) {
+  const c = await rest("GET", `/repos/${catalog}/commits/${sha}`);
+  if (!c) return `${sha} is not a commit of ${catalog}`;
+  const message = c.commit?.message ?? "";
+  const headline = message.split("\n")[0];
+  const t = parseTrailers(message);
+  const why = [];
+  if (headline !== `chore(${name}): publish ${tag}`) why.push(`its headline is "${headline}"`);
+  if (!publishers.some((p) => t.publisher?.startsWith(`${p}@`))) why.push(`it has no Publisher trailer of ${publishers.join(" or ")}`);
+  if (!sources.some((s) => t.repository?.toLowerCase() === s.toLowerCase())) why.push(`its Source is ${t.repository ?? "missing"}, not ${caller}`);
+  if (!c.commit?.verification?.verified) why.push("GitHub does not verify it");
+  return why.length ? `${sha.slice(0, 12)}: ${why.join(", ")}` : null;
+}
+async function existingTag(rest, catalog, ctag, who) {
+  const ref = await rest("GET", `/repos/${catalog}/git/ref/tags/${encodePath(ctag)}`);
+  if (!ref) return null;
+  let sha = ref.object.sha;
+  if (ref.object.type === "tag") sha = (await rest("GET", `/repos/${catalog}/git/tags/${sha}`))?.object?.sha ?? sha;
+  const why = await notPublication(rest, catalog, sha, who);
+  if (why) {
+    refuse4(`${catalog}: ${ctag} already tags a commit that is not a publication of ${who.name} ${who.tag} by brew-action (${why}); a tag never moves, a maintainer has to look at it`);
+  }
+  return sha;
+}
+async function createTag(rest, catalog, ctag, sha, who, log) {
+  try {
+    await rest("POST", `/repos/${catalog}/git/refs`, { ref: `refs/tags/${ctag}`, sha });
+  } catch (err) {
+    if (err.status !== 422) throw err;
+    const again = await existingTag(rest, catalog, ctag, who);
+    if (!again) throw err;
+    log(`${ctag} was created meanwhile at ${again}`);
+    return again;
+  }
+  log(`tagged ${sha} ${ctag}`);
+  return sha;
+}
+async function tagHeld(rest, catalog, ctag, paths, head, who, { log, warn }) {
+  const reasons = [];
+  for (const sha of new Set(await Promise.all(paths.map((p) => lastCommit(rest, catalog, p, head))))) {
+    if (!sha) continue;
+    const why = await notPublication(rest, catalog, sha, who);
+    if (!why) return createTag(rest, catalog, ctag, sha, who, log);
+    reasons.push(why);
+  }
+  warn(`${catalog} holds ${who.name} ${who.tag}, but no publication commit of brew-action wrote it (${reasons.join("; ") || "no commit found"}); ${ctag} is not created: it tags publications only`);
+  return "";
+}
+function diff(before2, after) {
+  const a = before2 ? before2.split("\n") : [];
+  const b = after.split("\n");
+  if (a.length * b.length > 4e6) return [...a.map((l) => `- ${l}`), ...b.map((l) => `+ ${l}`)].join("\n");
+  const n = a.length;
+  const m = b.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i2 = n - 1; i2 >= 0; i2--) for (let j2 = m - 1; j2 >= 0; j2--) lcs[i2][j2] = a[i2] === b[j2] ? lcs[i2 + 1][j2 + 1] + 1 : Math.max(lcs[i2 + 1][j2], lcs[i2][j2 + 1]);
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[i] === b[j]) {
+      out.push(`  ${a[i]}`);
+      i++;
+      j++;
+    } else if (j < m && (i >= n || lcs[i][j + 1] >= lcs[i + 1][j])) out.push(`+ ${b[j++]}`);
+    else out.push(`- ${a[i++]}`);
+  }
+  return out.join("\n");
+}
+
 // scripts/showcase.mjs
 var CONFIG = "hugs.json";
 var refuse5 = (message) => {
@@ -3017,19 +3094,19 @@ async function publish(opts, deps = {}) {
   if (!release.checksums) log(`${caller} ${tag} has no checksums file: the sums of the ${label} are not compared with it`);
   const now = deps.now || (() => /* @__PURE__ */ new Date());
   const startHead = await headOf(cat.rest, catalog);
-  const held2 = (await tapFile(cat.rest, catalog, path3, startHead))?.toString("utf8") ?? null;
-  if (held2 !== null && isRevoked(held2)) refuse6(revokedInTap(name));
+  const held = (await tapFile(cat.rest, catalog, path3, startHead))?.toString("utf8") ?? null;
+  if (held !== null && isRevoked(held)) refuse6(revokedInTap(name));
   await owning(cat.rest, catalog, name, startHead, repo, src.rest);
-  const heldVersion = held2 === null ? null : packageVersion(held2);
+  const heldVersion = held === null ? null : packageVersion(held);
   if (heldVersion && parseVersion(`v${heldVersion}`) && compareVersions(`v${heldVersion}`, tag) > 0) {
     return olderTag({ opts, deps, name, tag, kind, path: path3, repo, release, base: base2, done, log, notice, warn, now });
   }
   let text = opts.text;
   if (text === null || text === void 0) {
-    if (heldVersion !== tag.slice(1)) refuse6(`no ${label} of ${tag}: the artifact of the release run is not here${held2 === null ? ` and ${catalog} has no ${path3}` : `, and ${catalog} holds ${path3} of ${heldVersion ?? "an unknown version"}`}; publish from the release run`);
+    if (heldVersion !== tag.slice(1)) refuse6(`no ${label} of ${tag}: the artifact of the release run is not here${held === null ? ` and ${catalog} has no ${path3}` : `, and ${catalog} holds ${path3} of ${heldVersion ?? "an unknown version"}`}; publish from the release run`);
     log(`${opts.file || path3}: not in the workspace; the ${label} of ${tag} is the tap's ${path3}`);
-    text = held2;
-  } else if (held2 !== null && heldVersion === tag.slice(1) && held2 !== text) {
+    text = held;
+  } else if (held !== null && heldVersion === tag.slice(1) && held !== text) {
     refuse6(`${catalog} holds ${path3} of ${tag} with other content: the artifact of a version never changes; a maintainer has to look at it`);
   }
   const facts = factsOf(text, kind, name);
@@ -3275,7 +3352,7 @@ ${diff(before2 ? canonical(before2) : "", bytes.toString("utf8"))}`);
 // scripts/action.mjs
 var VERSION = JSON.parse(readFileSync4(new URL("../package.json", import.meta.url), "utf8")).version;
 var input = (name, env = process.env) => (env[`INPUT_${name.replace(/ /g, "_").toUpperCase()}`] || "").trim();
-var OUTPUTS = ["decision", "changed", "catalog-commit", "catalog-tag", "name", "version", "link"];
+var OUTPUTS = ["decision", "changed", "catalog-commit", "catalog-tag", "name", "version", "link", "package-checked"];
 function writeOutputs(out, env) {
   if (!env.GITHUB_OUTPUT) return;
   const lines = [];
@@ -3293,7 +3370,7 @@ ${eof}
   appendFileSync2(env.GITHUB_OUTPUT, lines.join(""));
 }
 var cell = (s) => String(s ?? "").replace(/[|\r\n<>`]/g, " ");
-function summaryOf(command, out, catalog, dryRun) {
+function summaryOf(command, out, subject, dryRun) {
   let rows;
   if (command === "publish") {
     rows = [
@@ -3302,9 +3379,13 @@ function summaryOf(command, out, catalog, dryRun) {
       `| ${cell(out.path)} | ${cell(out.version)} | ${cell(out.decision)}${dryRun ? " (dry run)" : ""} | ${cell(out["catalog-tag"])} |`
     ];
   } else {
-    rows = ["| Package | Refusals | Warnings |", "|:--|:--|:--|", `| ${cell(out.name)} | ${out.refusals.length} | ${out.warnings.length} |`];
+    rows = [
+      "| Package | Package checked | Refusals | Warnings |",
+      "|:--|:--|:--|:--|",
+      `| ${cell(out.name)} | ${out.packageChecked ? "true" : "false"} | ${out.refusals.length} | ${out.warnings.length} |`
+    ];
   }
-  return `### ${cell(catalog)} \xB7 ${command}
+  return `### ${cell(subject)} \xB7 ${command}
 
 ${rows.join("\n")}
 `;
@@ -3333,17 +3414,15 @@ function packageFile(env, at) {
 }
 var COMMANDS = ["check", "publish", "link", "vet"];
 var FOREIGN = {
-  check: ["tag", "dry-run", "links", "link-file"],
-  publish: ["link-file"],
-  link: ["dry-run", "links", "service-url", "service-open"]
+  check: ["catalog-repository", "token", "tag", "dry-run", "links", "link-file"],
+  publish: ["event-file", "repository-file", "link-file"],
+  link: ["event-file", "repository-file", "dry-run", "links", "service-url", "service-open"]
 };
 function printCheck(out, log, warn) {
   log(`the record the catalog would get, before the release:
 ${asciiJSON(out.preview).trimEnd()}`);
   for (const n of out.notes ?? []) log(`${out.name}: ${n}`);
-  if (out.ownership && ["yours", "free", "unchecked"].includes(out.ownership.status)) log(out.ownership.message);
   for (const w of out.warnings) warn(`${out.name}: ${w}`);
-  if (out.gateWarning) warn(`${out.name}: ${out.gateWarning.message}`, out.gateWarning);
   for (const r of out.refusals) log(annotation("error", r.startsWith(`${out.name}: `) ? r : `${out.name}: ${r}`));
 }
 async function main(env = process.env, deps = {}) {
@@ -3375,6 +3454,32 @@ async function main(env = process.env, deps = {}) {
     }
     const foreign = FOREIGN[command].filter((n) => input(n, env) && !(n === "dry-run" && input(n, env) === "false"));
     if (foreign.length) throw new UsageError(`${command} does not take the input(s): ${foreign.join(", ")}`);
+    if (command === "check") {
+      const given = ["formula", "cask"].filter((k) => input(k, env));
+      const out2 = check({
+        cwd: workspace,
+        eventFile: input("event-file", env),
+        repositoryFile: input("repository-file", env),
+        repository: env.GITHUB_REPOSITORY || void 0,
+        repositoryId: env.GITHUB_REPOSITORY_ID || void 0,
+        name: input("name", env),
+        ...Object.fromEntries(given.map((k) => [k, input(k, env)])),
+        serviceUrl: input("service-url", env),
+        serviceOpen: input("service-open", env)
+      });
+      printCheck(out2, log, warning2);
+      writeOutputs(
+        {
+          decision: out2.refusals.length ? "refuse" : "pass",
+          changed: false,
+          name: out2.name,
+          "package-checked": out2.packageChecked
+        },
+        env
+      );
+      summary = summaryOf(command, out2, out2.preview.repository, false);
+      return out2.refusals.length ? 1 : 0;
+    }
     const catalog = input("catalog-repository", env);
     if (!catalog) throw new UsageError("the action needs the input catalog-repository");
     const clients = deps.clients || clientsFromEnv(env, { token: input("token", env), githubToken: input("github-token", env), catalog });
@@ -3384,13 +3489,13 @@ async function main(env = process.env, deps = {}) {
     if (command === "link") {
       const given = ["formula", "cask"].filter((k) => input(k, env));
       if (given.length !== 1) throw new UsageError(given.length ? "formula and cask exclude each other" : "one of the inputs formula or cask is required, as for publish");
-      const file2 = input(given[0], env);
+      const file3 = input(given[0], env);
       const answer = await link(
         {
           catalog,
           repository: env.GITHUB_REPOSITORY,
           kind: given[0],
-          name: input("name", env) || basename2(file2, ".rb"),
+          name: input("name", env) || basename2(file3, ".rb"),
           tag: input("tag", env),
           cwd: workspace
         },
@@ -3399,66 +3504,44 @@ async function main(env = process.env, deps = {}) {
       const target = input("link-file", env);
       if (answer.note) log(answer.note);
       if (answer.link) {
-        const text = JSON.stringify(answer.link);
-        log(`link: ${text}`);
+        const text2 = JSON.stringify(answer.link);
+        log(`link: ${text2}`);
         if (target) {
           mkdirSync3(dirname3(at(target)), { recursive: true });
-          writeFileSync4(at(target), `${text}
+          writeFileSync4(at(target), `${text2}
 `);
         }
-        writeOutputs({ decision: "link", changed: false, link: text }, env);
+        writeOutputs({ decision: "link", changed: false, link: text2 }, env);
       } else {
         log(`no link: ${answer.reason}`);
         writeOutputs({ decision: "none", changed: false, link: "" }, env);
       }
       return 0;
     }
-    if (command === "publish") {
-      if (!input("token", env) && !clients.offline) throw new UsageError("publish needs the input token");
-      const { kind, file: file2, text } = packageFile(env, at);
-      out = await publish(
-        {
-          kind,
-          file: file2,
-          text,
-          name: input("name", env) || basename2(file2, ".rb"),
-          // empty: the latest stable vX.Y.Z of the repository
-          sourceTag: input("tag", env),
-          // the released commit is the one the workflow runs on only when it
-          // runs on the tag; a run from a branch publishes the tag as it is
-          sourceSha: input("tag", env) && env.GITHUB_REF === `refs/tags/${input("tag", env)}` ? env.GITHUB_SHA : "",
-          links: input("links", env),
-          callerRepository: env.GITHUB_REPOSITORY,
-          repositoryId: env.GITHUB_REPOSITORY_ID,
-          catalog,
-          serviceUrl: input("service-url", env),
-          serviceOpen: input("service-open", env),
-          dryRun: boolean("dry-run", env),
-          publisher
-        },
-        common
-      );
-    } else {
-      const given = ["formula", "cask"].filter((k) => input(k, env));
-      out = await check(
-        {
-          cwd: workspace,
-          repository: env.GITHUB_REPOSITORY,
-          repositoryId: env.GITHUB_REPOSITORY_ID,
-          catalog,
-          name: input("name", env),
-          ...Object.fromEntries(given.map((k) => [k, at(input(k, env))])),
-          serviceUrl: input("service-url", env),
-          serviceOpen: input("service-open", env),
-          token: input("token", env)
-        },
-        common
-      );
-      printCheck(out, log, warning2);
-      writeOutputs({ decision: out.refusals.length ? "refuse" : "pass", changed: false, name: out.name }, env);
-      summary = summaryOf(command, out, catalog, false);
-      return out.refusals.length ? 1 : 0;
-    }
+    if (!input("token", env) && !clients.offline) throw new UsageError("publish needs the input token");
+    const { kind, file: file2, text } = packageFile(env, at);
+    out = await publish(
+      {
+        kind,
+        file: file2,
+        text,
+        name: input("name", env) || basename2(file2, ".rb"),
+        // empty: the latest stable vX.Y.Z of the repository
+        sourceTag: input("tag", env),
+        // the released commit is the one the workflow runs on only when it
+        // runs on the tag; a run from a branch publishes the tag as it is
+        sourceSha: input("tag", env) && env.GITHUB_REF === `refs/tags/${input("tag", env)}` ? env.GITHUB_SHA : "",
+        links: input("links", env),
+        callerRepository: env.GITHUB_REPOSITORY,
+        repositoryId: env.GITHUB_REPOSITORY_ID,
+        catalog,
+        serviceUrl: input("service-url", env),
+        serviceOpen: input("service-open", env),
+        dryRun: boolean("dry-run", env),
+        publisher
+      },
+      common
+    );
     writeOutputs(out, env);
     summary = summaryOf(command, out, catalog, boolean("dry-run", env));
     return 0;
