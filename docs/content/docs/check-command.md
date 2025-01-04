@@ -6,10 +6,10 @@ description: The command line of brew-action — pure zero-network check prints 
 # Check before a tag
 
 ```bash
-gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#v0.4.0 check \
+gh api repos/<owner>/<repo> | npx --yes github:octomation/brew-action#v0.4.1 check \
   --repository-file - [--name NAME] [--formula FILE | --cask FILE] \
   [--repository OWNER/NAME] [--service-url URL] [--service-open CMD] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.4.0 verify-release (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.4.1 verify-release (--formula FILE | --cask FILE) \
   [--name NAME] [--tag TAG] [--repository OWNER/NAME] [--dir DIR]
 ```
 
@@ -162,9 +162,9 @@ Formula/maintainer.rb: Formula maintainer v0.6.2, 4 download(s) from octomation/
 ## The link
 
 ```bash
-npx --yes github:octomation/brew-action#v0.4.0 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
+npx --yes github:octomation/brew-action#v0.4.1 link --catalog OWNER/NAME (--formula FILE | --cask FILE) \
   [--tag TAG] [--name NAME] [--repository OWNER/NAME] [--dir DIR]
-npx --yes github:octomation/brew-action#v0.4.0 link --hub DIR --catalog OWNER/NAME
+npx --yes github:octomation/brew-action#v0.4.1 link --hub DIR --catalog OWNER/NAME
 ```
 
 The first form is `command: link`: it prints the `#BrewRef` the other
