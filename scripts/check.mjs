@@ -16,6 +16,12 @@ import { basename, resolve } from 'node:path'
 
 import { cardFacts, channelWarnings, NO_PLATFORMS, factsOf, inapplicable, kindAgainstFact, serviceOf, SERVICE_URL } from './channel.mjs'
 import { coreOf, DICTIONARY, FILES, unknownAxes } from './core.mjs'
+import {
+  checkRepositoryIdentity,
+  EventInputError,
+  loadRepository as loadEventRepository,
+  validateRepository as validateEventRepository,
+} from './event.mjs'
 import { diagnosticText } from './log.mjs'
 import { checkName, KINDS, readPackage, REPOSITORY, UsageError } from './package.mjs'
 
@@ -23,96 +29,31 @@ import { checkName, KINDS, readPackage, REPOSITORY, UsageError } from './package
 export const TOPICS = 20
 const AXES = ['kind', 'theme', 'family', 'status']
 
-const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
-
 const readLocal = (cwd, path) => {
   const p = resolve(cwd, path)
   return existsSync(p) && statSync(p).isFile() ? readFileSync(p) : null
 }
 
-// validateRepository checks the required and optional fields of a GitHub
-// repository JSON object strictly: no silent defaults for missing fields.
-export function validateRepository(repo, label = 'repository') {
-  if (!isPlainObject(repo)) throw new UsageError(`${label}: expected a JSON object`)
-  if (typeof repo.id !== 'number' || !Number.isSafeInteger(repo.id) || repo.id <= 0) {
-    throw new UsageError(`${label}: id must be a positive safe integer`)
+function mapEventError(fn) {
+  try {
+    return fn()
+  } catch (err) {
+    if (err instanceof EventInputError) throw new UsageError(err.message)
+    throw err
   }
-  if (typeof repo.full_name !== 'string' || !REPOSITORY.test(repo.full_name)) {
-    throw new UsageError(`${label}: full_name must be owner/name`)
-  }
-  if (!Array.isArray(repo.topics) || !repo.topics.every((t) => typeof t === 'string')) {
-    throw new UsageError(`${label}: topics must be an array of strings`)
-  }
-  for (const flag of ['is_template', 'archived', 'fork']) {
-    if (typeof repo[flag] !== 'boolean') {
-      throw new UsageError(`${label}: ${flag} must be a boolean`)
-    }
-  }
-  for (const field of ['description', 'homepage']) {
-    if (repo[field] !== undefined && repo[field] !== null && typeof repo[field] !== 'string') {
-      throw new UsageError(`${label}: ${field} must be a string or null`)
-    }
-  }
-  if (repo.license !== undefined && repo.license !== null) {
-    if (!isPlainObject(repo.license)) throw new UsageError(`${label}: license must be an object or null`)
-    if (repo.license.spdx_id !== undefined && repo.license.spdx_id !== null && typeof repo.license.spdx_id !== 'string') {
-      throw new UsageError(`${label}: license.spdx_id must be a string or null`)
-    }
-  }
-  if (repo.parent !== undefined && repo.parent !== null) {
-    if (!isPlainObject(repo.parent)) throw new UsageError(`${label}: parent must be an object or null`)
-    if (repo.parent.full_name !== undefined && repo.parent.full_name !== null && typeof repo.parent.full_name !== 'string') {
-      throw new UsageError(`${label}: parent.full_name must be a string or null`)
-    }
-  }
-  return repo
 }
 
-function readJsonInput(path, label, { cwd, allowStdin = false, stdin }) {
-  let raw
-  if (allowStdin && path === '-') {
-    try {
-      raw = stdin !== undefined ? String(stdin) : readFileSync(0, 'utf8')
-    } catch (err) {
-      throw new UsageError(`${label} -: ${err.message}`)
-    }
-  } else {
-    const resolved = resolve(cwd, path)
-    try {
-      if (!statSync(resolved).isFile()) throw new UsageError(`${label} ${path}: not a file`)
-      raw = readFileSync(resolved, 'utf8')
-    } catch (err) {
-      if (err instanceof UsageError) throw err
-      throw new UsageError(`${label} ${path}: ${err.code === 'ENOENT' ? 'no such file' : err.message}`)
-    }
-  }
-  let parsed
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    throw new UsageError(`${label} ${path}: not valid JSON`)
-  }
-  if (!isPlainObject(parsed)) throw new UsageError(`${label} ${path}: expected a JSON object`)
-  return parsed
+// validateRepository checks the required and optional fields of a GitHub
+// repository JSON object strictly: no silent defaults for missing fields.
+export function validateRepository(repo, label = 'repository', opts) {
+  return mapEventError(() => validateEventRepository(repo, label, opts))
 }
 
 // loadRepository loads and validates repository metadata from either
 // eventFile (GitHub Actions event payload with .repository) or
 // repositoryFile (bare GitHub repository JSON object).
-export function loadRepository({ eventFile = '', repositoryFile = '', cwd = process.cwd(), allowStdin = false, stdin } = {}) {
-  const hasEvent = Boolean(eventFile)
-  const hasRepo = Boolean(repositoryFile)
-  if (hasEvent && hasRepo) throw new UsageError('event-file and repository-file exclude each other')
-  if (!hasEvent && !hasRepo) throw new UsageError('one of event-file or repository-file is required')
-  if (hasEvent) {
-    const payload = readJsonInput(eventFile, 'event-file', { cwd, allowStdin, stdin })
-    if (!isPlainObject(payload.repository)) {
-      throw new UsageError(`event-file ${eventFile}: event payload has no repository object`)
-    }
-    return validateRepository(payload.repository, `event-file ${eventFile} (.repository)`)
-  }
-  const payload = readJsonInput(repositoryFile, 'repository-file', { cwd, allowStdin, stdin })
-  return validateRepository(payload, `repository-file ${repositoryFile}`)
+export function loadRepository(opts) {
+  return mapEventError(() => loadEventRepository(opts))
 }
 
 // occupancy words how full the topics are before a refusal for them: how
@@ -177,12 +118,7 @@ export function check(opts = {}) {
   const notes = []
 
   // explicit identity cross-checks against workflow environment / CLI flag
-  if (opts.repository && opts.repository.toLowerCase() !== repo.full_name.toLowerCase()) {
-    refusals.push(`${repo.full_name} does not match repository ${opts.repository}`)
-  }
-  if (opts.repositoryId !== undefined && opts.repositoryId !== '' && Number(opts.repositoryId) !== repo.id) {
-    refusals.push(`${repo.full_name} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`)
-  }
+  refusals.push(...checkRepositoryIdentity(repo, { repository: opts.repository, repositoryId: opts.repositoryId }))
 
   // the core from the working copy, without a release
   const { core, diagnostics } = coreOf({

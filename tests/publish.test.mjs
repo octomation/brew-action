@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { after, beforeEach, test } from 'node:test'
 
-import { FORM_ERROR, FORM_GUARD } from '../scripts/gate.mjs'
+import { admitted, FORM_ERROR, FORM_GUARD } from '../scripts/gate.mjs'
 import { RefusedError, UsageError } from '../scripts/package.mjs'
 import { publish } from '../scripts/publish.mjs'
 import { diff } from '../scripts/tap.mjs'
@@ -152,7 +152,43 @@ test('ownership.yml: an older tag claims a name without its line, in the commit 
   assert.equal((await run({ sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') })).decision, 'history')
   assert.deepEqual([...gh.head().changed], ['ownership.yml'])
   assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hello"}\n')
-  assert.equal((await run({ sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') })).decision, 'unchanged')
+  const historyCommits = gh.commits.length
+  const secondHistory = await run({ sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2') })
+  assert.equal(secondHistory.decision, 'unchanged')
+  assert.equal(secondHistory.changed, false)
+  assert.equal(gh.commits.length, historyCommits, 'unchanged second history replay writes no commit')
+  // foreign repository ID on the history-only path refuses clearly and writes nothing
+  const other = 'octomation/other'
+  gh.repos.set(other, { ...REPO, id: 7, full_name: other })
+  gh.variables = [gate({ [REPOSITORY_ID]: SOURCE, 7: other })]
+  gh.release(other, 'v1.2.2', { assets: ASSETS_124.map((x) => x.replace('1.2.4', '1.2.2')) })
+  await assert.rejects(
+    run({ callerRepository: other, repositoryId: '7', sourceTag: 'v1.2.2', text: bump(FORMULA, '1.2.2').replaceAll(SOURCE, other) }),
+    (err) => err instanceof RefusedError && err.message === 'hello is held by octomation/hello (repository 4242) in ownership.yml; choose another name, or a maintainer moves the line',
+  )
+  assert.equal(gh.commits.length, historyCommits, 'foreign history replay writes no commit')
+})
+
+test('ownership.yml: replay auto-relabels a stale owner/repo without moving the tag and writes no commit on unchanged second replay', async () => {
+  await run()
+  const firstTagTarget = gh.tags.get('hello--v1.2.3')
+  gh.push({ 'ownership.yml': 'hello: {"4242": "octomation/hello-old"}\n' }, 'by hand: stale label')
+  const beforeReplay = gh.commits.length
+  const relabelled = await run({ text: null })
+  assert.equal(relabelled.decision, 'publish')
+  assert.equal(relabelled.changed, true)
+  assert.equal(gh.commits.length, beforeReplay + 1)
+  assert.deepEqual([...gh.head().changed], ['ownership.yml'])
+  assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hello"}\n')
+  assert.equal(gh.tags.get('hello--v1.2.3'), firstTagTarget, 'tag never moves on replay relabel')
+  assert.ok(logs.includes('notice: hello: the line of ownership.yml named octomation/hello-old, now octomation/hello (repository 4242); rewritten'))
+  // second replay writes no commit
+  const afterRelabel = gh.commits.length
+  const secondReplay = await run({ text: null })
+  assert.equal(secondReplay.decision, 'unchanged')
+  assert.equal(secondReplay.changed, false)
+  assert.equal(secondReplay['catalog-commit'], '')
+  assert.equal(gh.commits.length, afterRelabel, 'unchanged second replay writes no commit')
 })
 
 test('the tokens: the tap token for the tap, the source token for the source', async () => {
@@ -346,6 +382,17 @@ test('the gate fails closed: a token that cannot read it, or any failure to read
     assert.ok(tapReads().every((r) => r.url.includes('/organization-variables') || r.url.startsWith(`/repos/${CATALOG}/contents/hugs.json`)), 'nothing of the tap but its configuration and the gate was read')
   }
   assert.equal(gh.commits.length, 1)
+  // network error with no HTTP status fails closed
+  const noResponse = await admitted({
+    rest: async () => { throw new Error('ECONNRESET') },
+    catalog: CATALOG,
+    repository: SOURCE,
+    repositoryId: REPOSITORY_ID,
+  })
+  assert.deepEqual(noResponse, {
+    status: 'refused',
+    reason: 'octolab/homebrew-tap: the organization variables could not be read (no response); run the job again',
+  })
 })
 
 test('the repository is read by its id: another id than the workflow’s is refused', async () => {
@@ -923,12 +970,17 @@ test('a renamed repository publishes again by hand: the tap\'s file names its fo
   gh.repos.set(renamed, { ...REPO, full_name: renamed })
   gh.release(renamed, TAG)
   const out = await run({ callerRepository: renamed, sourceTag: TAG, text: null })
-  assert.notEqual(out.decision, undefined)
+  assert.equal(out.decision, 'publish')
+  assert.equal(out.changed, true)
   assert.equal(record().repository, renamed)
+  assert.equal(gh.file('ownership.yml'), 'hello: {"4242": "octomation/hi"}\n')
   assert.equal(gh.file('Formula/hello.rb'), FORMULA, 'the package stays byte for byte')
-  // and again: the tag of the first publication names the former name
+  // and again: the tag of the first publication names the former name, no new commit
+  const commitsAfterReplay = gh.commits.length
   const again = await run({ callerRepository: renamed, sourceTag: TAG, text: null })
   assert.equal(again.decision, 'unchanged')
+  assert.equal(again.changed, false)
+  assert.equal(gh.commits.length, commitsAfterReplay)
 })
 
 test('a tag older than the tap\'s without a card of contract 1 is refused: the current version goes first', async () => {

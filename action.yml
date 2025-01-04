@@ -35,7 +35,7 @@ inputs:
   event-file:
     description: >-
       check only: path to a GitHub Actions event payload JSON file, e.g.
-      ${{ github.event_path }}, whose top-level .repository object supplies
+      github.event_path, whose top-level .repository object supplies
       the repository metadata. Mutually exclusive with repository-file; one
       of the two is required for check.
     required: false

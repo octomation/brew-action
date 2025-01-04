@@ -2,8 +2,8 @@
 
 // scripts/cli.mjs
 import { execFileSync as execFileSync3 } from "node:child_process";
-import { readFileSync as readFileSync5 } from "node:fs";
-import { basename as basename2, resolve as resolve3 } from "node:path";
+import { readFileSync as readFileSync6 } from "node:fs";
+import { basename as basename2, resolve as resolve4 } from "node:path";
 import { parseArgs } from "node:util";
 
 // node_modules/@octolab/hugs/record-core/project.mjs
@@ -502,8 +502,8 @@ async function remoteGuide(rest, repository, commit) {
 }
 
 // scripts/check.mjs
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
+import { basename, resolve as resolve2 } from "node:path";
 
 // scripts/package.mjs
 var UsageError = class extends Error {
@@ -1081,7 +1081,7 @@ function parseXml(src, visit) {
   if (startsWith("<!DOCTYPE")) refuse2("doctype");
   if (!startsWith("<") || startsWith("<!") || startsWith("</")) notXml("no root element");
   const stack = [];
-  const resolve4 = (qname, scopes, isAttr) => {
+  const resolve5 = (qname, scopes, isAttr) => {
     const parts = qname.split(":");
     if (parts.length > 2 || parts.some((p) => p === "")) notXml(`not a qualified name: ${qname}`);
     if (parts.length === 1) return { prefix: null, local: qname };
@@ -1171,8 +1171,8 @@ function parseXml(src, visit) {
         }
       }
       const scopes = [...stack.map((e) => e.ns), ns];
-      const el = { qname, ns, ...resolve4(qname, scopes, false), depth: stack.length };
-      for (const a of attrs) Object.assign(a, resolve4(a.qname, scopes, true));
+      const el = { qname, ns, ...resolve5(qname, scopes, false), depth: stack.length };
+      for (const a of attrs) Object.assign(a, resolve5(a.qname, scopes, true));
       visit.start(el, attrs);
       if (selfClosing) {
         visit.end(el);
@@ -1298,6 +1298,135 @@ function coreOf({ repo, guideFile, previewGuide, release = null, readme: readmeF
   return { core, diagnostics };
 }
 
+// scripts/event.mjs
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+var REPOSITORY2 = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+var VISIBILITIES = ["public", "private", "internal"];
+var EventInputError = class extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "EventInputError";
+  }
+};
+var isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function validateRepository(repo, label = "repository", { requireVisibility = false } = {}) {
+  if (!isPlainObject(repo)) throw new EventInputError(`${label}: expected a JSON object`);
+  if (typeof repo.id !== "number" || !Number.isSafeInteger(repo.id) || repo.id <= 0) {
+    throw new EventInputError(`${label}: id must be a positive safe integer`);
+  }
+  if (typeof repo.full_name !== "string" || !REPOSITORY2.test(repo.full_name)) {
+    throw new EventInputError(`${label}: full_name must be owner/name`);
+  }
+  if (repo.topics === void 0) {
+    throw new EventInputError(`${label}: topics is required and must be an array of strings`);
+  }
+  if (!Array.isArray(repo.topics) || !repo.topics.every((t) => typeof t === "string")) {
+    throw new EventInputError(`${label}: topics must be an array of strings`);
+  }
+  for (const flag of ["is_template", "archived", "fork"]) {
+    if (typeof repo[flag] !== "boolean") {
+      throw new EventInputError(`${label}: ${flag} must be a boolean`);
+    }
+  }
+  for (const field of ["description", "homepage", "default_branch"]) {
+    if (repo[field] !== void 0 && repo[field] !== null && typeof repo[field] !== "string") {
+      throw new EventInputError(`${label}: ${field} must be a string or null`);
+    }
+  }
+  if (repo.private !== void 0 && typeof repo.private !== "boolean") {
+    throw new EventInputError(`${label}: private must be a boolean`);
+  }
+  if (repo.visibility === void 0) {
+    if (requireVisibility) {
+      throw new EventInputError(`${label}: visibility is required and must be one of ${VISIBILITIES.join(", ")}`);
+    }
+  } else if (typeof repo.visibility !== "string" || !VISIBILITIES.includes(repo.visibility)) {
+    throw new EventInputError(`${label}: visibility must be one of ${VISIBILITIES.join(", ")}`);
+  }
+  if (repo.license !== void 0 && repo.license !== null) {
+    if (!isPlainObject(repo.license)) throw new EventInputError(`${label}: license must be an object or null`);
+    if (repo.license.spdx_id !== void 0 && repo.license.spdx_id !== null && typeof repo.license.spdx_id !== "string") {
+      throw new EventInputError(`${label}: license.spdx_id must be a string or null`);
+    }
+  }
+  if (repo.parent !== void 0 && repo.parent !== null) {
+    if (!isPlainObject(repo.parent)) throw new EventInputError(`${label}: parent must be an object or null`);
+    if (repo.parent.full_name !== void 0 && repo.parent.full_name !== null && typeof repo.parent.full_name !== "string") {
+      throw new EventInputError(`${label}: parent.full_name must be a string or null`);
+    }
+  }
+  return repo;
+}
+function repositoryFromEvent(payload, label = "event-file", opts = {}) {
+  if (!isPlainObject(payload)) throw new EventInputError(`${label}: expected a JSON object`);
+  if (!isPlainObject(payload.repository)) {
+    throw new EventInputError(`${label}: event payload has no repository object (events such as schedule omit .repository; pass repository-file instead)`);
+  }
+  return validateRepository(payload.repository, `${label} (.repository)`, opts);
+}
+function checkRepositoryIdentity(repo, { repository, repositoryId } = {}) {
+  const refusals = [];
+  if (repository !== void 0 && repository !== null && repository !== "") {
+    if (String(repository).toLowerCase() !== repo.full_name.toLowerCase()) {
+      refusals.push(`${repo.full_name} does not match repository ${repository}`);
+    }
+  }
+  if (repositoryId !== void 0 && repositoryId !== null && repositoryId !== "") {
+    const wantId = Number(repositoryId);
+    if (!Number.isSafeInteger(wantId) || wantId <= 0 || wantId !== repo.id) {
+      refusals.push(`${repo.full_name} has id ${repo.id}, but the workflow runs in repository ${repositoryId}`);
+    }
+  }
+  return refusals;
+}
+function readJsonInput(path3, label, { cwd, allowStdin = false, stdin }) {
+  let raw;
+  if (allowStdin && path3 === "-") {
+    try {
+      raw = stdin !== void 0 ? String(stdin) : readFileSync(0, "utf8");
+    } catch (err) {
+      throw new EventInputError(`${label} -: ${err.message}`);
+    }
+  } else {
+    const resolved = resolve(cwd, path3);
+    try {
+      if (!statSync(resolved).isFile()) throw new EventInputError(`${label} ${path3}: not a file`);
+      raw = readFileSync(resolved, "utf8");
+    } catch (err) {
+      if (err instanceof EventInputError) throw err;
+      throw new EventInputError(`${label} ${path3}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
+    }
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new EventInputError(`${label} ${path3}: not valid JSON`);
+  }
+  if (!isPlainObject(parsed)) throw new EventInputError(`${label} ${path3}: expected a JSON object`);
+  return parsed;
+}
+function loadRepository({
+  eventFile = "",
+  repositoryFile = "",
+  cwd = process.cwd(),
+  allowStdin = false,
+  stdin,
+  requireVisibility = false
+} = {}) {
+  const hasEvent = Boolean(eventFile);
+  const hasRepo = Boolean(repositoryFile);
+  if (hasEvent && hasRepo) throw new EventInputError("event-file and repository-file exclude each other");
+  if (!hasEvent && !hasRepo) throw new EventInputError("one of event-file or repository-file is required");
+  if (hasEvent) {
+    const payload2 = readJsonInput(eventFile, "event-file", { cwd, allowStdin, stdin });
+    return repositoryFromEvent(payload2, `event-file ${eventFile}`, { requireVisibility });
+  }
+  const payload = readJsonInput(repositoryFile, "repository-file", { cwd, allowStdin, stdin });
+  return validateRepository(payload, `repository-file ${repositoryFile}`, { requireVisibility });
+}
+
 // scripts/log.mjs
 var escape = (s) => String(s).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 var escapeProperty = (s) => escape(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
@@ -1365,87 +1494,23 @@ function diagnosticText(d, { refused = false } = {}) {
 // scripts/check.mjs
 var TOPICS = 20;
 var AXES = ["kind", "theme", "family", "status"];
-var isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 var readLocal = (cwd, path3) => {
-  const p = resolve(cwd, path3);
-  return existsSync(p) && statSync(p).isFile() ? readFileSync(p) : null;
+  const p = resolve2(cwd, path3);
+  return existsSync(p) && statSync2(p).isFile() ? readFileSync2(p) : null;
 };
-function validateRepository(repo, label = "repository") {
-  if (!isPlainObject(repo)) throw new UsageError(`${label}: expected a JSON object`);
-  if (typeof repo.id !== "number" || !Number.isSafeInteger(repo.id) || repo.id <= 0) {
-    throw new UsageError(`${label}: id must be a positive safe integer`);
-  }
-  if (typeof repo.full_name !== "string" || !REPOSITORY.test(repo.full_name)) {
-    throw new UsageError(`${label}: full_name must be owner/name`);
-  }
-  if (!Array.isArray(repo.topics) || !repo.topics.every((t) => typeof t === "string")) {
-    throw new UsageError(`${label}: topics must be an array of strings`);
-  }
-  for (const flag of ["is_template", "archived", "fork"]) {
-    if (typeof repo[flag] !== "boolean") {
-      throw new UsageError(`${label}: ${flag} must be a boolean`);
-    }
-  }
-  for (const field of ["description", "homepage"]) {
-    if (repo[field] !== void 0 && repo[field] !== null && typeof repo[field] !== "string") {
-      throw new UsageError(`${label}: ${field} must be a string or null`);
-    }
-  }
-  if (repo.license !== void 0 && repo.license !== null) {
-    if (!isPlainObject(repo.license)) throw new UsageError(`${label}: license must be an object or null`);
-    if (repo.license.spdx_id !== void 0 && repo.license.spdx_id !== null && typeof repo.license.spdx_id !== "string") {
-      throw new UsageError(`${label}: license.spdx_id must be a string or null`);
-    }
-  }
-  if (repo.parent !== void 0 && repo.parent !== null) {
-    if (!isPlainObject(repo.parent)) throw new UsageError(`${label}: parent must be an object or null`);
-    if (repo.parent.full_name !== void 0 && repo.parent.full_name !== null && typeof repo.parent.full_name !== "string") {
-      throw new UsageError(`${label}: parent.full_name must be a string or null`);
-    }
-  }
-  return repo;
-}
-function readJsonInput(path3, label, { cwd, allowStdin = false, stdin }) {
-  let raw;
-  if (allowStdin && path3 === "-") {
-    try {
-      raw = stdin !== void 0 ? String(stdin) : readFileSync(0, "utf8");
-    } catch (err) {
-      throw new UsageError(`${label} -: ${err.message}`);
-    }
-  } else {
-    const resolved = resolve(cwd, path3);
-    try {
-      if (!statSync(resolved).isFile()) throw new UsageError(`${label} ${path3}: not a file`);
-      raw = readFileSync(resolved, "utf8");
-    } catch (err) {
-      if (err instanceof UsageError) throw err;
-      throw new UsageError(`${label} ${path3}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
-    }
-  }
-  let parsed;
+function mapEventError(fn) {
   try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new UsageError(`${label} ${path3}: not valid JSON`);
+    return fn();
+  } catch (err) {
+    if (err instanceof EventInputError) throw new UsageError(err.message);
+    throw err;
   }
-  if (!isPlainObject(parsed)) throw new UsageError(`${label} ${path3}: expected a JSON object`);
-  return parsed;
 }
-function loadRepository({ eventFile = "", repositoryFile = "", cwd = process.cwd(), allowStdin = false, stdin } = {}) {
-  const hasEvent = Boolean(eventFile);
-  const hasRepo = Boolean(repositoryFile);
-  if (hasEvent && hasRepo) throw new UsageError("event-file and repository-file exclude each other");
-  if (!hasEvent && !hasRepo) throw new UsageError("one of event-file or repository-file is required");
-  if (hasEvent) {
-    const payload2 = readJsonInput(eventFile, "event-file", { cwd, allowStdin, stdin });
-    if (!isPlainObject(payload2.repository)) {
-      throw new UsageError(`event-file ${eventFile}: event payload has no repository object`);
-    }
-    return validateRepository(payload2.repository, `event-file ${eventFile} (.repository)`);
-  }
-  const payload = readJsonInput(repositoryFile, "repository-file", { cwd, allowStdin, stdin });
-  return validateRepository(payload, `repository-file ${repositoryFile}`);
+function validateRepository2(repo, label = "repository", opts) {
+  return mapEventError(() => validateRepository(repo, label, opts));
+}
+function loadRepository2(opts) {
+  return mapEventError(() => loadRepository(opts));
 }
 function occupancy(topics, isTemplate) {
   const used = topics.length;
@@ -1476,9 +1541,9 @@ function check(opts = {}) {
     if (opts.eventFile || opts.repositoryFile) {
       throw new UsageError("repo cannot be combined with event-file or repository-file");
     }
-    repo = validateRepository(opts.repo, "repository");
+    repo = validateRepository2(opts.repo, "repository");
   } else {
-    repo = loadRepository({
+    repo = loadRepository2({
       eventFile: opts.eventFile,
       repositoryFile: opts.repositoryFile,
       cwd,
@@ -1489,12 +1554,7 @@ function check(opts = {}) {
   const refusals = [];
   const warnings = [];
   const notes = [];
-  if (opts.repository && opts.repository.toLowerCase() !== repo.full_name.toLowerCase()) {
-    refusals.push(`${repo.full_name} does not match repository ${opts.repository}`);
-  }
-  if (opts.repositoryId !== void 0 && opts.repositoryId !== "" && Number(opts.repositoryId) !== repo.id) {
-    refusals.push(`${repo.full_name} has id ${repo.id}, but the workflow runs in repository ${opts.repositoryId}`);
-  }
+  refusals.push(...checkRepositoryIdentity(repo, { repository: opts.repository, repositoryId: opts.repositoryId }));
   const { core, diagnostics } = coreOf({
     repo,
     previewGuide: () => workingGuide(cwd),
@@ -1506,10 +1566,10 @@ function check(opts = {}) {
   let text = null;
   let kindMatches = false;
   if (kindGiven) {
-    const p2 = resolve(cwd, opts[kindGiven]);
+    const p2 = resolve2(cwd, opts[kindGiven]);
     try {
-      if (!statSync(p2).isFile()) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: not a file`);
-      text = readFileSync(p2, "utf8");
+      if (!statSync2(p2).isFile()) throw new UsageError(`${kindGiven} ${opts[kindGiven]}: not a file`);
+      text = readFileSync2(p2, "utf8");
     } catch (err) {
       if (err instanceof UsageError) throw err;
       throw new UsageError(`${kindGiven} ${opts[kindGiven]}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
@@ -1568,7 +1628,7 @@ function check(opts = {}) {
 
 // scripts/describe.mjs
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { cpSync, existsSync as existsSync3, lstatSync as lstatSync3, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync3, readdirSync as readdirSync3, readFileSync as readFileSync3, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
+import { cpSync, existsSync as existsSync3, lstatSync as lstatSync3, mkdirSync as mkdirSync2, mkdtempSync as mkdtempSync3, readdirSync as readdirSync3, readFileSync as readFileSync4, rmSync as rmSync3, writeFileSync as writeFileSync3 } from "node:fs";
 import { tmpdir as tmpdir3 } from "node:os";
 import { dirname as dirname2, join as join5 } from "node:path";
 
@@ -1805,7 +1865,7 @@ function notesOf(neighbors) {
 }
 
 // scripts/link.mjs
-import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync2 } from "node:fs";
+import { existsSync as existsSync2, readdirSync as readdirSync2, readFileSync as readFileSync3 } from "node:fs";
 import { join as join4 } from "node:path";
 
 // scripts/github.mjs
@@ -1817,7 +1877,7 @@ var APIError = class extends Error {
   }
 };
 var TRANSIENT = /* @__PURE__ */ new Set([500, 502, 503, 504]);
-var sleep = (ms) => new Promise((resolve4) => setTimeout(resolve4, ms));
+var sleep = (ms) => new Promise((resolve5) => setTimeout(resolve5, ms));
 var encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
 function client(token, { env = process.env, wait = sleep } = {}) {
   const api = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
@@ -2096,7 +2156,7 @@ async function link(opts, deps = {}) {
   const alt = join4(opts.cwd || process.cwd(), ".goreleaser.yaml");
   const file2 = existsSync2(at) ? at : existsSync2(alt) ? alt : null;
   let facts = { found: false };
-  if (file2) facts = goreleaserFacts(readFileSync2(file2, "utf8"), { kind, name, repository: repo.full_name || repository });
+  if (file2) facts = goreleaserFacts(readFileSync3(file2, "utf8"), { kind, name, repository: repo.full_name || repository });
   const service = kind === "formula" && facts.found && facts.service === true;
   let note2 = null;
   if (kind === "formula" && !facts.found) note2 = file2 ? `${file2.split("/").pop()} has no brews entry ${name}: service is false` : "no .goreleaser.yml at the tag: service is false";
@@ -2111,7 +2171,7 @@ function hubLinks(dir, { catalog } = {}) {
   const notes = [];
   const by = /* @__PURE__ */ new Map();
   for (const name of existsSync2(root) ? readdirSync2(root).sort() : []) {
-    const record = parseRecord(existsSync2(join4(root, name, RECORD_FILE)) ? readFileSync2(join4(root, name, RECORD_FILE)) : null);
+    const record = parseRecord(existsSync2(join4(root, name, RECORD_FILE)) ? readFileSync3(join4(root, name, RECORD_FILE)) : null);
     if (!record) continue;
     if (!isCard(record)) {
       notes.push(`${name}: not a card of contract 1, left out`);
@@ -2123,7 +2183,7 @@ function hubLinks(dir, { catalog } = {}) {
       notes.push(`${name}: no package file ${KINDS2[kind]?.dir ?? "?"}/${name}.rb, left out`);
       continue;
     }
-    if (isRevoked(readFileSync2(pkg, "utf8"))) {
+    if (isRevoked(readFileSync3(pkg, "utf8"))) {
       notes.push(`${name}: revoked, left out`);
       continue;
     }
@@ -2492,7 +2552,7 @@ function linkFiles(files = []) {
   for (const file2 of files) {
     let value;
     try {
-      value = JSON.parse(readFileSync3(file2, "utf8"));
+      value = JSON.parse(readFileSync4(file2, "utf8"));
     } catch (err) {
       throw new UsageError(`--links ${file2}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
     }
@@ -2594,7 +2654,7 @@ async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, 
   for (const f of existsSync3(hdir) ? readdirSync3(hdir).sort() : []) {
     const tag = f.replace(/\.json$/, "");
     if (f === tag || held.has(tag) || !/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag)) continue;
-    const v = parseRecord(readFileSync3(join5(hdir, f)));
+    const v = parseRecord(readFileSync4(join5(hdir, f)));
     if (v && isFormer(v)) held.set(tag, null);
   }
   for (let [tag, listedAt] of held) {
@@ -2602,12 +2662,12 @@ async function historyOf(dir, { name, kind, repo, publisher, src, skip, record, 
     if (tag === skip) continue;
     const there = existsSync3(join5(dir, path3));
     if (record && tag === record.tag) {
-      const held2 = there ? parseRecord(readFileSync3(join5(dir, path3))) : null;
+      const held2 = there ? parseRecord(readFileSync4(join5(dir, path3))) : null;
       const v2 = versionOf({ repositoryId: repo.id, tag, sha: record.sha, publishedAt: record.published_at, slogan: record.slogan, release: record.links?.release ?? null, listedAt: held2?.listed_at ?? listedAt, notes: notesOf(record.neighbors), profile: "derived", writtenBy: publisher, pkg: kind });
       if (!held2 || !sameRecord(held2, v2)) out.set(path3, Buffer.from(canonical(v2)));
       continue;
     }
-    const former = there ? parseRecord(readFileSync3(join5(dir, path3))) : null;
+    const former = there ? parseRecord(readFileSync4(join5(dir, path3))) : null;
     if (there && former && !isFormer(former)) continue;
     if (former?.listed_at) listedAt = former.listed_at;
     const sha = await tagCommit(src.rest, repo.full_name, tag);
@@ -2657,7 +2717,7 @@ function seedOwnership(dir) {
   const root = join5(dir, ROOT);
   for (const name of existsSync3(root) ? readdirSync3(root).sort() : []) {
     const p = join5(root, name, "index.json");
-    const r = existsSync3(p) ? parseRecord(readFileSync3(p)) : null;
+    const r = existsSync3(p) ? parseRecord(readFileSync4(p)) : null;
     if (!r || typeof r !== "object") continue;
     add(name, r.repository_id);
     if (typeof r.repository === "string") labels.set(name, r.repository);
@@ -2666,7 +2726,7 @@ function seedOwnership(dir) {
   for (const name of existsSync3(hroot) ? readdirSync3(hroot).sort() : []) {
     const hdir = join5(hroot, name);
     if (!lstatSync3(hdir).isDirectory()) continue;
-    for (const f of readdirSync3(hdir).filter((x) => x.endsWith(".json"))) add(name, parseRecord(readFileSync3(join5(hdir, f)))?.repository_id);
+    for (const f of readdirSync3(hdir).filter((x) => x.endsWith(".json"))) add(name, parseRecord(readFileSync4(join5(hdir, f)))?.repository_id);
   }
   const out = /* @__PURE__ */ new Map();
   for (const [name, set] of ids) {
@@ -2691,7 +2751,7 @@ async function describe2(opts, deps = {}) {
   const changes = /* @__PURE__ */ new Map();
   const results = [];
   const opath = join5(dir, FILE);
-  const ownedBefore = existsSync3(opath) ? readFileSync3(opath, "utf8") : null;
+  const ownedBefore = existsSync3(opath) ? readFileSync4(opath, "utf8") : null;
   let owners = /* @__PURE__ */ new Map();
   try {
     owners = ownedBefore !== null ? readOwnership(ownedBefore, { isName: isPackageName }) : seedOwnership(dir);
@@ -2705,9 +2765,9 @@ async function describe2(opts, deps = {}) {
     try {
       if (!NAME.test(name)) entity2(`${name} is not a name the schema takes`, "bad-name");
       if (list.length > 1) entity2(`the tap holds both Formula/${name}.rb and Casks/${name}.rb`, "both-kinds");
-      const text = readFileSync3(join5(dir, list[0].path), "utf8");
+      const text = readFileSync4(join5(dir, list[0].path), "utf8");
       const rp = join5(dir, recordPath(name));
-      const previousBytes = existsSync3(rp) ? readFileSync3(rp) : null;
+      const previousBytes = existsSync3(rp) ? readFileSync4(rp) : null;
       const previous = parseRecord(previousBytes);
       if (previousBytes && !previous) r.warnings.push(`${recordPath(name)} is not JSON; it is replaced`);
       const d = await describeOne({ name, kind: r.kind, text, previous }, { src, publisher: opts.publisher, catalog: opts.catalog, links });
@@ -2726,7 +2786,7 @@ async function describe2(opts, deps = {}) {
         for (const f of MEDIA) {
           const p = `${rdir}/${f}`;
           const b = d.media[f];
-          const have = existsSync3(join5(dir, p)) ? readFileSync3(join5(dir, p)) : null;
+          const have = existsSync3(join5(dir, p)) ? readFileSync4(join5(dir, p)) : null;
           if (b && !(have && have.equals(b))) mine.set(p, b);
           if (!b && have) mine.set(p, null);
         }
@@ -2807,11 +2867,11 @@ ${checked.problems.join("\n")}`);
 
 // scripts/offline.mjs
 import { createHash as createHash2 } from "node:crypto";
-import { appendFileSync, existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync4, readFileSync as readFileSync4, rmSync as rmSync4, statSync as statSync2, writeFileSync as writeFileSync4 } from "node:fs";
-import { dirname as dirname3, join as join6, relative, resolve as resolve2, sep } from "node:path";
+import { appendFileSync, existsSync as existsSync4, mkdirSync as mkdirSync3, readdirSync as readdirSync4, readFileSync as readFileSync5, rmSync as rmSync4, statSync as statSync3, writeFileSync as writeFileSync4 } from "node:fs";
+import { dirname as dirname3, join as join6, relative, resolve as resolve3, sep } from "node:path";
 var sha1 = (s) => createHash2("sha1").update(s).digest("hex");
-var json = (p) => JSON.parse(readFileSync4(p, "utf8"));
-var maybe = (p) => existsSync4(p) ? readFileSync4(p) : null;
+var json = (p) => JSON.parse(readFileSync5(p, "utf8"));
+var maybe = (p) => existsSync4(p) ? readFileSync5(p) : null;
 var fileAnswer = (path3, bytes) => ({ type: "file", name: path3.split("/").at(-1), path: path3, sha: sha1(bytes), size: bytes.length, encoding: "base64", content: bytes.toString("base64") });
 var refuseMethod = (method, path3) => {
   throw new APIError(`${method} ${path3}: the snapshots answer GET requests only`, 405);
@@ -2822,7 +2882,7 @@ function loadSnapshots(dir, { overlay = null } = {}) {
   const repos = /* @__PURE__ */ new Map();
   for (const entry of readdirSync4(dir).sort()) {
     const base2 = join6(dir, entry);
-    if (!statSync2(base2).isDirectory() || !existsSync4(join6(base2, "repo.json"))) continue;
+    if (!statSync3(base2).isDirectory() || !existsSync4(join6(base2, "repo.json"))) continue;
     const variants = [];
     const add = (path3, kind, block) => {
       if (!existsSync4(join6(path3, "repo.json"))) return;
@@ -2850,7 +2910,7 @@ function loadSnapshots(dir, { overlay = null } = {}) {
   return repos;
 }
 function readVariantFile(v, path3) {
-  if (path3 === "docs/public/thumb.png" && v.thumb) return readFileSync4(v.thumb);
+  if (path3 === "docs/public/thumb.png" && v.thumb) return readFileSync5(v.thumb);
   const name = SNAPSHOT_FILES[path3];
   return name ? maybe(join6(v.dir, name)) : null;
 }
@@ -2862,7 +2922,7 @@ function replayClient(dir, { assets = null, overlay = null, variant = null } = {
   const releaseAssets = (r, tag) => {
     const sums = assets ? join6(assets, r.entry, tag, "checksums.txt") : null;
     if (!sums || !existsSync4(sums)) return [];
-    const names2 = [...readFileSync4(sums, "utf8").matchAll(/^[0-9a-fA-F]{64} [ *](\S.*?)\s*$/gm)].map((m) => m[1]);
+    const names2 = [...readFileSync5(sums, "utf8").matchAll(/^[0-9a-fA-F]{64} [ *](\S.*?)\s*$/gm)].map((m) => m[1]);
     return [...names2, "checksums.txt"].map((name) => {
       const id = Number.parseInt(sha1(`${r.entry}/${tag}/${name}`).slice(0, 12), 16);
       assetFiles.set(id, name === "checksums.txt" ? sums : null);
@@ -2957,22 +3017,22 @@ function replayClient(dir, { assets = null, overlay = null, variant = null } = {
     const m = /\/releases\/assets\/(\d+)$/.exec(path3);
     if (!m || !assetFiles.has(Number(m[1]))) return null;
     const file2 = assetFiles.get(Number(m[1]));
-    return file2 ? readFileSync4(file2) : Buffer.alloc(0);
+    return file2 ? readFileSync5(file2) : Buffer.alloc(0);
   };
   return { rest, graphql, asset, requests, repos };
 }
 var ROOT_COMMIT = sha1("brew-action local tap root");
 function localTapClient(dir, { catalog, gate, journal = join6(dir, ".brew-action") } = {}) {
-  const root = resolve2(dir);
-  const jdir = resolve2(journal);
+  const root = resolve3(dir);
+  const jdir = resolve3(journal);
   const commitsFile = join6(jdir, "commits.jsonl");
   const tagsFile = join6(jdir, "tags.json");
-  const commits = () => existsSync4(commitsFile) ? readFileSync4(commitsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+  const commits = () => existsSync4(commitsFile) ? readFileSync5(commitsFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
   const head = () => commits().at(-1)?.oid ?? ROOT_COMMIT;
   const tags = () => existsSync4(tagsFile) ? json(tagsFile) : {};
   const known = (sha) => sha === ROOT_COMMIT || commits().some((c) => c.oid === sha);
   const inside = (path3) => {
-    const abs = resolve2(root, path3);
+    const abs = resolve3(root, path3);
     if (abs !== root && !abs.startsWith(root + sep)) throw new APIError(`${path3}: outside the tap`, 422);
     if (abs === jdir || abs.startsWith(jdir + sep)) throw new APIError(`${path3}: the journal is not a file of the tap`, 422);
     return abs;
@@ -2995,14 +3055,14 @@ function localTapClient(dir, { catalog, gate, journal = join6(dir, ".brew-action
       if (ref && ref !== "main" && ref !== head()) throw new APIError(`GET ${path3}: the local tap keeps main only, not ${ref}`, 422);
       const abs = inside(m[1]);
       if (!existsSync4(abs)) return null;
-      if (statSync2(abs).isDirectory()) {
-        return readdirSync4(abs).sort().filter((n) => resolve2(abs, n) !== jdir).map((n) => ({
-          type: statSync2(join6(abs, n)).isDirectory() ? "dir" : "file",
+      if (statSync3(abs).isDirectory()) {
+        return readdirSync4(abs).sort().filter((n) => resolve3(abs, n) !== jdir).map((n) => ({
+          type: statSync3(join6(abs, n)).isDirectory() ? "dir" : "file",
           name: n,
           path: `${m[1]}/${n}`
         }));
       }
-      return fileAnswer(m[1], readFileSync4(abs));
+      return fileAnswer(m[1], readFileSync5(abs));
     }
     if (method === "GET" && (m = /^\/git\/ref\/tags\/(.+)$/.exec(sub))) {
       const sha = tags()[m[1]];
@@ -3169,7 +3229,7 @@ async function releaseCommand(opts, deps = {}) {
   const file2 = opts[kind];
   let text;
   try {
-    text = readFileSync5(resolve3(cwd, file2), "utf8");
+    text = readFileSync6(resolve4(cwd, file2), "utf8");
   } catch (err) {
     throw new UsageError(`--${kind} ${file2}: ${err.code === "ENOENT" ? "no such file" : err.message}`);
   }
@@ -3248,7 +3308,7 @@ ${USAGE}
     for (const k of ["links", "dry-run"]) if (values[k] !== void 0) throw new UsageError(`--${k}: only with describe`);
     if (values.hub !== void 0) throw new UsageError("--hub: only with link and describe");
     if (values.tag !== void 0) throw new UsageError("--tag: only with verify-release and link; check runs before the tag");
-    const cwd = resolve3(values.dir || process.cwd());
+    const cwd = resolve4(values.dir || process.cwd());
     const result = check({
       cwd,
       eventFile: values["event-file"],
@@ -3294,7 +3354,7 @@ async function linkCommand(values, { out, err, env, deps }) {
   if (values.hub !== void 0) {
     const loose = ["formula", "cask", "name", "tag", "repository", "service-url", "service-open", "dir", "links", "dry-run"].filter((k) => values[k] !== void 0);
     if (loose.length) throw new UsageError(`${loose.map((k) => `--${k}`).join(", ")}: not with --hub`);
-    const { links, notes } = hubLinks(resolve3(values.hub), { catalog });
+    const { links, notes } = hubLinks(resolve4(values.hub), { catalog });
     for (const n of notes) err.write(`${n}
 `);
     out.write(asciiJSON(links));
@@ -3305,7 +3365,7 @@ async function linkCommand(values, { out, err, env, deps }) {
   for (const k of ["service-url", "service-open", "links", "dry-run"]) if (values[k] !== void 0) throw new UsageError(`--${k}: not with link`);
   const given = ["formula", "cask"].filter((k) => values[k]);
   if (given.length !== 1) throw new UsageError(given.length ? "--formula and --cask exclude each other" : "one of --formula or --cask is required");
-  const cwd = resolve3(values.dir || process.cwd());
+  const cwd = resolve4(values.dir || process.cwd());
   const clients = deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, catalog });
   const answer = await link(
     {
@@ -3333,9 +3393,9 @@ async function describeCommand(values, { out, err, env, deps }) {
   const catalog = values.catalog;
   if (!catalog) throw new UsageError("describe needs --catalog OWNER/NAME, the tap the working copy is of");
   const clients = deps?.clients || clientsFromEnv(env, { githubToken: env.GITHUB_TOKEN, catalog });
-  const version = JSON.parse(readFileSync5(new URL("../package.json", import.meta.url), "utf8")).version;
+  const version = JSON.parse(readFileSync6(new URL("../package.json", import.meta.url), "utf8")).version;
   const result = await describe2(
-    { dir: resolve3(values.hub), catalog, only: values.name, links: values.links ?? [], dryRun: values["dry-run"] === true, publisher: publisherOf(version) },
+    { dir: resolve4(values.hub), catalog, only: values.name, links: values.links ?? [], dryRun: values["dry-run"] === true, publisher: publisherOf(version) },
     { sourceClient: clients.source, log: (m) => err.write(`${m}
 `), warning: (m) => err.write(`warning: ${m}
 `) }

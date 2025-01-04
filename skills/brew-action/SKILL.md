@@ -3,8 +3,8 @@ name: brew-action
 description: Connect a project to a Homebrew tap of Hugs through octomation/brew-action, and take a package out of it. Puts the hub blocks into the project's AGENTS.md (the common block on how the hubs present a project and the block of the tap), puts the tap's areas into the shared hub workflow cd.hub.yml, the job hub into the release workflow and the check into CI, migrates the layout of the earlier skill, names what the owner of the tap has to do (PUB_BREW), and runs the check to show what the project lacks for a full card. Revokes a package from the tap on the owner's request. Use when a project should be installable with brew install from the tap, when its brew setup or its AGENTS.md section on releases needs to follow the tap, or when a package must leave the tap.
 metadata:
   tool: brew-action
-  version: "0.4.1"
-  tool-version-range: ">=0.4.1 <0.5.0"
+  version: "0.5.0"
+  tool-version-range: ">=0.5.0 <0.6.0"
   summary: "Connects a project to a Homebrew tap of Hugs: AGENTS.md blocks, cd.hub.yml, the release and CI jobs, a check of the card; revokes a package."
   platforms: "macos linux"
 ---
@@ -13,7 +13,7 @@ metadata:
 
 The tap keeps a card for every package, the facts of contract 1 of Hugs built from the repository itself: its description, website, topics, README, `docs/public/thumb.png`, `docs/public/icon.svg`, the release, the package file, and the links the other showcases give about the project. The site of the tap (Hugs) makes the page and the commands from them. This skill prepares a project for it; the user names the tap (`owner/name`), the skill knows none of its own. It works in the project's checkout and writes nothing to GitHub; only the revocation (section 7) writes, on the owner's request.
 
-`<skill>` below is the directory of this file. The skill keeps only its version, v0.4.1. `workflows.mjs` resolves the tag to its commit (`git ls-remote`, an annotated tag peeled) and pins the action to the commit of that tag, with the version in a comment (`@<sha> # v0.4.1`); without the network or the tag it pins `@v0.4.1 # pin: sha after release` (the mark on the same line), says so, and the next run with the network pins the SHA.
+`<skill>` below is the directory of this file. The skill keeps only its version, v0.5.0. `workflows.mjs` resolves the tag to its commit (`git ls-remote`, an annotated tag peeled) and pins the action to the commit of that tag, with the version in a comment (`@<sha> # v0.5.0`); without the network or the tag it pins `@v0.5.0 # pin: sha after release` (the mark on the same line), says so, and the next run with the network pins the SHA.
 
 ## 1. AGENTS.md
 
@@ -59,7 +59,7 @@ The tap takes the records of v0.2.4 only when its `hugs.json` says it is a tap o
 ## 4. The check
 
 ```sh
-gh api repos/<owner>/<repo> | npx -y github:octomation/brew-action#v0.4.1 check --repository-file - --name <name> [--formula dist/homebrew/Formula/<name>.rb]
+gh api repos/<owner>/<repo> | npx -y github:octomation/brew-action#v0.5.0 check --repository-file - --name <name> [--formula dist/homebrew/Formula/<name>.rb]
 ```
 
 `check` makes zero network calls: it reads the repository's metadata and topics from `--repository-file` (or `--event-file` in CI, where `hub-check` passes `event-file: ${{ github.event_path }}`) and reads `README.md`, `docs/public/` and `.github/hugs.json` from the working copy, then prints the card as the tap would get it, the axes it read, what refuses it and the warnings. Package facts come only from `--formula` or `--cask`; without either, they are `null` and `package-checked` is `false`. Show the user what the card lacks, field by field, and which step of the common block fixes it: the description line, the website, the topics `kind--…`, `theme--…`, `family--…` (one value each; a value the tap's dictionaries do not know yet is named, not refused), the README header, `thumb.png`, `icon.svg`. A refusal must be fixed before the next tag; warnings are for the user to decide. The same check runs in the job `hub-check` on every pull request. If the project's releases are tagged without a pull request, tell the user that `check` is then theirs to run before every tag, in the working copy of the release commit. A `thumb.png` must have the exact size: an existing `og.png` of another size cannot just be renamed.
@@ -99,5 +99,5 @@ The revocation holds without the gate: `publish` refuses to write over a package
 The skill ships in the repository of the action, `skills/brew-action/`, self-contained: the scripts, the blocks and the templates of the workflows are next to this file, and nothing else is needed but Node.js 22 or later. The skills hub serves it as a plugin once the action's release publishes it there; until then copy it from a tag:
 
 ```sh
-mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.4.1.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.4.1/skills/brew-action
+mkdir -p ~/.claude/skills && curl -sSfL https://github.com/octomation/brew-action/archive/refs/tags/v0.5.0.tar.gz | tar -xz -C ~/.claude/skills --strip-components=2 brew-action-0.5.0/skills/brew-action
 ```

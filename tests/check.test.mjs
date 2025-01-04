@@ -17,7 +17,7 @@ import { createServer } from 'node:http'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { check, loadRepository, validateRepository } from '../scripts/check.mjs'
 import { cli } from '../scripts/cli.mjs'
@@ -29,6 +29,7 @@ import { CASK, CATALOG, FORMULA, ICON, README, REPO, REPOSITORY_ID, scratch, SOU
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const ACTION = join(ROOT, 'dist/scripts/action.mjs')
 const BIN = join(ROOT, 'bin/brew-action.mjs')
+const DIST_BIN = join(ROOT, 'dist/bin/brew-action.mjs')
 const EVENTS = join(ROOT, 'tests/fixtures/events')
 const THUMB = readFileSync(join(ROOT, 'tests/fixtures/record/thumb.png'))
 
@@ -263,11 +264,44 @@ test('strict file and repository schema validation rejects missing, malformed or
   for (const scalar of ['null', '[]', '123', '"str"']) {
     assert.throws(() => loadRepository({ repositoryFile: write('scalar.json', scalar), cwd }), /expected a JSON object/)
   }
-  assert.throws(() => loadRepository({ eventFile: write('no-repo.json', '{}'), cwd }), /event payload has no repository object/)
-  assert.throws(() => loadRepository({ eventFile: write('null-repo.json', '{"repository":null}'), cwd }), /event payload has no repository object/)
-  assert.throws(() => loadRepository({ eventFile: write('arr-repo.json', '{"repository":[]}'), cwd }), /event payload has no repository object/)
+  assert.throws(() => loadRepository({ eventFile: write('no-repo.json', '{}'), cwd }), /event payload has no repository object \(events such as schedule omit \.repository; pass repository-file instead\)/)
+  assert.throws(() => loadRepository({ eventFile: write('null-repo.json', '{"repository":null}'), cwd }), /event payload has no repository object \(events such as schedule omit \.repository; pass repository-file instead\)/)
+  assert.throws(() => loadRepository({ eventFile: write('arr-repo.json', '{"repository":[]}'), cwd }), /event payload has no repository object \(events such as schedule omit \.repository; pass repository-file instead\)/)
 
-  // required fields
+  // incomplete schedule event (no .repository) directs callers to repository-file
+  const incompleteSchedule = write('schedule-incomplete.json', JSON.stringify({ schedule: '0 7 1 * *' }))
+  assert.throws(
+    () => check({ cwd, eventFile: incompleteSchedule, name: 'tool' }),
+    (err) => err instanceof UsageError && /events such as schedule omit \.repository; pass repository-file instead/.test(err.message),
+  )
+
+  // missing topics vs wrong-typed topics vs empty topics []
+  assert.throws(
+    () => validateRepository({ ...REPO, topics: undefined }),
+    (err) => err instanceof UsageError && /topics is required and must be an array of strings/.test(err.message),
+  )
+  for (const wrongTopics of ['kind--cli', ['kind--cli', 42], null, {}]) {
+    assert.throws(
+      () => validateRepository({ ...REPO, topics: wrongTopics }),
+      (err) => err instanceof UsageError && /topics must be an array of strings/.test(err.message) && !/is required/.test(err.message),
+      JSON.stringify(wrongTopics),
+    )
+  }
+  const emptyTopicsOut = check({ cwd, repo: { ...REPO, topics: [] }, name: 'hello' })
+  assert.deepEqual(emptyTopicsOut.refusals, [])
+  assert.ok(emptyTopicsOut.warnings.some((w) => w.includes('project.kind')))
+  assert.ok(emptyTopicsOut.warnings.some((w) => w.includes('project.theme')))
+
+  // valid optional private, visibility, default_branch
+  for (const valid of [
+    { ...REPO, private: false, visibility: 'public', default_branch: 'main' },
+    { ...REPO, private: true, visibility: 'private', default_branch: null },
+    { ...REPO, visibility: 'internal' },
+  ]) {
+    assert.equal(validateRepository(valid), valid)
+  }
+
+  // required and optional fields
   const badRepos = [
     [{ ...REPO, id: undefined }, /id must be a positive safe integer/],
     [{ ...REPO, id: '4242' }, /id must be a positive safe integer/],
@@ -277,7 +311,7 @@ test('strict file and repository schema validation rejects missing, malformed or
     [{ ...REPO, id: Number.MAX_SAFE_INTEGER + 1 }, /id must be a positive safe integer/],
     [{ ...REPO, full_name: undefined }, /full_name must be owner\/name/],
     [{ ...REPO, full_name: 'not-a-repo' }, /full_name must be owner\/name/],
-    [{ ...REPO, topics: undefined }, /topics must be an array of strings/],
+    [{ ...REPO, topics: undefined }, /topics is required and must be an array of strings/],
     [{ ...REPO, topics: 'kind--cli' }, /topics must be an array of strings/],
     [{ ...REPO, topics: ['kind--cli', 42] }, /topics must be an array of strings/],
     [{ ...REPO, is_template: undefined }, /is_template must be a boolean/],
@@ -289,6 +323,10 @@ test('strict file and repository schema validation rejects missing, malformed or
     // optional fields with wrong types
     [{ ...REPO, description: 123 }, /description must be a string or null/],
     [{ ...REPO, homepage: ['https://example.com'] }, /homepage must be a string or null/],
+    [{ ...REPO, default_branch: 42 }, /default_branch must be a string or null/],
+    [{ ...REPO, private: 'false' }, /private must be a boolean/],
+    [{ ...REPO, visibility: 'secret' }, /visibility must be one of public, private, internal/],
+    [{ ...REPO, visibility: 123 }, /visibility must be one of public, private, internal/],
     [{ ...REPO, license: 'MIT' }, /license must be an object or null/],
     [{ ...REPO, license: { spdx_id: 123 } }, /license\.spdx_id must be a string or null/],
     [{ ...REPO, parent: 'upstream/hello' }, /parent must be an object or null/],
@@ -296,6 +334,139 @@ test('strict file and repository schema validation rejects missing, malformed or
   ]
   for (const [bad, pattern] of badRepos) {
     assert.throws(() => validateRepository(bad), (err) => err instanceof UsageError && pattern.test(err.message), JSON.stringify(bad))
+  }
+})
+
+test('purity: bundled action and CLI subprocesses make zero outbound network requests on valid and malformed inputs', async () => {
+  const cwd = workspace()
+  const tmp = scratch('net-block-')
+  const blocker = join(tmp, 'block-network.mjs')
+  writeFileSync(
+    blocker,
+    [
+      "import dns from 'node:dns'",
+      "import dnsPromises from 'node:dns/promises'",
+      "import http from 'node:http'",
+      "import https from 'node:https'",
+      "import module from 'node:module'",
+      "import net from 'node:net'",
+      "import tls from 'node:tls'",
+      'const fail = (api) => () => {',
+      '  process.stderr.write(`NETWORK_BLOCKED:${api}\\n`)',
+      '  throw new Error(`NETWORK_BLOCKED:${api}`)',
+      '}',
+      "globalThis.fetch = fail('fetch')",
+      "http.request = fail('http.request')",
+      "http.get = fail('http.get')",
+      "https.request = fail('https.request')",
+      "https.get = fail('https.get')",
+      "net.connect = fail('net.connect')",
+      "net.createConnection = fail('net.createConnection')",
+      "net.Socket.prototype.connect = fail('net.Socket.connect')",
+      "tls.connect = fail('tls.connect')",
+      "dns.lookup = fail('dns.lookup')",
+      "dns.resolve = fail('dns.resolve')",
+      "dns.resolve4 = fail('dns.resolve4')",
+      "dns.resolve6 = fail('dns.resolve6')",
+      "dnsPromises.lookup = fail('dns.promises.lookup')",
+      "dnsPromises.resolve = fail('dns.promises.resolve')",
+      'module.syncBuiltinESMExports()',
+      '',
+    ].join('\n'),
+  )
+  const importUrl = pathToFileURL(blocker).href
+
+  const incompleteSchedule = join(tmp, 'schedule-incomplete.json')
+  writeFileSync(incompleteSchedule, JSON.stringify({ schedule: '0 7 1 * *' }))
+  const missingTopics = join(tmp, 'missing-topics.json')
+  const { topics: _omitted, ...repoNoTopics } = REPO
+  writeFileSync(missingTopics, JSON.stringify(repoNoTopics))
+  const emptyTopics = join(tmp, 'empty-topics.json')
+  writeFileSync(emptyTopics, JSON.stringify({ ...REPO, topics: [] }))
+  const badJson = join(tmp, 'bad.json')
+  writeFileSync(badJson, '{not json')
+
+  const forkEvent = join(EVENTS, 'pull_request_fork.json')
+  const pushEvent = join(EVENTS, 'push.json')
+
+  const runAction = (extraEnv) => {
+    const outFile = join(tmp, `out-${Math.random().toString(36).slice(2)}`)
+    const sumFile = join(tmp, `sum-${Math.random().toString(36).slice(2)}`)
+    writeFileSync(outFile, '')
+    writeFileSync(sumFile, '')
+    return spawnNode(
+      ['--import', importUrl, ACTION],
+      {
+        PATH: process.env.PATH,
+        GITHUB_WORKSPACE: cwd,
+        GITHUB_OUTPUT: outFile,
+        GITHUB_STEP_SUMMARY: sumFile,
+        INPUT_COMMAND: 'check',
+        INPUT_NAME: 'tool',
+        'INPUT_GITHUB-TOKEN': 'ghs_should_never_be_used',
+        'INPUT_DRY-RUN': 'false',
+        ...extraEnv,
+      },
+      { cwd: tmp },
+    )
+  }
+
+  const runCli = (args, extraEnv = {}) =>
+    spawnNode(['--import', importUrl, DIST_BIN, ...args], { PATH: process.env.PATH, ...extraEnv }, { cwd: tmp })
+
+  // Valid inputs: push event, fork event without parent, repository-file with topics: []
+  for (const [label, extraEnv] of [
+    ['action push event', { 'INPUT_EVENT-FILE': pushEvent, GITHUB_REPOSITORY: 'acme/tool', GITHUB_REPOSITORY_ID: '700000001' }],
+    ['action fork event without parent', { 'INPUT_EVENT-FILE': forkEvent, GITHUB_REPOSITORY: 'acme/tool', GITHUB_REPOSITORY_ID: '700000002' }],
+    ['action repository-file empty topics', { 'INPUT_REPOSITORY-FILE': emptyTopics, INPUT_NAME: 'hello', GITHUB_REPOSITORY: SOURCE, GITHUB_REPOSITORY_ID: String(REPOSITORY_ID) }],
+  ]) {
+    const r = await runAction(extraEnv)
+    assert.equal(r.status, 0, `${label}: ${r.stdout}${r.stderr}`)
+    assert.doesNotMatch(r.stdout + r.stderr, /NETWORK_BLOCKED/, label)
+    if (label.includes('fork')) {
+      assert.match(r.stdout, /project\.upstream is null/)
+    }
+  }
+
+  for (const [label, args] of [
+    ['cli push event', ['check', '--event-file', pushEvent, '--name', 'tool', '--dir', cwd]],
+    ['cli fork event without parent', ['check', '--event-file', forkEvent, '--name', 'tool', '--dir', cwd]],
+    ['cli repository-file empty topics', ['check', '--repository-file', emptyTopics, '--name', 'hello', '--dir', cwd]],
+  ]) {
+    const r = await runCli(args)
+    assert.equal(r.status, 0, `${label}: ${r.stdout}${r.stderr}`)
+    assert.doesNotMatch(r.stdout + r.stderr, /NETWORK_BLOCKED/, label)
+    if (label.includes('fork')) {
+      const preview = JSON.parse(r.stdout)
+      assert.equal(preview.project.fork, true)
+      assert.equal(preview.project.upstream, null)
+      assert.match(r.stderr, /project\.upstream is null/)
+    }
+  }
+
+  // Malformed and refused inputs: incomplete schedule, missing topics, broken JSON, identity mismatch
+  for (const [label, extraEnv, expectedStatus, expectedPattern] of [
+    ['action incomplete schedule', { 'INPUT_EVENT-FILE': incompleteSchedule }, 2, /events such as schedule omit \.repository; pass repository-file instead/],
+    ['action missing topics', { 'INPUT_REPOSITORY-FILE': missingTopics, INPUT_NAME: 'hello' }, 2, /topics is required and must be an array of strings/],
+    ['action bad JSON', { 'INPUT_REPOSITORY-FILE': badJson, INPUT_NAME: 'hello' }, 2, /not valid JSON/],
+    ['action identity mismatch', { 'INPUT_EVENT-FILE': pushEvent, GITHUB_REPOSITORY_ID: '999999' }, 1, /workflow runs in repository 999999/],
+  ]) {
+    const r = await runAction(extraEnv)
+    assert.equal(r.status, expectedStatus, `${label}: ${r.stdout}${r.stderr}`)
+    assert.match(r.stdout + r.stderr, expectedPattern, label)
+    assert.doesNotMatch(r.stdout + r.stderr, /NETWORK_BLOCKED/, label)
+  }
+
+  for (const [label, args, extraEnv, expectedStatus, expectedPattern] of [
+    ['cli incomplete schedule', ['check', '--event-file', incompleteSchedule, '--name', 'tool', '--dir', cwd], {}, 2, /events such as schedule omit \.repository; pass repository-file instead/],
+    ['cli missing topics', ['check', '--repository-file', missingTopics, '--name', 'hello', '--dir', cwd], {}, 2, /topics is required and must be an array of strings/],
+    ['cli bad JSON', ['check', '--repository-file', badJson, '--name', 'hello', '--dir', cwd], {}, 2, /not valid JSON/],
+    ['cli identity mismatch', ['check', '--event-file', pushEvent, '--name', 'tool', '--dir', cwd], { GITHUB_REPOSITORY_ID: '999999' }, 1, /workflow runs in repository 999999/],
+  ]) {
+    const r = await runCli(args, extraEnv)
+    assert.equal(r.status, expectedStatus, `${label}: ${r.stdout}${r.stderr}`)
+    assert.match(r.stdout + r.stderr, expectedPattern, label)
+    assert.doesNotMatch(r.stdout + r.stderr, /NETWORK_BLOCKED/, label)
   }
 })
 
